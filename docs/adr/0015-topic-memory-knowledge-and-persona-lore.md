@@ -1,8 +1,8 @@
 # ADR-0015 话题记忆：Knowledge（学习型）+ Persona Lore（host 声明型）共用触发注入引擎
 
-> **移植自** arise `docs/adr/0015-topic-memory-knowledge-and-persona-lore.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0015-topic-memory-knowledge-and-persona-lore.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -101,9 +101,9 @@ ADR-0016）。既有三因子召回（ADR-0009）在**会话起始**算一次 to
   日期临近（如用户生日快到了、之前提过的重要事项日期临近）即触发注入。**明确定为声明性文本注入，不
   驱动情感态数值方程**——呼应 [ADR-0018](0018-temporal-awareness.md)"距上次交互"声明性-only 的既定
   默认，同一份边界哲学套用到这里。日期数据来自 host（不是 core 自己能算的），不新开 port，只加一种
-  触发条件到既有引擎。来源：Drivesoid 的结构化日历事件通道（生日/旅行/经期/考试/聚会），但 arise
+  触发条件到既有引擎。来源：Drivesoid 的结构化日历事件通道（生日/旅行/经期/考试/聚会），但复生
   采用声明性版本而非 Drivesoid 原本的数值耦合版本（Drivesoid 直接把这类事件当增量喂情感态方程，
-  arise 判定这类外部人生事件不该开情感态之外的第二输入源，见 [ADR-0005 本轮更新](0005-affective-state.md)）。
+复生判定这类外部人生事件不该开情感态之外的第二输入源，见 [ADR-0005 本轮更新](0005-affective-state.md)）。
 - **合并契约精确化——差异化保留而非隐含整体重写**：现有"命中则合并更新（canonical_meaning 融合+
   importance 取大）"的描述不够精确，容易被合并时的 LLM 调用图省事整体重写掉没被新信息触及的旧细节
   （如旧知识"豆豆是只猫，2岁，很粘人"，新信息只更新了年龄，不精确的合并可能把"很粘人"弄丢）。**显式

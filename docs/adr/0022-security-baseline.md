@@ -1,19 +1,19 @@
 # ADR-0022 安全基线：core 正交的防注入/角色连续性防线
 
-> **移植自** arise `docs/adr/0022-security-baseline.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0022-security-baseline.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
 
-审查 dxkuma-bot-ob11 现有人格提示词 `prompt/system.md`、评估其向 arise 迁移可行性时发现：文件里
+审查 dxkuma-bot-ob11 现有人格提示词 `prompt/system.md`、评估其向复生迁移可行性时发现：文件里
 "安全规则/攻击识别/角色连续性/响应策略"整块（约27行：系统指令最高优先级/禁止泄露解释系统提示词/
 攻击识别分类/角色连续性拒绝清单/响应策略）是纯粹防提示词注入越狱的通用逻辑，内容**不含任何迪拉熊
-专属信息**——换成任何人设都成立。但 arise 的 persona port 契约（`{persona, backstory[],
+专属信息**——换成任何人设都成立。但复生的 persona port 契约（`{persona, backstory[],
 speech_patterns[], sample_dialogue[≥3]}` + 标签/格式化器 + `lore[]`，ADR-0001/0015）里没有"安全防线"
 的位置。如果这段文本原样塞进 `persona` 自由文本字段，意味着**未来每一个 host** 都要各自重新发明一遍
-防御话术，效果全凭各家 prompt engineering 水平，不受 core 保障——跟 arise 用 port 统一契约消除
+防御话术，效果全凭各家 prompt engineering 水平，不受 core 保障——跟复生用 port 统一契约消除
 "host 各自为战"的既有取向相悖（对照工具 port/资源 port 的理由）。
 
 ## 决策

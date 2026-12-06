@@ -1,8 +1,8 @@
 # ADR-0013 崩溃恢复与副作用契约：丢弃在途请求 + 请求事务 + at-most-once（层叠于 ADR-0012 句柄/Sent Log 之上）
 
-> **移植自** arise `docs/adr/0013-crash-recovery-and-side-effect-contract.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0013-crash-recovery-and-side-effect-contract.md`（2026-12-05）。
 > **定性**：重写（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -13,7 +13,7 @@ send-state 路由），但只定义了**有意**的自发消息控制（`self_re
 会默认"持久 Outbox = 重放安全",对带副作用的请求 = **重放双写**（重复发段/重复扣星）。本 ADR 把崩溃恢复契约
 **层叠在 ADR-0012 的句柄 + Sent Log + send-state 模型之上**。
 
-（旧 dxkuma 的 checkpoint rollback 回退的是**会话状态**,从不回退**已发出的平台动作**——两件事必须分开。）
+（旧实现的 checkpoint rollback 回退的是**会话状态**,从不回退**已发出的平台动作**——两件事必须分开。）
 
 ## 决策
 

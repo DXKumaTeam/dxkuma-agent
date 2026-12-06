@@ -1,8 +1,8 @@
 # ADR-0027 跨平台资料拉取：自发目标触发 + 深挖任务委托执行形状 + per-user 显式同意
 
-> **移植自** arise `docs/adr/0027-cross-platform-profile-pull.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0027-cross-platform-profile-pull.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -41,7 +41,7 @@
   立刻开始）。开关关掉只意味着"已经开始的这一次不半途丢弃已付的 LLM 成本"，不意味着本机制获得了
   "履约"地位。默认真是因为红线3 的可抢占语义是本机制的**默认立场**，关闭它是部署方的显式选择，需要
   自己承担"真人开口后还要多等一会儿"的体验代价。
-- **抓取工具来源 = 工具港（ADR-0019），不新增 port**：arise core 不认识任何具体平台 API，"查 Telegram
+- **抓取工具来源 = 工具港（ADR-0019），不新增 port**：复生 core 不认识任何具体平台 API，"查 Telegram
   频道""刷 QQ 空间"这类具体拉取逻辑必须由 host 通过工具港注册，与深挖任务委托子智能体调用 host 工具
   同一形状。
 - **产出去向 = 画像（Profile），"抓数据"与"要不要说"解耦**：拉取结果写入既有画像（复用其 sensitivity

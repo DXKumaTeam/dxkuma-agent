@@ -1,8 +1,8 @@
 # ADR-0016 回指消解：写入侧二元 fail-closed 门控
 
-> **移植自** arise `docs/adr/0016-reference-resolution.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0016-reference-resolution.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -51,7 +51,7 @@ research §A-8「话题记忆与回指」后半——"回指要置信度门槛�
 ## 取代 / 关系
 
 - **填补** research §A-8 回指消解半（话题记忆半见 [ADR-0015](0015-topic-memory-knowledge-and-persona-lore.md)）；
-  旧 dxkuma ADR 零覆盖，全新增。
+  旧 ADR 零覆盖，全新增。
 - **扩** ADR-0009 Delta 压缩管线（同一次 LLM 调用新增 `resolved_subject` 产出，零新增调用）。
 - **复用不扩**：红线2 fail-closed（既有原则的新应用场景，非新机制）、ADR-0009 事件记忆 `event_participants`
   多对多结构（承载部分填）、别名表（职责边界互补，互不改动对方契约）。

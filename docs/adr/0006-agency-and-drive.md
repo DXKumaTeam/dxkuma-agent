@@ -1,14 +1,14 @@
 # ADR-0006 能动性：drive tick + 自发目标并入单一出口 + 离线反思闭环
 
-> **移植自** arise `docs/adr/0006-agency-and-drive.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0006-agency-and-drive.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
 
 旧实现纯反应式（被@才说话），回调复用 requesting_task、正跑就静默丢弃。能动性最大空缺是"无反思循环"。
-研究提出 drive tick 架构、自发目标生成、离线反思——但须与 dxkuma ADR-0007"私聊主动出口收敛为单一 recall"
+研究提出 drive tick 架构、自发目标生成、离线反思——但须与 旧 ADR-0007"私聊主动出口收敛为单一 recall"
 及红线（前台短循环、fail-closed、衰减可抢占）协调。
 
 ## 决策
@@ -17,7 +17,7 @@
   **无 due 任务整轮跳过、零 API**；决定沉默输出**静默令牌**；**开工先读状态**防重复关心；**不与真人抢 lane**
   （busy defer，修旧"回调撞 request_task 静默丢弃"→重排下一 tick）。群事件驱动 / 私聊冷场定时。
 - **自发目标并入单一出口**：允许 core 本地启发式触发候选（熟人久未联系/话题新进展/冒出不懂的梗），主模型
-  **轮内**决定是否成 **context 模式 pending_intent**（不新起循环），**走 dxkuma ADR-0007 既有 inject_intents +
+  **轮内**决定是否成 **context 模式 pending_intent**（不新起循环），**走 旧 ADR-0007 既有 inject_intents +
   recall 单一出口消费，不新增独立主动出口**。默认低优先 + 强衰减 + 可被真人抢占 + fail-closed + 灰度可一键关。
 - **离线反思闭环**：**离线**（用户不在等）廉价 auxiliary 模型，复用 Delta 管线，消费**弱反馈**（被无视/被"别烦"/
   主动开口后冷场/energy 下滑/被@追问）产自然语言教训（带证据指针），**自主写**三处——门控阈值（**有界步长 +
@@ -34,7 +34,7 @@
 
 ## 取代/填充
 
-填充 dxkuma ADR-0007（意图多一类来源"自发"，出口仍单一，不违收敛）；反思闭环为新增，补研究判定的唯一真能力缺口。
+填充 旧 ADR-0007（意图多一类来源"自发"，出口仍单一，不违收敛）；反思闭环为新增，补研究判定的唯一真能力缺口。
 
 ## 更新（2026-07-04 A1 反坍缩 grill）：反思目标 + 反坍缩护栏
 

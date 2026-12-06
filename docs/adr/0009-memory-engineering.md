@@ -1,13 +1,13 @@
 # ADR-0009 记忆工程：向量必备 + 三因子召回 + 两层注入 + 归档拆分 + delta 真增量
 
-> **移植自** arise `docs/adr/0009-memory-engineering.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0009-memory-engineering.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
 
-研究判定"上下文/记忆工程"是 arise 相对 SOTA 唯一的纯工程债、投入产出比最高。旧实现缺陷：归档器把
+研究判定"上下文/记忆工程"是复生相对 SOTA 唯一的纯工程债、投入产出比最高。旧实现缺陷：归档器把
 ~60 条原文拼成单 blob 整块召回、episodic 与 archive 混同一 collection、召回只按向量相似度（无 recency/
 importance/去重）、delta_buffer 每轮写全量 `state.messages`（名 delta 实 full）。
 
@@ -21,7 +21,7 @@ importance/去重）、delta_buffer 每轮写全量 `state.messages`（名 delta
 - **Delta 真增量**：只写本轮新增，非每轮全量 `state.messages`。
 - **两层注入**：稳定前缀（system persona + 会话起始冻结的记忆/关系/情感态快照，保 prefix-cache）+ 可变尾部
   （`update_profile` 等用户显式纠正，当轮即时生效，下轮并入快照、尾部清空）。
-- **敏感度/知情-gate 领域决策继承**（旧 dxkuma ADR-0008/0009）：非敏感全局、敏感封 source_ctx(+该用户私聊)，
+- **敏感度/知情-gate 领域决策继承**（旧 ADR-0008/0009）：非敏感全局、敏感封 source_ctx(+该用户私聊)，
   写入 LLM 打标 fail-closed + 类目硬覆盖；事件独立对象 + 知情者引用。**fail-closed 扩展到所有自主写持久状态路径**。
 
 ## 拒绝了
@@ -35,7 +35,7 @@ importance/去重）、delta_buffer 每轮写全量 `state.messages`（名 delta
 
 ## 取代
 
-治旧 dxkuma ADR-0008 未覆盖的归档层缺陷；新增"向量必备""两层注入""importance 打分""delta 真增量"约束。
+治旧 ADR-0008 未覆盖的归档层缺陷；新增"向量必备""两层注入""importance 打分""delta 真增量"约束。
 
 ## 更新（2026-07-03 选型 grill，见 ADR-0011）
 
@@ -85,7 +85,7 @@ deferred 的向量/embedding 已定：
 
 对照 MemPalace `authored_at`（内容实际写就的时刻）与 `filed_at`（内容被挖掘/写入索引的时刻）的区分
 设计（详见 [docs/research/2026-07-10-mempalace-survey.md](../research/2026-07-10-mempalace-survey.md)）
-——两个时间戳通常一致，但延迟导入场景会脱节。排查 arise 是否有同类脱节：
+——两个时间戳通常一致，但延迟导入场景会脱节。排查复生是否有同类脱节：
 
 - **Delta 压缩管线延迟**（几分钟到几小时）：偏差量级可忽略，不单独处理。
 - **跨平台资料拉取**（[ADR-0027](0027-cross-platform-profile-pull.md)）：智能体周期性拉取用户 QQ空间/
@@ -106,7 +106,7 @@ tentative 桶无单条时间戳概念，只有画像级"最后更新时间"）�
 ### 拒绝了（本轮追加）
 
 - **"向量必备，无向量降级路径"维持不变**：ackem（AGPL-3.0+CLA）用 9 路信号扩散在向量库不可用时
-  优雅降级至关键词+TF-IDF，但那是应对"零配置桌面应用、用户本机可能没装向量库"的产品形态刚需；arise
+  优雅降级至关键词+TF-IDF，但那是应对"零配置桌面应用、用户本机可能没装向量库"的产品形态刚需；复生
   默认后端是 host 主动部署的 Postgres+Qdrant（[ADR-0011](0011-technology-selection.md)），不存在
   "运行时突然没有向量库"的故障场景，加降级路径只会徒增两套排序逻辑的维护成本，不采纳。
 - **记忆巩固信号 activation_count**（Pulse，未见 LICENSE 文件）：命中越多衰减越慢，作为三因子外的
@@ -159,7 +159,7 @@ tentative 桶无单条时间戳概念，只有画像级"最后更新时间"）�
 - **多路检索+RRF/预算重排**（ebbingflow HybridScorer 借鉴）：图遍历通道撞
   [ADR-0011](0011-technology-selection.md)"不上图数据库"；BM25/关键词折进三因子召回与本 ADR 及
   [ADR-0015](0015-topic-memory-knowledge-and-persona-lore.md) 已拒绝的"关键词加权变体"是同一结论；
-  Episode/Saga 等对象 arise 无对应模型；RRF 融合架构本身缺乏 arise 现有"多路异质候选"前提（arise
+  Episode/Saga 等对象复生无对应模型；RRF 融合架构本身缺乏复生现有"多路异质候选"前提（复生
   故意让向量三因子召回与 Knowledge 关键词路径保持分离不融合）。无真实证据支撑该复杂度，暂不建，等
   真实运营数据证明召回质量不足再评估。
 - **记忆间关联图谱扩散激活 + 可选 cross-encoder 重排**（SullyOS 借鉴）：关系网"不上图子系统"此前
@@ -173,7 +173,7 @@ tentative 桶无单条时间戳概念，只有画像级"最后更新时间"）�
 - **空闲期记忆再回炉合成的"维护/矛盾检测"半**（kiwi-mem Dream 的 merge/soften/delete/promote +
   类型化关联边自动失效部分，明确区别于其 `create_scene` 叙事对象生成部分——后者已确认就是 2026-07-08
   "weekly-arc" 同一机制，维持原拒绝不变）：这是独立于 weekly-arc 的新问题——"要不要定期回头扫描已存
-  记忆找冗余/矛盾"，而非"要不要加一层新的叙事读取粒度"。目前无真实证据证明 arise 记忆库存在冗余堆积
+  记忆找冗余/矛盾"，而非"要不要加一层新的叙事读取粒度"。目前无真实证据证明复生记忆库存在冗余堆积
   或矛盾并存的问题，暂不建。预先注册设计约束供未来参考：若未来真要建这类机制，其写入
   （merge/soften/delete/invalidate）必须像反思闭环一样过人设漂移守护
   （[ADR-0021](0021-persona-drift-guard.md)）否决闸，不能像 kiwi-mem 那样单次 LLM 调用直接执行、无
@@ -328,7 +328,7 @@ issue #108 grill Q6（2026-08-18 拍板"现在实现"，此前 #101/#103 那轮�
 `arise_archive_collection` 自代码写下第一天起（2026-07-08 引入）就只是占位名字，从未被
 创建/写入/召回过——"决策"节原文"episodic 与 checkpoint archive 拆两 collection"描述的
 不是"拆分既有混合数据"，是"archive 这条存储路径要从零建"；"背景"节"归档器把 ~60 条原文
-拼成单 blob 整块召回"描述的是立项前研究对照的旧 dxkuma 实现缺陷，不是本仓库自己的历史
+拼成单 blob 整块召回"描述的是立项前研究对照的旧实现缺陷，不是本仓库自己的历史
 状态。
 
 更关键的是：本文件 2026-07-08 更新节设计的降级路径（"Delta Buffer 压缩失败自愈降级……
@@ -407,7 +407,7 @@ value/updated_at，不比较"独立日期/独立压缩批次"计数，也不会�
 
 ## 更新（2026-08-21，全ADR设计合理性对抗审查）：向量必备无降级路径的前提已失效，如实记录
 
-2026-07-10 更新节"拒绝了（本轮追加）"节维持"向量必备，无向量降级路径"不变，理由是"arise
+2026-07-10 更新节"拒绝了（本轮追加）"节维持"向量必备，无向量降级路径"不变，理由是"复生
 默认后端是host主动部署的Postgres+Qdrant……不存在'运行时突然没有向量库'的故障场景"。经独立
 agent对抗式反驳后确认这个前提在写下当时就已经不成立：[ADR-0010](0010-operations.md)"决策"
 节原文本就把 embedding 列为可降级能力（`CapabilitySet.embedding` 未声明/运行时失败时走

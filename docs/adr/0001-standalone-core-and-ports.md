@@ -1,20 +1,20 @@
 # ADR-0001 独立化：core + host ports，人设经接口下放
 
-> **移植自** arise `docs/adr/0001-standalone-core-and-ports.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0001-standalone-core-and-ports.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
 
-arise 从 dxkuma-bot-ob11 内部模块分离为独立发布的 nonebot 插件。旧设计（dxkuma ADR-0003）假设它是
+复生从 dxkuma-bot-ob11 内部模块分离为独立发布的 nonebot 插件。旧设计（旧 ADR-0003）假设它是
 dxkuma 内部包、人设写死迪拉熊、直吃 dxkuma 共享 PG/Qdrant/util。独立发布要求 core 平台/人设无关。
 
 ## 决策
 
 **core（平台无关、config 驱动的通用内核）+ 前后处理接口（ports）**；具体人设（迪拉熊）、平台适配、
-资源、经济规则由宿主项目通过 port 实现。arise 仓**不打包任何 host preset**。`dxkuma-bot-ob11` 降为
-arise 的一个 consumer。
+资源、经济规则由宿主项目通过 port 实现。复生仓**不打包任何 host preset**。`dxkuma-bot-ob11` 降为
+复生的一个 consumer。
 
 七类 port：**前处理**（平台事件→规范化 `ConversationInput`）、**后处理**（core 抽象回复→平台动作）、
 **persona**（结构化人设 + 标签/格式化器注册）、**资源**（贴纸/表情/反应图/TTS 目录）、**能力**
@@ -27,12 +27,12 @@ arise 的一个 consumer。
 - **真通用框架**（一切抽象到任意 persona/存储/适配器开箱即用）：拟人质量高度依赖 persona 调优，
   "任意 persona 开箱即好"不可兑现，工期最长。
 - **定制优先**（核心为迪拉熊调优、只是物理拆出）：违背独立发布初衷。
-- **core + 内置 dlx preset**（早先建议）：**被本决策取代**——用户要求 preset 不进 arise 仓，dlx 全部经接口在
+- **core + 内置 dlx preset**（早先建议）：**被本决策取代**——用户要求 preset 不进复生仓，dlx 全部经接口在
   dxkuma-bot 侧实现，边界更干净。
 
 ## 取代
 
-取代 dxkuma ADR-0003"收拢为内部包 arise/"（独立仓天然独立）；其"按职责分子包"分层思路保留为 core 内部结构参考。
+取代 旧 ADR-0003"收拢为内部包复生/"（独立仓天然独立）；其"按职责分子包"分层思路保留为 core 内部结构参考。
 
 ## 更新（2026-07-06 agentic 方向 grill，见 ADR-0019）：七类 port 扩为八类
 

@@ -1,19 +1,19 @@
 # ADR-0008 关系网：保留两层网 + 采纳关系多轴
 
-> **移植自** arise `docs/adr/0008-relationship-network.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0008-relationship-network.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
 
-dxkuma ADR-0009 定关系网为两层（显式声明边即 fact + 隐式同群/同事件共现查询时派生）、不上图子系统、
+旧 ADR-0009 定关系网为两层（显式声明边即 fact + 隐式同群/同事件共现查询时派生）、不上图子系统、
 知情-gate 统一原则、注入分档（显式边+同事件自动、同群 `lookup_relation` 按需）、warmth 加权排序。
 研究 A-6 提出把 agent↔user 从单一 warmth 扩为多轴。本轮"全部重新 grill"下再确认。
 
 ## 决策
 
-- **保留 dxkuma ADR-0009 全部结构**：两层关系网、不上图（1-hop 主力 + 递归 CTE ≤2 或 `lookup_relation`）、
+- **保留 旧 ADR-0009 全部结构**：两层关系网、不上图（1-hop 主力 + 递归 CTE ≤2 或 `lookup_relation`）、
   知情-gate（敏感数据私聊例外 ⇔ current 是某知情者私聊）、注入分档 + 独立封顶。
 - **agent↔user 关系扩为四轴（A-6）**：`familiarity`（互动次数/时长客观派生，不靠 LLM）、`trust`（门控自我披露
   深度）、`affinity`（≈旧 warmth，注入排序键）、`tension`（近期冲突，自然衰减防记仇）。**4 轴封顶防膨胀**；
@@ -27,7 +27,7 @@ dxkuma ADR-0009 定关系网为两层（显式声明边即 fact + 隐式同群/�
 
 ## 取代
 
-保留并扩展 dxkuma ADR-0009。关系亲密度慢变量从 [0005](0005-affective-state.md) 情感态分置到此（易变情绪 vs
+保留并扩展 旧 ADR-0009。关系亲密度慢变量从 [0005](0005-affective-state.md) 情感态分置到此（易变情绪 vs
 慢变关系，两个时间尺度不混）。多轴客观派生优先，减少 LLM 主观打分漂移与成本。
 
 ## 更新（2026-07-06，情感模型选型 grill 联动）：与慢情感态的重叠排查 + 作用域细化
@@ -70,11 +70,11 @@ dxkuma ADR-0009 定关系网为两层（显式声明边即 fact + 隐式同群/�
 [docs/research/2026-07-10-mempalace-survey.md](../research/2026-07-10-mempalace-survey.md)）。核实后
 判定**完整三件套嫁接不上**：`familiarity`/`trust`/`affinity` 三轴目前都只封顶、不衰减（唯一显式"自然
 衰减"的是 `tension`，而且方向是"防记仇"而非"忘记熟悉度"），MemPalace 的"稳定性"概念只在"存在衰减"时
-才有意义——照搬等于要先给这三轴引入一个 arise 从未做过的衰减决定，再叠加间隔效应调它的衰减速度，两层
+才有意义——照搬等于要先给这三轴引入一个复生从未做过的衰减决定，再叠加间隔效应调它的衰减速度，两层
 新决策叠加超出"借鉴一个点子"的范围，不采纳完整版。
 
 但间隔效应背后的洞察可以脱离"衰减速度"单独用在**增长侧**：同样总互动量，一次性扎堆刷屏 vs 分散在
-不同天，不该带来同样的 familiarity 增量。这与 arise 已采纳的"重复同向刺激衰减"（快情感态 delta 按
+不同天，不该带来同样的 familiarity 增量。这与复生已采纳的"重复同向刺激衰减"（快情感态 delta 按
 时间窗内同类刺激打折防刷好感，见 [ADR-0005](0005-affective-state.md) 2026-07-10 更新）是同一个精神
 在防同一类问题（防"量"冒充"质"），只是那条决策的范围此前锁定在快情感态，没覆盖 familiarity 的增长。
 
@@ -134,7 +134,7 @@ issue #36 落地本 ADR 全部决策面（两层网+知情-gate 沿用旧 0009�
 
 ## 更新（issue #114）：2026-07-13 那次是无意推翻，本次恢复注入分档 + 新建按需工具 + 独立封顶
 
-本 ADR"决策"节与背景引用的 dxkuma ADR-0009 原文明确写的是**注入分档**：显式边 + 同事件共现
+本 ADR"决策"节与背景引用的 旧 ADR-0009 原文明确写的是**注入分档**：显式边 + 同事件共现
 **自动**，同群关系走 `lookup_relation` **按需**——三种数据源里只有"同群共现"这一档设计成按需
 查询,不进每轮自动组装。2026-07-13 那次更新（见上一节）为了"补上隐式关系从未被生产代码真正调用"
 这个缺口，选择把它接成 `_full_frozen_snapshot`/`_run_event_driven_turn` 每轮自动查询——这是把
@@ -151,7 +151,7 @@ issue #36 落地本 ADR 全部决策面（两层网+知情-gate 沿用旧 0009�
   本身因此再无生产调用方，直接删除（不是改造成批量路径——新工具是单对查询语义，批量列表返回值
   的形状没有消费者）。`render_relationship_snapshot` 的 `implicit_pairs` 参数与对应的
   `implicit_lines` 渲染段同步删除——那段渲染逻辑的唯一输入源没了，留着是死代码。
-- **新建 core 原生工具 `lookup_relation(user_a_id, user_b_id)`**：恢复 dxkuma ADR-0009 原定的
+- **新建 core 原生工具 `lookup_relation(user_a_id, user_b_id)`**：恢复 旧 ADR-0009 原定的
   "同群 `lookup_relation` 按需"这一档，同 `search_stickers`/`search_memory` 一样不经工具港、
   计入 `run_limit`；恒可见（不受渐进解锁/能力位门控——关系轴/显式边本来就无条件渲染进冻结快照，
   按需查询同一份数据不该比自动注入更严格）。判定逻辑复用 `relationship.py` 已有的

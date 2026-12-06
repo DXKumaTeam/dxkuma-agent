@@ -1,8 +1,8 @@
 # ADR-0020 深挖任务委托：异步、带工具、隔离任务上下文的子任务机制
 
-> **移植自** arise `docs/adr/0020-deep-task-delegation.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0020-deep-task-delegation.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景

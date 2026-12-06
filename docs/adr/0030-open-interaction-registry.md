@@ -1,8 +1,8 @@
 # ADR-0030 交互原语开放化：ingress registry 取代 core 固定 kind
 
-> **移植自** arise `docs/adr/0030-open-interaction-registry.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0030-open-interaction-registry.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景

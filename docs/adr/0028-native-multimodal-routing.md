@@ -1,8 +1,8 @@
 # ADR-0028 原生多模态路由
 
-> **移植自** arise `docs/adr/0028-native-multimodal-routing.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0028-native-multimodal-routing.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -54,7 +54,7 @@ host 在前处理 port 里把平台原始媒体（QQ 图片消息、语音消息
 **输入范围**：图片、视频、语音输入三种 `kind` 均在范围内（区别于语音**输出**——TTS，
 [ADR-0011](0011-technology-selection.md) 已定引擎无关 port，与本 ADR 是完全独立的输出/输入两侧机制，
 不要混淆）。具体 provider 对某个 `kind`（尤其视频）的原生内容块支持与否是实现期需要逐一确认的技术
-细节；某 provider 形状不支持时天然落进上面"文本降级"分支，不需要 arise 自己维护一份"谁支持视频"的
+细节；某 provider 形状不支持时天然落进上面"文本降级"分支，不需要复生自己维护一份"谁支持视频"的
 黑名单。
 
 **不摸记忆管线**：`DeltaCompressor` 那次 LLM 调用仍然只吃文本（[ADR-0009](0009-memory-engineering.md)

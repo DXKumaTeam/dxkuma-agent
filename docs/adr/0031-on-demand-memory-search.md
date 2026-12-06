@@ -1,8 +1,8 @@
 # ADR-0031 记忆深度搜索：习得贴纸形状的按需 search_memory 工具
 
-> **移植自** arise `docs/adr/0031-on-demand-memory-search.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0031-on-demand-memory-search.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -12,7 +12,7 @@
 （静态）/ L1 精华故事（会话起始自动生成 top-N，常驻）/ L2 按需检索（话题/wing 触发）/ **L3 无限深度
 语义搜索**（模型主动查询，不受 top-K/触发词限制）。
 
-arise 现有三块注入——安全基线/persona（≈L0）、冻结快照（≈L1，三因子召回 top-K，会话起始冻结，
+复生现有三块注入——安全基线/persona（≈L0）、冻结快照（≈L1，三因子召回 top-K，会话起始冻结，
 [ADR-0009](0009-memory-engineering.md)）、触发注入（≈L2，Knowledge/Persona Lore 关键词/日期命中，
 [ADR-0015](0015-topic-memory-knowledge-and-persona-lore.md)）——**没有 L3 等价物**：冻结快照只在会话
 起始算一次就冻结，触发注入只认关键词/日期精确匹配。用户提到模糊回指（"还记得我们聊过的那个想法吗"，
@@ -57,7 +57,7 @@ arise 现有三块注入——安全基线/persona（≈L0）、冻结快照（�
   （工具港服务 host 注册的任意 schema 业务/MCP 工具，core 不理解语义；`search_memory` 是 core 自己实现
   并理解语义的原生能力）。
 - **对照** MemPalace 项目（[docs/research/2026-07-10-mempalace-survey.md](../research/2026-07-10-mempalace-survey.md)）
-  L0-L3 记忆栈设计，填补 arise 三块注入模型里 L3（无限深度搜索）的结构性缺口。
+  L0-L3 记忆栈设计，填补复生三块注入模型里 L3（无限深度搜索）的结构性缺口。
 
 ## 备注（实现期跟进，不属本决策）
 

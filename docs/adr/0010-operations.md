@@ -1,8 +1,8 @@
 # ADR-0010 独立插件运营：忘记我/隐私、成本治理、可解释性、可测性
 
-> **移植自** arise `docs/adr/0010-operations.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0010-operations.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -43,7 +43,7 @@
 
 ## 备注
 
-全部为新增（旧 dxkuma ADR 假设内部包，均未覆盖）。critic 提的"被遗忘权跨表级联"被本 ADR 否决。
+全部为新增（旧 ADR 假设内部包，均未覆盖）。critic 提的"被遗忘权跨表级联"被本 ADR 否决。
 
 ## 更新（2026-07-03 选型 grill，见 ADR-0011）
 
@@ -89,7 +89,7 @@ embedding 画像都不同，硬塞进任一池会让该池预算含义变模糊�
 某一轮决策快照）覆盖不到的**"假设性查询"调参场景**——给定模拟的 `(query, 情感坐标)`，展示候选记忆的
 **分维度得分明细**（recency / importance / relevance / mood_congruence 各自多少，mood_congruence 见
 [ADR-0009](0009-memory-engineering.md) 本轮更新），供"为什么某条记忆没被召回"排障和权重调参使用。
-**刻意不引入 web/HTTP 这一新交互形态**——延续 arise 现有"管理命令清一色聊天指令 + host 权限校验"的
+**刻意不引入 web/HTTP 这一新交互形态**——延续复生现有"管理命令清一色聊天指令 + host 权限校验"的
 既定模式，拒绝了借鉴来源项目原版 web 面板的做法。返回候选数设**静态上限截断**显示，具体数字留实现期
 标定。来源：**Ombre-Brain**（其 `web/search.py` 调试端点 + dashboard 的分维度打分展示，仅借鉴设计
 理念非代码）。

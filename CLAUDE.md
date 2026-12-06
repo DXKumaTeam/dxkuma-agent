@@ -1,6 +1,6 @@
 # dxkuma-agent
 
-以 arise 的行为规格重建的 nonebot2 harness；Claude Code 可执行文件为运行底物。
+以复生的行为规格重建的 nonebot2 harness；Claude Code 可执行文件为运行底物。
 
 ## Agent skills
 

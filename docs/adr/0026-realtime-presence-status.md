@@ -1,8 +1,8 @@
 # ADR-0026 实时状态感知：在线状态触发 Recall 时机 + 输入状态纯参考（私聊专属）
 
-> **移植自** arise `docs/adr/0026-realtime-presence-status.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0026-realtime-presence-status.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -22,7 +22,7 @@
 ## 决策
 
 - **在线状态变化 = push，触发 Recall 时机（同 ADR-0025 私聊那半机制）**：host 监听平台自身的上下线事件
-  （来源机制类似 poke——host 观察、归一化、推给 arise），"沉寂许久后上线"这类变化让本次 Recall 冷场计时
+  （来源机制类似 poke——host 观察、归一化、推给复生），"沉寂许久后上线"这类变化让本次 Recall 冷场计时
   **临时缩短**，决策仍走 Recall 既有门控判断，不新增出口、不设熟悉度专属硬门槛（复用 ADR-0025 已确认的
   两层既有覆盖：级二判断读得到关系快照 + 渐进解锁硬门槛）。
 - **输入状态 = 纯被动参考事实，不触发任何主动性评估**：不够格当触发源——如果"对方开始打字"就触发一次

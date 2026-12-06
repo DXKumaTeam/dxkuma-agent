@@ -1,8 +1,8 @@
 # ADR-0024 习得贴纸：被动多模态识别 + Knowledge 治理形状 + 检索工具消费
 
-> **移植自** arise `docs/adr/0024-learned-stickers.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0024-learned-stickers.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -10,7 +10,7 @@
 "贴纸收录"提出让智能体对贴纸做多模态识别、纳入某种库供 `send_sticker` 复用，来源拆两条：
 **本地贴纸集**（host 自己的目录）与**他人在对话中发送的贴纸**。前者纯粹是 host 如何填充既有资源 port
 `含义` 字段（[ADR-0001](0001-standalone-core-and-ports.md)：贴纸目录 `ID→含义→文件`，目录化无硬编码）的
-内部实现细节，不涉及 arise core。本 ADR 只覆盖**后者**。
+内部实现细节，不涉及复生 core。本 ADR 只覆盖**后者**。
 
 现有 Knowledge（[ADR-0015](0015-topic-memory-knowledge-and-persona-lore.md)）是运行时自主学习 + 治理最贴近
 的先例，但它的检索形状（关键词触发、注入成文本供模型阅读语境）服务于"对话语境理解"，跟"挑一个贴纸 ID

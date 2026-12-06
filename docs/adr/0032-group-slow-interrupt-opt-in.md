@@ -1,8 +1,8 @@
 # ADR-0032 群内慢中断：能量窗口式插句嘴，opt-in 分层隐私
 
-> **移植自** arise `docs/adr/0032-group-slow-interrupt-opt-in.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0032-group-slow-interrupt-opt-in.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -12,7 +12,7 @@ issue #37 AC7 当初设想"慢中断"：被交互后一段时间窗内，对非 
 （`gating.py`），显式不新增监听群内非 @ 消息的入口——模块文档原话："接入这类消息是新增消息接收面/
 成本面的独立决定，留给会真正消费它的后续 ticket 按需评估"。此后全仓零调用方。
 
-issue #108 grill Q5 核实现状：arise 完全不接收群内非 @ 消息（唯一反应式入口
+issue #108 grill Q5 核实现状：复生完全不接收群内非 @ 消息（唯一反应式入口
 `on_message(rule=to_me())`），Drive Tick 也显式跳过所有群聊
 （`entry_drive_tick.py` `if not is_private_chat_id(key): continue`）。用户在该轮明确选择
 "拆成独立 PRD，本轮不定方向"（issue #155 追踪票），理由是这个决定的下游太多（成本、隐私、消息量、

@@ -1,8 +1,8 @@
 # ADR-0004 平台能力抽象：能力 port + core 拥降级策略
 
-> **移植自** arise `docs/adr/0004-capability-abstraction.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0004-capability-abstraction.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -122,7 +122,7 @@ Sent Log/Delta），真正要发给平台的原文只在 `file_payload` 里，�
 本 ADR"背景"节把多适配器需求（OneBot v11/v12、QQ频道、Satori、Telegram）称为"独立发布最硬
 门槛之一"，"拒绝了"节否掉"OB11基线+host覆盖"方案的理由是"跨平台需回头重构"。经独立agent
 对抗式反驳后确认：从本ADR建立至今（至少6周以上），全项目从未出现过第二个平台的host实现——
-连 ADR-0001"决策"节唯一点名的consumer `dxkuma-bot-ob11` 自己也从未真正接入过 arise，其
+连 ADR-0001"决策"节唯一点名的 consumer `dxkuma-bot-ob11` 自己也从未真正接入过复生，其
 LLM交互入口自2026-07-04起就是一段写死的占位文案，`configure()` 从未被真实调用过（见
 [project_arise_zero_host_integration.md] 独立佐证）。"拒绝了"节担心的"跨平台需回头重构"这个
 成本，至今一次都没有被真实偿还过的机会。这是"事实需求已存在但尚未进入下一阶段"的情况——不

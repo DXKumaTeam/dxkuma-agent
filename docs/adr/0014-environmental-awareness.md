@@ -1,13 +1,13 @@
 # ADR-0014 环境感知 / 跨插件事件流：EnvironmentSignal（前处理并列类型）+ 分层消费 + 易逝
 
-> **移植自** arise `docs/adr/0014-environmental-awareness.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0014-environmental-awareness.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
 
-research §4.4 / A-7（后半）标了一个 **P2 缺口**：arise 对**同群其它插件/命令的产出装瞎**——有人查了成绩、抽了卡、点了
+research §4.4 / A-7（后半）标了一个 **P2 缺口**：复生对**同群其它插件/命令的产出装瞎**——有人查了成绩、抽了卡、点了
 歌，智能体毫无所感。dify 靠 monkeypatch API 层实现（极脆）；研究建议走 **nonebot 正规 `@event_postprocessor`** 做抽象。
 此缺口截至 ADR-0013 **未落进任何设计**：前处理 port 只规范化对话消息（`ConversationInput`）。本 ADR 把它补齐，且**在既有
 机制上做加法、不新造并行子系统**——直接复用情感态传染（ADR-0005）、两级门控 + drive-tick + 单一出口（ADR-0006）、
@@ -63,7 +63,7 @@ research §4.4 / A-7（后半）标了一个 **P2 缺口**：arise 对**同群�
 
 ## 备注（实现期跟进，不属本决策）
 
-- host 侧 `@event_postprocessor` 实现：判定"哪些 matcher 产出算 env 信号"（避免把 arise 自己的输出、纯内部命令也回灌）、
+- host 侧 `@event_postprocessor` 实现：判定"哪些 matcher 产出算 env 信号"（避免把复生自己的输出、纯内部命令也回灌）、
   归一化 plugin/action/outcome、填真 group_id + 真 user_id。
 - 级一本地启发式的显著性打分入参与阈值（熟人度/outcome notability/话题相关性）按 QQ 场景实测标定，进阈值三层分类（ADR-0011）。
 - **隐私边界（天然自洽，无需额外 gate）**：信号带 `chat_id`，tier-2 反应只回到**同一 chat**（群命令是公开的、反应也在该群；

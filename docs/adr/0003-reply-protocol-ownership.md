@@ -1,8 +1,8 @@
 # ADR-0003 回复协议与渲染归属：core 拥机制，host 注册风味
 
-> **移植自** arise `docs/adr/0003-reply-protocol-ownership.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0003-reply-protocol-ownership.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -12,7 +12,7 @@
 
 ## 决策
 
-- **core 拥有通用机制**：括号标签解析器（`{{tag:...}}`，承接 dxkuma ADR-0004 的 XML→括号迁移）、
+- **core 拥有通用机制**：括号标签解析器（`{{tag:...}}`，承接 旧 ADR-0004 的 XML→括号迁移）、
   流式增量解析（边生成边分段）、通用分句器（一句一条，可配开关）、outbox 发送节奏/打字延迟。
 - **host 注册风味**（经 persona/资源 port）：具体标签（`sticker_dlx`/`at`…）及其 parser/renderer、
   文本格式化器（mai~ 口癖、【】/（）表达语义）、贴纸/表情目录、TTS。
@@ -29,7 +29,7 @@
 
 ## 取代/保留
 
-保留 dxkuma ADR-0004（括号协议），把它归位到 core 机制层并与 persona 资源解耦。
+保留 旧 ADR-0004（括号协议），把它归位到 core 机制层并与 persona 资源解耦。
 
 ## 更新（2026-07-04 输出工具化，见 ADR-0012）
 

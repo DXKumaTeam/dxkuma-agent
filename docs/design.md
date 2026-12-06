@@ -1,0 +1,147 @@
+# dxkuma-agent 设计文档 v1
+
+> **状态**：v1（2026-12-05）。来源＝复生旧设计文档＋32 条 ADR 逐条定性（保留 16／改形 13／重写 1／作废 2）。本文档是验收基准：任何实现与本文件冲突，先改文档再改码。
+> **一句话**：把复生的社会行为搬到 Claude Agent SDK 的回合底物上；nonebot 是唯一宿主，适配器不限。
+
+## 1. 定位与范围
+
+- **产品**：迪拉熊／复生在 QQ 的公共存在。单一人格贯穿所有场合；场合＝chat，上下文彼此隔离；长期记忆按 user/chat 键跨场合共享。
+- **技术目标**：还原复生的**对外行为**（说话方式、记忆表现、沉默与主动时机、失败姿态）。机制按 ADR 逐条保留/改形/重写，不追求旧代码复用；只搬纯函数与对应测试。
+- **规模**：已知会话 2k+，目标并发 50，单机单容器；陌生人私聊开放，按分层配额。
+- **底物**：nonebot 固定；Claude Code 可执行文件由 SDK 以子进程拉起；reef 是同一可执行契约的 drop-in。
+- **非目标**：不保留通道／dev flag／GrowthBook 注入／tmux／`--bg`／attach／常驻单会话／本我（家会话、日记、家目录语义）／监护审批／模型侧原生 Cron／用户原文持久化／摘要注入。
+- **已知损失**：无实时 attach；`/why` 只到宿主侧；官方通道 契约缺席（reef 由契约测试替代）。
+
+## 2. 底物与 reef 契约
+
+- **宿主**：nonebot2。适配器不固定；`nonebot-plugin-alconna`（`UniMessage`/`Target`/`SupportScope`，收发与富媒体、撤回/编辑/表态能力矩阵）、`nonebot-plugin-uninfo`（会话/用户信息）、`plugin-all4one`（事件归一为 OneBot 12）构成适配器边界。OneBot 11 首个接入，未覆盖的适配器才写原生分支。
+- **运行**：Python 3.15；`claude-agent-sdk`；`ClaudeAgentOptions(cli_path=DXKUMA_CC_BIN)` 选可执行文件，v1 指 `claude`，reef 后换。禁止直接调用 CLI 入口、交互会话与任何通道。
+- **可执行契约**：`docs/contract-cli.md` 列出 SDK 下发的全部 flag、stdio 控制消息、SDK MCP 桥、权限回调与会话镜像；CI 对 claude 与 reef 各跑一套冒烟。任何新特性先进契约或做能力探测。
+- **隔离**：`setting_sources=[]`；宿主 `~/.claude`、项目 CLAUDE.md、技能、hooks 一概不读；`--settings` 每回合全量携带 apiKeyHelper／autoMode／sandbox／permissions。技能若需，走显式 `plugins`。
+- **进程**：单进程单容器；入口、调度、runner、记忆全在一个 asyncio 进程；SDK 子进程为 worker。`HarnessService` 边界留给将来拆。
+
+## 3. 回合生命周期
+
+**回合**是唯一处理单位：适配器收到一批消息 → 防抖 → 本地零 LLM 闸 → 已读延迟窗 → 入队；worker 起一个**全新** SDK 会话，跑完归档释放。不跨回合 resume，不注入转录。
+
+```mermaid
+flowchart TD
+    ev["适配器事件 / 调度作业 / Callback"] --> gate1["级一门控（零 LLM）"]
+    gate1 -->|过| delay["已读延迟窗 f(energy)"]
+    delay -->|窗尽| q["每 chat 单飞队列"]
+    q --> w["worker（并发上限）"]
+    w --> ctx["快照渲染：人格系统提示 + 记忆前导 + 本批消息"]
+    ctx --> sdk["SDK 会话（新进程）"]
+    sdk --> tools["工具循环：reply/平台/记忆/委托"]
+    tools --> brake{"实质轮刹车"}
+    brake -->|6| note["尾注：委托复杂任务、尽快 reply"]
+    brake -->|10| only["只许 reply/commit"]
+    tools --> sends["发送（节奏、速率预算、sent log）"]
+    sends --> commit["commit_memory（Stop 闸强制）"]
+    commit --> embed["批量 embedding ≤16"]
+    embed --> archive["归档 + 审计"]
+    archive --> rel["释放 worker"]
+```
+
+- **阶段固定**：`assemble → sdk → tools → sends → commit → embed → archive`。不允许旁路插入额外模型调用（恢复/压缩除外）。
+- **刹车**：实质轮计数，只含 reply/send/贴纸/语音/文件/打字/自撤编辑/点赞/Agent 派发/commit/工具搜索的轮不计。6 轮由 `UserPromptSubmit` 钩子尾注提醒一次；10 轮 `PreToolUse` 拒绝除 reply/commit 外的调用并回文案"只剩 reply/commit，请收尾"；命中标 `braked`。墙钟 120 秒 interrupt；`max_turns=50` 仅安全网。模型不回复是预期，机制不代发。
+- **发送**：`reply`/`send` 等多态工具；每回合硬顶 `MAX_SENDS_PER_ROUND`（默认 4，config）；速率预算兜底；失败下轮回灌。
+- **Commit 闸**：`Stop` 钩子检查最后一条发送之后已有成功 commit；没有则阻塞补一轮；连续失败标 `ingest_degraded`，下一回合延迟开启直到恢复。模型不回复也必须 commit。
+- **Ack 与崩溃**：批次一到即 ack 入队；崩溃不重放；sent log 独立提交实现 at-most-once；崩溃由审计转录跑一次恢复 ingest；下一回合带失败注记。无 commit 的回合由恢复作业补写。
+- **并发**：worker 信号量 64、目标 50、全局队列 200；排队超 60 秒真人回合回"忙，稍等"并丢弃、调度作业直接丢；跨 chat 轮转公平；单 chat 单飞。
+- **子智能体**：独立并发池，全局 8、每 chat 1；不占回合轮数，不计 worker。
+
+## 4. 记忆
+
+**原则：用户侧不留原文。** 每条用户消息在 commit 时被处理成记忆记录；原文只在审计转录中保留 30 天，不进上下文。
+
+- **记录类型**：`event`（参与者/时间/描述/选择性原话引用/importance 1-10/敏感桶/情绪标签）、`fact`（画像键值/置信度/敏感桶）、`relation`（四轴/知情/证据）、`knowledge`（关键词/内容/per-chat）、`skill`、`affect`、`intent`、`callback`、`action`（工具名/参数蒸馏/结果摘要）、`sent`（助理原话/句柄）、`round`（触发/参与者/结果/决策引用）。
+- **无 message 表、无摘要块。** 引用是处理过的证据；`sent` 必须留原话，否则接不上自己。
+- **Commit**：模型在回合内调 `commit_memory`，负载含 importance、情绪、`resolved_subject`（回指解析，二元，`null` fail-closed）、敏感分桶；可多次，以最后一次为准，必须覆盖本轮全部发送。校验失败回错误让它重试。
+- **注入**：人格系统提示固定不变；本轮快照按序渲染画像/关系/情感态/距上次交互/未结 intent/提醒 → 近期 event（recency×importance，含引用）→ 最近 10 条 `sent` → 召回命中 → 触发注入；上限 4k token。批次消息附在最后。
+- **召回**：四因子 `recency×importance×relevance×mood_congruence`；向量必备；`search_memory` 可绕过快照。
+- **敏感**：fail-closed 打标＋类目硬覆盖；敏感条目封 source_ctx＋用户私聊；关系边带 `knowing`。
+- **遗忘**：低 importance＋高 age 自然降权；`/forget` 清短期记录；长期走曲线。
+- **Embedding**：每回合最多一次、最多 16 条；超出只存文本，下次补。
+- **归档**：episodic 与 checkpoint 分 collection、分条化；压缩前 `PreCompact` 收割。
+- **保留**：非必要信息一律 30 天（`sent`、action、转录、决策、成本、普通日志、审计）；必要＝profile/event/relation/knowledge/skill/affect/alias，至 `/forget` 或遗忘曲线。
+
+## 5. 存在感（Presence）
+
+- **情感态**（ADR-0005）：3 轴 valence/energy/dominance、快（per-chat 分钟级）/慢（per-user+per-group 天级）双尺度；机械方程、衰减、有界传染、昼夜 nudge、未获回应升级、负性偏差、重复刺激衰减；是所有拟人参数的中央调节器；mood_congruence 只读喂召回。**纯机械，LLM 不写。**
+- **关系网**（ADR-0008）：全局单图；persona↔user 四轴 familiarity/trust/affinity/tension＋user↔user 边；知情-gate；注入分档与每轮显式边上限（默认 10，知情过滤后截断）；`lookup_relation` 工具。
+- **统一触发**（ADR-0029）：全部触发源共用两级门＋沉默预算；事件走全上下文，周期走 light；冷启动下限。
+- **沉默**：令牌桶预算（全部触发源共享）＋沉默窗口（排延迟作业，窗口内他人发言撤销）＋本地兴趣门（级一零 LLM，阈值随情感态）＋ linger。
+- **已读延迟**（ADR-0017）：批次就绪后、起回合前的 `f(energy)` 窗；倒计时不重置；覆盖判定由 `quote_message_id` 推导并在快照记 addressed/skipped。
+- **打字节奏**：base＋每字符＋情绪抖动；发送工具内执行，长回复前 typing（能力门控）。
+- **追问/状态/插句嘴**：`expects_reply` 短窗（0025）；私聊在线状态缩短冷场计时（0026）；群内插句嘴 per-chat opt-in＋能量窗（0032）。
+- **环境**（ADR-0014）：`EnvironmentSignal` 与 `AmbientTelemetrySignal` 分型；tier-1 速率 EMA 恒开；tier-2 显著候选进 drive tick；易逝不入库；智能体源熔断。
+- **时间感**（ADR-0018）：距上次交互挂快照（per-user、低阈值不注入）；时段只进 drive tick light。
+- **冷启动**（ADR-0007）：单轴单调解锁；门控收紧→逐步放开；同时是灰度轴。
+
+## 6. 能动性（Agency）
+
+- **Drive Tick**（ADR-0006）：调度作业；零 API 本地跳过→门控→light 回合；不与真人抢 lane；沉默折进决策快照。
+- **意图/自发目标**：time/context 双模式；私聊主动单一 recall 出口；自发目标由启发式候选、主模型轮内决定。
+- **反思**（ADR-0006）：离线、批量（同类弱反馈 chat 聚合、单请求）；有界步长、可撤、灰度；在线绝不做。
+- **漂移守护**（ADR-0021）：落库前独立 judge、静态人格基线、fail-closed、管辖 profile/skill/Knowledge；批内一次。
+- **深挖委托**（ADR-0020）：独立后台 SDK 作业、自进程、独立 `delegate` 池、全局 8/每 chat 1；隔离任务上下文；蒸馏经 Callback 重入；`cancel_delegate_task` 真中断；按触发源抢占。
+- **跨平台拉取**（ADR-0027）：per-user 同意、自发目标候选、委托作业执行、两段抢占、profile 产出。
+- **红线 3**：能动性以"衰减＋可抢占"为闸，不以目标必达为驱动。
+
+## 7. 平台层
+
+- **归一化**：all4one 事件；uninfo 身份/会话；alconna `UniMessage` 富媒体与动作；能力矩阵取自 alconna 支持表＋平台差异。
+- **降级**（ADR-0004）：无 edit→撤回重发；无 voice→文本；无 quote→裸发；无贴纸→文本；无 typing→省略；`file` 走发送预算。
+- **交互原语**（ADR-0030）：kind 开放；`target_is_self` 由适配器判；入站渲染表未登记即丢；出站由 MCP 工具承载。
+- **媒体**（ADR-0028）：`UniMessage` 段→落盘；主模型支持则路径，不支持则一次兜底描述，再不行占位；媒体不进记忆管线。
+- **命令**：alconna 解析；`/setmodel /settool /setsticker /reloadprompt /diagnose /cost /why /why_query /setslowinterrupt /forget /consent /revoke`；群管理动作不映射。
+
+## 8. 治理与安全
+
+- **权限**：`permission_mode=auto`；`permission_prompts=none`；无 `allowedTools` 白名单；只停用原生 Cron 三件。被模型问到的调用（沙盒外写、非沙盒重试、`curl|bash` 等）一律自动拒绝，模型自行降级或说"弄不了"。无监护、无超时、无先答生效。
+- **沙盒**：`sandbox.enabled`、`failIfUnavailable`、`autoAllowBashIfSandboxed`、`enableWeakerNestedSandbox`、网络白名单＋`strictAllowlist`；容器 `security_opt: seccomp=unconfined`。
+- **Auto mode 分类器**：`CLAUDE_CODE_AUTO_MODE_MODEL=deepseek-flash`、`CLAUDE_CODE_AUTO_MODE_SERVER=0`；不可用时回落 Manual＋全拒绝。
+- **安全基线**（ADR-0022）：固定文本置自定义系统提示最前、零宿主定制；反虚构条款保留。SDK 的 62 字前言在其前，接受。
+- **防注入/角色连续**：基线防外部输入；漂移守护防自身偏离；不合并。
+- **审计**：每次回合、工具、权限拒绝、commit、braked 记结构化审计；30 天；仅监护人可读，不进上下文。
+- **隐私**：非必要 30 天；必要至 `/forget`；敏感桶 fail-closed；私聊与群场合隔离。
+
+## 9. 运营与可观测
+
+- **成本**：六池 reply/proactive/reflection/multimodal/embedding/delegate，各自预算＋熔断；前台 reply 优先保；`/cost` 查日/月。
+- **决策快照**：每次主动/沉默/回复记门控各级得分、级二裁决、注入条目、情感态、预算余量、命中意图；`/why` 拉最近一次宿主侧解释；`/why_query` 给候选记忆分维度得分。
+- **可测性**：门控、情感方程、召回打分、节奏、静默设计为无 IO 纯函数；时钟/随机/存储可注入；录制回放；性质测试。
+- **可观测**：tracing/metrics/异常上报与快照同基建。
+
+## 10. 存储
+
+- **Postgres 表**：`chat`、`event`、`fact`、`relation`、`alias`、`affect_fast`、`affect_slow`、`knowledge`、`skill`、`callback`、`intent`、`sent`、`round`、`decision`、`audit`、`ingest_job`、`cost`、`scheduled_job`。
+- **Qdrant**：episodic 与 checkpoint 两 collection；维度建库冻结，换 embedding＝全量 re-index。
+- **迁移**：Alembic；schema 变更必须带 down。
+- **清理作业**：30 天非必要清理、审计同 30 天；embedding 补批量扫描。
+
+## 11. 测试与验收
+
+- **纯函数**：情感方程、四因子打分、门控、沉默预算、回指解析、漂移判断、降级分支全部先移植旧测试再改。
+- **回合**：状态机、刹车两层、commit 闸、崩溃恢复、at-most-once 发送。
+- **平台**：UniMessage 渲染/降级矩阵、交互登记、媒体落盘、适配器契约。
+- **e2e**：真机 QQ 群/私聊；每门冒烟。
+- **并发**：门 3 起 50 并发压测；门 1 起崩溃演练。
+- **reef**：契约一致性套件在门 0 建，CI 双跑。
+
+## 12. 迁移门
+
+每门＝单测全绿＋真机冒烟＋对应 ADR 验收项；不过不进下一门。
+
+0. 骨架：仓/CI/schema/adapter/runner/reef 契约/回合状态机/sent log/审计/commit schema
+1. 反应式：入口→防抖→最小闸→回合→reply→commit→embed→归档；崩溃恢复
+2. 记忆全量：四因子/画像/事件/关系/别名/敏感/遗忘/archive/search_memory
+3. 存在感：情感/沉默/已读延迟/打字/linger/门控/冷启动
+4. 能动性：drive tick/自发目标/追问/状态/环境/插句嘴
+5. 反思/漂移/委托/跨平台/贴纸/多模态
+6. 运营加固：成本/why/压测/审计/reef 移植
+
+## 13. ADR
+
+32 条全部落纸，索引与定性见 [`docs/adr/README.md`](adr/README.md)。新决策一律开新 ADR；实现与 ADR 冲突先改 ADR。

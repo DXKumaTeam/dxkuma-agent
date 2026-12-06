@@ -1,8 +1,8 @@
 # ADR-0019 工具项：host 自定义工具/MCP 接入的第八类 port
 
-> **移植自** arise `docs/adr/0019-tool-port.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0019-tool-port.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
@@ -16,23 +16,23 @@
 但 ADR-0001 定的七类 port（前处理/后处理/persona/资源/能力/存储/经济hook）里，"能力 port"是**固定原语集**
 （typing/poke/recall/self_recall/edit/at_all/sticker/voice，core 深度理解语义、拥降级策略），没有一个洞口
 能让 host 注入**任意 schema、core 不理解语义**的自定义工具或 MCP 工具源。若不补这个缺口，`dxkuma-bot`
-迁到 arise 时会静默丢失现在全部的业务工具与 MCP 能力——这是发布前置门槛，不是加分项。
+迁到复生时会静默丢失现在全部的业务工具与 MCP 能力——这是发布前置门槛，不是加分项。
 
 ## 决策
 
 新增**第八类 port：工具 port（Tool Port）**。
 
 - **契约**：host 以统一 tool-calling schema（`{name, description, parameters(JSON schema), handler}`）
-  注册任意数量的自定义工具。**arise core 全程当黑盒透传**——不理解任意工具的语义，只负责把它们接进
+  注册任意数量的自定义工具。**复生 core 全程当黑盒透传**——不理解任意工具的语义，只负责把它们接进
   tool_loop、调用时转发给 host handler 执行、把结果塞回上下文。
-- **MCP 归零 arise 侧依赖**：**契约不认识"MCP"这个词**。host 自己负责把 MCP server（以及任何其它工具
-  来源）解析成统一格式再喂给工具项；arise core **不直接依赖任何 MCP 客户端库**。
+- **MCP 归零复生侧依赖**：**契约不认识"MCP"这个词**。host 自己负责把 MCP server（以及任何其它工具
+  来源）解析成统一格式再喂给工具项；复生 core **不直接依赖任何 MCP 客户端库**。
 - **计入 `run_limit`**：host 工具是推理中间步骤（查完信息还要再想一轮怎么组织回复），跟 core 自己的
   `update_profile`/`register_callback` 等工具同一性质，复用现有 `run_limit` 语义（ADR-0002/0012），
   不新开计数逻辑。**`send_message`/`self_recall`/`edit` 仍按 ADR-0012 排除，其余不变。**
 - **按运行时路径的可见性由 host 决定**：工具项的注册回调带上下文——`get_tools(context:
   reactive|drive_tick|background) -> list[Tool]`，host 自己决定每条路径暴露哪些工具子集。
-  **arise core 不维护任何 scope 枚举或声明字段**。
+  **复生 core 不维护任何 scope 枚举或声明字段**。
 - **成本不新开池**：调用产生的 token 消耗记进"调用它的那条路径"已有的能力池（reply/proactive/
   reflection，ADR-0010），不为工具项新开预算类目。
 - **不参与记忆管线**：工具调用协议本身（`function_call`/`function_response`）**不进 Delta Buffer**，
@@ -48,9 +48,9 @@
 - **并入能力 port**：能力项是 *closed set*（数量有限、core 深度理解语义、需要"降级策略"，如无 `edit`
   退化 `recall+resend`）；host 自定义工具是 *open set*、任意 schema、**core 不需要理解语义**——没有
   这个工具，模型就是看不到它，不存在"降级"这个概念，跟能力项的核心形状矛盾。
-- **arise 内置 MCP 客户端依赖**：ADR-0002/0011 花了很大力气把 arise 从 langchain/框架生态里摘出来
+- **复生内置 MCP 客户端依赖**：ADR-0002/0011 花了很大力气把复生从 langchain/框架生态里摘出来
   （`any-llm` bare、`qdrant-client` 直连）。工具项若反过来内置 MCP 协议依赖，等于开新口子让某个协议库
-  的依赖/版本 churn 又长回 arise 核心，与"轻依赖发布"取向背道而驰。MCP 只是 host 众多工具来源之一，
+  的依赖/版本 churn 又长回复生核心，与"轻依赖发布"取向背道而驰。MCP 只是 host 众多工具来源之一，
   host 才是"知道自己有哪些工具来源"的一方。
 - **工具项内新造 scope 声明 taxonomy**：没必要为刚新增的第八项再造一层声明式分类系统，等真的有场景
   逼出更细粒度需求再加（YAGNI）；`get_tools(context)` 回调形状已经把决定权放在离知识最近的一方（host）。

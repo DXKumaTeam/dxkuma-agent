@@ -1,8 +1,8 @@
 # ADR-0012 自发消息控制与输出工具化：send/recall/edit 工具 + core 句柄 + send-state 路由
 
-> **移植自** arise `docs/adr/0012-self-message-control-and-tool-driven-output.md`（2026-12-05）。
+> **移植自**复生 `docs/adr/0012-self-message-control-and-tool-driven-output.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
-> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。
+> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景

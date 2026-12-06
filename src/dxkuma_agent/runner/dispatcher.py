@@ -1,0 +1,112 @@
+"""每 chat 单飞 + 防抖 + 全局并发上限。"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+
+from dxkuma_agent.adapters.base import InboundEvent
+
+
+class QueueFull(RuntimeError):
+    pass
+
+
+@dataclass(slots=True)
+class Batch:
+    chat_id: str
+    events: list[InboundEvent] = field(default_factory=list)
+
+
+Handler = Callable[[Batch], Awaitable[None]]
+
+
+@dataclass(slots=True)
+class _Slot:
+    pending: list[InboundEvent] = field(default_factory=list)
+    running: bool = False
+    timer: asyncio.Task[None] | None = None
+
+
+class Dispatcher:
+    """一批事件先防抖；同 chat 回合运行期间的新事件并入下一批。"""
+
+    def __init__(
+        self,
+        handler: Handler,
+        *,
+        concurrency: int,
+        queue_limit: int,
+        debounce_seconds: float,
+    ) -> None:
+        self._handler = handler
+        self._concurrency = concurrency
+        self._queue_limit = queue_limit
+        self._debounce = debounce_seconds
+        self._slots: dict[str, _Slot] = {}
+        self._sem = asyncio.Semaphore(concurrency)
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._closed = False
+        self.errors: list[BaseException] = []
+
+    async def submit(self, event: InboundEvent) -> None:
+        if self._closed:
+            raise RuntimeError("dispatcher 已关闭")
+        chat_id = str(event.chat)
+        slot = self._slots.get(chat_id)
+        if slot is None:
+            if len(self._slots) >= self._queue_limit:
+                raise QueueFull(chat_id)
+            slot = _Slot()
+            self._slots[chat_id] = slot
+        slot.pending.append(event)
+        if slot.running or slot.timer is not None:
+            return
+        slot.timer = self._spawn(self._debounced(chat_id))
+
+    async def _debounced(self, chat_id: str) -> None:
+        slot = self._slots[chat_id]
+        try:
+            await asyncio.sleep(self._debounce)
+            slot.timer = None
+            if slot.pending and not slot.running:
+                slot.running = True
+                self._spawn(self._run(chat_id))
+        finally:
+            slot.timer = None
+
+    async def _run(self, chat_id: str) -> None:
+        slot = self._slots[chat_id]
+        try:
+            while slot.pending and not self._closed:
+                batch = Batch(chat_id, slot.pending)
+                slot.pending = []
+                async with self._sem:
+                    await self._handler(batch)
+        except BaseException as exc:
+            self.errors.append(exc)
+        finally:
+            slot.running = False
+            if not slot.pending:
+                self._slots.pop(chat_id, None)
+
+    def _spawn(self, coro: Awaitable[None]) -> asyncio.Task[None]:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def join(self) -> None:
+        while self._tasks:
+            tasks = tuple(self._tasks)
+            await asyncio.gather(*tasks, return_exceptions=True)
+            for task in tasks:
+                self._tasks.discard(task)
+
+    async def close(self) -> None:
+        self._closed = True
+        for task in tuple(self._tasks):
+            task.cancel()
+        await self.join()
+        self._slots.clear()

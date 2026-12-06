@@ -1,0 +1,82 @@
+"""sent 表的持久化发件日志。"""
+
+from __future__ import annotations
+
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+
+from dxkuma_agent.memory.sent_log import DuplicateSend, SentRecord
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import sent
+
+
+class SqlSentLog:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    async def reserve(
+        self,
+        key: str,
+        *,
+        round_id: str,
+        chat_id: str,
+        content: str,
+        expects_reply: bool = False,
+    ) -> SentRecord:
+        row = sent.insert().values(
+            key=key,
+            round_id=round_id,
+            chat_id=chat_id,
+            content=content,
+            expects_reply=expects_reply,
+        )
+        try:
+            async with self._db.session() as s:
+                await s.execute(row)
+        except IntegrityError as exc:
+            raise DuplicateSend(key) from exc
+        return SentRecord(
+            key=key,
+            round_id=round_id,
+            chat_id=chat_id,
+            message_id=None,
+            content=content,
+            expects_reply=expects_reply,
+        )
+
+    async def commit(self, key: str, message_id: str) -> None:
+        async with self._db.session() as s:
+            await s.execute(
+                sent.update().where(sent.c.key == key).values(message_id=message_id)
+            )
+
+    async def release(self, key: str) -> None:
+        async with self._db.session() as s:
+            await s.execute(delete(sent).where(sent.c.key == key))
+
+    async def by_round(self, round_id: str) -> list[SentRecord]:
+        async with self._db.session() as s:
+            rows = (
+                await s.execute(select(sent).where(sent.c.round_id == round_id))
+            ).mappings()
+            return [self._record(r) for r in rows]
+
+    async def by_message(self, message_id: str) -> SentRecord | None:
+        async with self._db.session() as s:
+            row = (
+                (await s.execute(select(sent).where(sent.c.message_id == message_id)))
+                .mappings()
+                .first()
+            )
+            return self._record(row) if row else None
+
+    @staticmethod
+    def _record(row: object) -> SentRecord:
+        return SentRecord(
+            key=row["key"],
+            round_id=row["round_id"],
+            chat_id=row["chat_id"],
+            message_id=row["message_id"],
+            content=row["content"],
+            expects_reply=row["expects_reply"],
+        )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from typing import Protocol
 
 
 class DuplicateSend(RuntimeError):
@@ -24,13 +25,33 @@ class SentRecord:
     expects_reply: bool = False
 
 
+class SentLog(Protocol):
+    async def reserve(
+        self,
+        key: str,
+        *,
+        round_id: str,
+        chat_id: str,
+        content: str,
+        expects_reply: bool = False,
+    ) -> SentRecord: ...
+
+    async def commit(self, key: str, message_id: str) -> None: ...
+
+    async def release(self, key: str) -> None: ...
+
+    async def by_round(self, round_id: str) -> list[SentRecord]: ...
+
+    async def by_message(self, message_id: str) -> SentRecord | None: ...
+
+
 class InMemorySentLog:
     """崩溃时预留保留 = 视为已发；已知失败才 release。"""
 
     def __init__(self) -> None:
         self._rows: dict[str, SentRecord] = {}
 
-    def reserve(
+    async def reserve(
         self,
         key: str,
         *,
@@ -52,16 +73,16 @@ class InMemorySentLog:
         self._rows[key] = rec
         return rec
 
-    def commit(self, key: str, message_id: str) -> None:
+    async def commit(self, key: str, message_id: str) -> None:
         self._rows[key].message_id = message_id
 
-    def release(self, key: str) -> None:
+    async def release(self, key: str) -> None:
         self._rows.pop(key, None)
 
-    def by_round(self, round_id: str) -> list[SentRecord]:
+    async def by_round(self, round_id: str) -> list[SentRecord]:
         return [r for r in self._rows.values() if r.round_id == round_id]
 
-    def by_message(self, message_id: str) -> SentRecord | None:
+    async def by_message(self, message_id: str) -> SentRecord | None:
         return next(
             (r for r in self._rows.values() if r.message_id == message_id), None
         )

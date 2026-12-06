@@ -31,6 +31,16 @@ class Settings:
     retention_days: int = _int("DXKUMA_RETENTION_DAYS", 30)
     embedding_batch_limit: int = _int("DXKUMA_EMBEDDING_BATCH_LIMIT", 16)
     delegate_concurrency: int = _int("DXKUMA_DELEGATE_CONCURRENCY", 8)
+    pg_dsn: str = os.environ.get(
+        "DXKUMA_PG_DSN",
+        "postgresql+asyncpg://dxkuma:dxkuma@localhost:5432/dxkuma",
+    )
+    qdrant_url: str = os.environ.get("DXKUMA_QDRANT_URL", "http://localhost:6333")
+    episodic_collection: str = os.environ.get("DXKUMA_EPISODIC_COLLECTION", "episodic")
+    checkpoint_collection: str = os.environ.get(
+        "DXKUMA_CHECKPOINT_COLLECTION", "checkpoint"
+    )
+    embedding_dim: int = _int("DXKUMA_EMBEDDING_DIM", 1024)
 
 
 SETTINGS = Settings()

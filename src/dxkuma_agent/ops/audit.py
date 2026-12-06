@@ -8,12 +8,12 @@ from typing import Any, Protocol
 
 
 class AuditSink(Protocol):
-    def write(self, kind: str, **fields: Any) -> None: ...
+    async def write(self, kind: str, **fields: Any) -> None: ...
 
 
 @dataclass(slots=True)
 class MemoryAudit:
     rows: list[dict[str, Any]] = field(default_factory=list)
 
-    def write(self, kind: str, **fields: Any) -> None:
+    async def write(self, kind: str, **fields: Any) -> None:
         self.rows.append({"kind": kind, "ts": time.time(), **fields})

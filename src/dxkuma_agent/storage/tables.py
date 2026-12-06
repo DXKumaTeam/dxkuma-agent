@@ -1,0 +1,265 @@
+"""关系库 schema（门 0 最小集；后续门只增列）。
+
+所有时间戳带时区；易变/半结构化内容用 JSON（Postgres 上为 JSONB）。
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+
+metadata = MetaData()
+
+JSONType = JSON().with_variant(JSONB(), "postgresql")
+
+
+def _pk() -> Column[str]:
+    return Column("id", String(32), primary_key=True)
+
+
+def _chat() -> Column[str]:
+    return Column("chat_id", String(128), nullable=False, index=True)
+
+
+def _created() -> Column[DateTime]:
+    return Column(
+        "created_at", DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+def _updated() -> Column[DateTime]:
+    return Column(
+        "updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+chat = Table(
+    "chat",
+    metadata,
+    Column("id", String(128), primary_key=True),
+    Column("platform", String(32), nullable=False),
+    Column("scope", String(16), nullable=False),
+    _created(),
+)
+
+event = Table(
+    "event",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("participants", JSONType, nullable=False),
+    Column("description", Text, nullable=False),
+    Column("quotes", JSONType, nullable=False, default=list),
+    Column("importance", Integer, nullable=False, default=5),
+    Column("sensitivity", String(16), nullable=False, default="normal"),
+    Column("mood", JSONType),
+    Column("occurred_at", DateTime(timezone=True), nullable=False),
+    Column("archived", Boolean, nullable=False, default=False),
+    _created(),
+    Index("ix_event_chat_occurred", "chat_id", "occurred_at"),
+)
+
+fact = Table(
+    "fact",
+    metadata,
+    _pk(),
+    Column("user_id", String(128), nullable=False, index=True),
+    Column("key", String(128), nullable=False),
+    Column("value", Text, nullable=False),
+    Column("confidence", Float, nullable=False, default=1.0),
+    Column("sensitivity", String(16), nullable=False, default="normal"),
+    Column("source_chat_id", String(128)),
+    _created(),
+    UniqueConstraint("user_id", "key", name="uq_fact_user_key"),
+)
+
+relation = Table(
+    "relation",
+    metadata,
+    _pk(),
+    Column("user_a", String(128), nullable=False),
+    Column("user_b", String(128), nullable=False),
+    Column("familiarity", Float),
+    Column("trust", Float),
+    Column("affinity", Float),
+    Column("tension", Float),
+    Column("knowing", Boolean, nullable=False, default=True),
+    Column("evidence", Text, nullable=False, default=""),
+    _created(),
+    UniqueConstraint("user_a", "user_b", name="uq_relation_pair"),
+)
+
+alias = Table(
+    "alias",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("alias", String(128), nullable=False),
+    Column("user_id", String(128), nullable=False),
+    _created(),
+    UniqueConstraint("chat_id", "alias", name="uq_alias_chat_alias"),
+)
+
+affect_fast = Table(
+    "affect_fast",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("valence", Float, nullable=False),
+    Column("energy", Float, nullable=False),
+    Column("dominance", Float, nullable=False),
+    _updated(),
+)
+
+affect_slow = Table(
+    "affect_slow",
+    metadata,
+    _pk(),
+    Column("subject_id", String(128), nullable=False, index=True),
+    Column("subject_kind", String(16), nullable=False),
+    Column("valence", Float, nullable=False),
+    Column("energy", Float, nullable=False),
+    Column("dominance", Float, nullable=False),
+    _updated(),
+)
+
+knowledge = Table(
+    "knowledge",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("trigger_keywords", JSONType, nullable=False),
+    Column("content", Text, nullable=False),
+    Column("importance", Integer, nullable=False, default=5),
+    Column("sensitivity", String(16), nullable=False, default="normal"),
+    _created(),
+)
+
+skill = Table(
+    "skill",
+    metadata,
+    _pk(),
+    Column("name", String(128), nullable=False, unique=True),
+    Column("content", Text, nullable=False),
+    Column("persona_version", String(64)),
+    _created(),
+)
+
+callback = Table(
+    "callback",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("kind", String(32), nullable=False),
+    Column("payload", JSONType, nullable=False),
+    Column("state", String(16), nullable=False, default="pending"),
+    Column("fire_at", DateTime(timezone=True)),
+    _created(),
+)
+
+intent = Table(
+    "intent",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("content", Text, nullable=False),
+    Column("fire_at", DateTime(timezone=True)),
+    Column("context_mode", Boolean, nullable=False, default=False),
+    Column("state", String(16), nullable=False, default="pending"),
+    _created(),
+)
+
+sent = Table(
+    "sent",
+    metadata,
+    Column("key", String(32), primary_key=True),
+    Column("round_id", String(32), nullable=False, index=True),
+    _chat(),
+    Column("message_id", String(128), unique=True),
+    Column("content", Text, nullable=False),
+    Column("expects_reply", Boolean, nullable=False, default=False),
+    _created(),
+)
+
+round = Table(
+    "round",
+    metadata,
+    Column("id", String(32), primary_key=True),
+    _chat(),
+    Column("trigger", String(16), nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("sends", Integer, nullable=False, default=0),
+    Column("committed", Boolean, nullable=False, default=False),
+    Column("braked", Boolean, nullable=False, default=False),
+    Column("degraded", Boolean, nullable=False, default=False),
+    _created(),
+    Column("closed_at", DateTime(timezone=True)),
+)
+
+decision = Table(
+    "decision",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("round_id", String(32), index=True),
+    Column("kind", String(32), nullable=False),
+    Column("payload", JSONType, nullable=False),
+    _created(),
+)
+
+audit = Table(
+    "audit",
+    metadata,
+    Column("id", BigInteger().with_variant(Integer, "sqlite"), primary_key=True),
+    Column("kind", String(64), nullable=False, index=True),
+    Column("ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("payload", JSONType, nullable=False),
+)
+
+ingest_job = Table(
+    "ingest_job",
+    metadata,
+    _pk(),
+    Column("round_id", String(32), nullable=False, index=True),
+    _chat(),
+    Column("state", String(16), nullable=False, default="pending"),
+    Column("attempts", Integer, nullable=False, default=0),
+    Column("last_error", Text),
+    _created(),
+    _updated(),
+)
+
+cost = Table(
+    "cost",
+    metadata,
+    _pk(),
+    Column("pool", String(16), nullable=False, index=True),
+    Column("amount", Float, nullable=False),
+    _chat(),
+    _created(),
+)
+
+scheduled_job = Table(
+    "scheduled_job",
+    metadata,
+    _pk(),
+    Column("kind", String(32), nullable=False),
+    Column("fire_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("payload", JSONType, nullable=False),
+    Column("state", String(16), nullable=False, default="pending"),
+    _created(),
+)

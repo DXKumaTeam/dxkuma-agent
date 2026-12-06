@@ -1,0 +1,81 @@
+import asyncio
+
+import pytest
+
+from dxkuma_agent.adapters.base import ChatKey, InboundEvent, Scope
+from dxkuma_agent.runner.dispatcher import Batch, Dispatcher, QueueFull
+
+
+def event(chat: str, text: str = "hi") -> InboundEvent:
+    return InboundEvent(
+        message_id=text,
+        chat=ChatKey("test", Scope.PRIVATE, chat),
+        sender_id="u1",
+        sender_name="u",
+        text=text,
+    )
+
+
+def make(handler, *, concurrency: int = 1, limit: int = 10) -> Dispatcher:
+    return Dispatcher(
+        handler, concurrency=concurrency, queue_limit=limit, debounce_seconds=0
+    )
+
+
+async def test_batches_same_chat_while_running() -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    batches: list[list[str]] = []
+
+    async def handler(batch: Batch) -> None:
+        batches.append([e.text for e in batch.events])
+        if len(batches) == 1:
+            started.set()
+            await release.wait()
+
+    d = make(handler)
+    await d.submit(event("c1", "a"))
+    await started.wait()
+    await d.submit(event("c1", "b"))
+    release.set()
+    await d.join()
+    assert batches == [["a"], ["b"]]
+
+
+async def test_global_concurrency() -> None:
+    active = 0
+    peak = 0
+
+    async def handler(batch: Batch) -> None:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+
+    d = make(handler, concurrency=1, limit=4)
+    await d.submit(event("c1"))
+    await d.submit(event("c2"))
+    await d.join()
+    assert peak == 1
+
+
+async def test_queue_limit() -> None:
+    async def handler(batch: Batch) -> None:
+        await asyncio.sleep(0)
+
+    d = make(handler, limit=1)
+    await d.submit(event("c1"))
+    with pytest.raises(QueueFull):
+        await d.submit(event("c2"))
+    await d.join()
+
+
+async def test_close_cancels() -> None:
+    async def handler(batch: Batch) -> None:
+        await asyncio.sleep(10)
+
+    d = make(handler)
+    await d.submit(event("c1"))
+    await asyncio.sleep(0)
+    await d.close()

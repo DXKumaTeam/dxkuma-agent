@@ -1,6 +1,6 @@
 # ADR-0002 运行时基座：CC 回合取代自研 loop（作废）
 
-> **移植自**复生 `docs/adr/0002-runtime-substrate.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0002-runtime-substrate.md`（2026-12-05）。
 > **定性**：作废（决策被底物替换，阶段顺序下沉到 runner）。
 > **底物**：Claude Agent SDK 回合；每回合新会话；无 CLI/通道。
 

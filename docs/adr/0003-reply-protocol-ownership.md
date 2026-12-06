@@ -1,6 +1,6 @@
-# ADR-0003 回复协议与渲染归属：core 拥机制，host 注册风味
+# ADR-0003 回复协议与渲染归属：core 拥机制，注册风味
 
-> **移植自**复生 `docs/adr/0003-reply-protocol-ownership.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0003-reply-protocol-ownership.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -8,24 +8,24 @@
 ## 背景
 
 旧实现的回复渲染（XML/括号标签解析、流式增量解析、"一句一条"分句、语音 mai~ 格式化、贴纸解析）全在
-一处，且深度写死迪拉熊风味。独立化后需划清"哪些是通用硬机制留 core、哪些是 persona 风味下放 host"。
+一处，且深度写死迪拉熊风味。独立化后需划清"哪些是通用硬机制留 core、哪些是 persona 风味下放本仓"。
 
 ## 决策
 
 - **core 拥有通用机制**：括号标签解析器（`{{tag:...}}`，承接 旧 ADR-0004 的 XML→括号迁移）、
   流式增量解析（边生成边分段）、通用分句器（一句一条，可配开关）、outbox 发送节奏/打字延迟。
-- **host 注册风味**（经 persona/资源 port）：具体标签（`sticker_dlx`/`at`…）及其 parser/renderer、
+- **注册风味**（经 persona/资源 port）：具体标签（`sticker_dlx`/`at`…）及其 parser/renderer、
   文本格式化器（mai~ 口癖、【】/（）表达语义）、贴纸/表情目录、TTS。
 
-即：ADR-0004 的括号协议层在 core，标签/格式化器/资源注册是 host port。core 输出**抽象回复**（分段 + 结构化意图），
+即：ADR-0004 的括号协议层在 core，标签/格式化器/资源注册是本仓 port。core 输出**抽象回复**（分段 + 结构化意图），
 后处理 port 把意图渲染成平台动作。
 
 ## 拒绝了
 
-- **host 全渲染**（core 只吐原始文本 + 结构化意图，全部分句/流式/语音/贴纸由 host）：最通用，但每个 host
+- **本仓全渲染**（core 只吐原始文本 + 结构化意图，全部分句/流式/语音/贴纸由本仓）：最通用，但每次部署
   要重造"分句 + 流式增量解析"这些硬机制，"一句一条 + 边生成边发"的拟人核心体验不再统一。
 - **core 全含（含 dlx 风味）**：直接把 mai~/【】（）/sticker_dlx 焊进通用核，与 [0001](0001-standalone-core-and-ports.md)
-  "persona 走 host 接口"矛盾。仅作被否决的极端参照。
+  "persona 走本仓接口"矛盾。仅作被否决的极端参照。
 
 ## 取代/保留
 
@@ -37,30 +37,30 @@
 - **括号协议收缩为仅管 inline 元素**（如 `@`，在 `send_message` 的 text 参数内由 core 解析）；整条 text/sticker/voice
   经多态 `send_message`（sticker/voice 走结构化 content，不再是内联标签）。
 - **流式增量分段/通用分句**语义由"模型一轮内多次 `send_message` 调用 + core 按打字节奏顺序执行"承接，不再靠解析流式文本。
-- host 仍注册风味（inline 标签 renderer、格式化器、资源目录），core 仍拥机制（inline 解析、节奏），归属原则不变。
+- 本仓仍注册风味（inline 标签 renderer、格式化器、资源目录），core 仍拥机制（inline 解析、节奏），归属原则不变。
 
 ## 更新（2026-07-09，见 issue #28：标签 renderer 注册表落地）
 
-上一次更新写下"host 注册风味（inline 标签 renderer）"的意图后，两年多里唯一落地的 inline 标签是 `@all`
-（issue #23），且是 core 硬编码的字面子串检测（`runtime_loop._resolve_at_all`），从未真正走过"host 注册"
+上一次更新写下"注册风味（inline 标签 renderer）"的意图后，两年多里唯一落地的 inline 标签是 `@all`
+（issue #23），且是 core 硬编码的字面子串检测（`runtime_loop._resolve_at_all`），从未真正走过"注册"
 这条路。issue #28 排查发现：后续 #22（poke/reaction/profile_like）、#23 的 sticker/voice/quote 全部选择了
-独立工具调用或 `send_message` 结构化参数，无一使用 inline 标签——"host 注册标签 renderer"这句话此前只是
+独立工具调用或 `send_message` 结构化参数，无一使用 inline 标签——"注册标签 renderer"这句话此前只是
 未落地的意图。本次用户明确要新增 `@user:<id>`（指定用户）与 `@face:<id>`（平台特殊表情/内联表情）两个标签，
 遂借此把机制补齐并把 `@all` 一并迁移上去。**范围只限本 ADR"回复渲染"管辖的 output 侧**——`send_message`
 的 `content` 文本；ingress 侧 `ConversationInput.render()` 那套 `<message>`/`<poke>`/`<reaction>` XML
 序列化（ADR-0023 钦定、core 写死）不属于本次范围，未来若要统一格式另开 issue/ADR。
 
 - **语法定型为 `@` 前缀家族，取代此前"括号协议"的表述**：`@all` 裸写；带参数标签用冒号，如
-  `@user:12345`、`@face:178`。此前"括号包裹 `{{tag:...}}`"只是背景提及的历史机制（dxkuma 旧 ADR-0004，
+  `@user:12345`、`@face:178`。此前"括号包裹 `{{tag:...}}`"只是背景提及的历史机制（旧 ADR-0004，
   已被 ADR-0012 工具化输出取代），从未在本仓库实际使用，不再是候选语法，`CONTEXT.md`/`design.md` 里
   "inline 括号解析"的措辞按此更新为"`@` 前缀标签"。
-- **机制从"未指定"落地为动态注册表，不是 `EgressPort` 具名方法**：`ArisePorts` 新增
-  `tag_renderers: dict[str, TagRenderer]`，host 在 `configure()` 时注册；`TagRenderer` 含一个同步
+- **机制从"未指定"落地为动态注册表，不是 `EgressPort` 具名方法**：`Ports` 新增
+  `tag_renderers: dict[str, TagRenderer]`，启动时注册；`TagRenderer` 含一个同步
   `render(param: str | None) -> str | None`（`@all` 场景 `param=None`）+ 一句供模型阅读的用法说明。
   拒绝了"仿照 `poke_send` 那样每个标签加一个 `EgressPort` 具名方法"——3 个已知标签（`all`/`user`/`face`）
-  里 `face` 是纯 host 风味、`user` 也无需 core 知道平台细节，逐个改 core 的 Protocol 定义维护成本高于
+  里 `face` 是纯本仓风味、`user` 也无需 core 知道平台细节，逐个改 core 的 Protocol 定义维护成本高于
   一份注册表。
-- **`@all` 迁移，`EgressPort.send()` 去掉 `at_all` 参数**：`all` 变成注册表里的普通一员，host 注册的
+- **`@all` 迁移，`EgressPort.send()` 去掉 `at_all` 参数**：`all` 变成注册表里的普通一员，注册的
   renderer 直接返回该平台"@全体"的原生内联语法，由 core 拼回 `content` 原位置后统一走
   `send(chat_id, content, ...)`，不再有独立布尔参数与文本内容分离处理的特例。
 - **能力门控收敛为单一信源**：不新增 `CapabilitySet` 布尔位（`at_all` 也一并移除）——"registry 里有没有
@@ -75,21 +75,21 @@
 - **多参数标签，留待未来消费者出现时再落地**：目前 3 个标签（`all`/`user`/`face`）都只需要零或一个
   参数，`TagRenderer.render(param: str | None)` 签名够用。多参数的候选形状（如
   `@reaction:msg_id:emoji`）倾向**改 `render` 签名为 `render(params: list[str])`**，正则同步拆成多个
-  `:`-分隔捕获组——比"参数槽内部塞分隔符、host 自己 `split`"更结构化，代价是协议改动。在真正出现第一个
+  `:`-分隔捕获组——比"参数槽内部塞分隔符、本仓自己 `split`"更结构化，代价是协议改动。在真正出现第一个
   需要多参数的标签之前不动这处——3 个已知标签都用不上，提前改是投机。
 
 ## 更新（2026-08-17，issue #101 文档批）：文本格式化器——留痕
 
-决策节（本文件第 12-13 行）"host 注册文本格式化器（mai~ 口癖、【】/（）表达语义）"这条
-截至本次核实（2026-08-17）**尚未实现**：`src/nonebot_plugin_arise/` 全目录 grep
+决策节（本文件第 12-13 行）"注册文本格式化器（mai~ 口癖、【】/（）表达语义）"这条
+截至本次核实（2026-08-17）**尚未实现**：`旧包/` 全目录 grep
 "格式化器|formatter|Formatter" 零命中。它与上面 2026-07-09 更新节（issue #28）落地的
-`@` 前缀 inline 标签渲染表（`tag_renderers`，挂在 `ArisePorts` 上）是**两个不同的机制**，
+`@` 前缀 inline 标签渲染表（`tag_renderers`，挂在 `Ports` 上）是**两个不同的机制**，
 不能算彼此取代：标签渲染表明确排除括号语法（"括号包裹协议……从未在本仓库实际使用，
 不再是候选语法"，见上），"mai~ 口癖"这类发音 override 也另有归属——
 [ADR-0011](0011-technology-selection.md) 第 56-57 行把它划给"persona 侧预处理文本或用
 引擎特性"，这条路径同样从未落地为独立机制（`Persona.speech_patterns` 字段只是把说话
 习惯渲染成文本行喂给 LLM，不做确定性文本替换）。**"【】/（）表达语义"这一半完全无人
-接手**，2026-07-04 更新节"host 仍注册风味……格式化器……归属原则不变"这句仍然成立，
+接手**，2026-07-04 更新节"本仓仍注册风味……格式化器……归属原则不变"这句仍然成立，
 只是从未真正建过。留痕：格式化器机制（发音 override + 括号表达语义）与已落地的
 `@` 标签渲染表是并列的两件事，前者尚未实现，不因后者落地而算完成。
 

@@ -1,6 +1,6 @@
 # ADR-0006 能动性：drive tick + 自发目标并入单一出口 + 离线反思闭环
 
-> **移植自**复生 `docs/adr/0006-agency-and-drive.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0006-agency-and-drive.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -69,7 +69,7 @@ A1 的衰减 offset 只锚住反思对**门控阈值**的写；反思另写 **pe
 人设（如"这群吃暗黑幽默"→写 profile/skill→行为漂移），与 persona 漂移守护（离线 eval 核对是否偏离 persona
 基线，core）**目标相反**。原设计未定谁权威、也未定守护检测到漂移后做什么。定：
 
-- **权威链：persona（host，权威）> 漂移守护（core 监督）> 反思（下属，可撤销）。**
+- **权威链：persona（本仓，权威）> 漂移守护（core 监督）> 反思（下属，可撤销）。**
 - **命名空间边界**：反思只写**操作性教训 namespace**（本群该/不该做什么，如"这群讨厌@全体"）；**persona namespace**
   （语气/价值观/`speech_patterns`）对反思**只读**，归 persona port。
 - **漂移守护 = 反思写入的监督者**：离线 eval 检测行为越出 persona 基线容许带 → **自动回滚/隔离**最近致漂移的反思
@@ -131,7 +131,7 @@ research A-10"成长感"排查结论：**关系多轴/慢情感态本身就是�
 原文措辞（"深工具链只在后台离线任务/子智能体放开，受限工具集+独立上下文+独立预算+强蒸馏返回契约"）
 是把 research B-6 建议原样抄入、从未真正 grill 过；本轮以具体场景（分析千级游戏成绩）重新验证并
 设计出**异步、子智能体带工具、隔离任务上下文、复用 Callback 投递、独立 `delegate` 成本池**的具体形状，
-详见 ADR-0020。旧 host `delegate_task`（前台同步、零工具）实现同时作废、不作复用候选。
+详见 ADR-0020。旧实现的 `delegate_task`（前台同步、零工具）实现同时作废、不作复用候选。
 
 ## 更新（2026-07-06，人设漂移守护机制 grill，见 ADR-0021）：漂移守护具体机制被定义
 
@@ -167,7 +167,7 @@ Sent Log（[ADR-0012](0012-self-message-control-and-tool-driven-output.md)/
 
 ## 更新（2026-07-10 第三方项目对照 grill 第二轮）：Callback 放宽为多待定槽位
 
-对 `dxkuma-bot-ob11` 旧实现（`agent_impl_old`，非第三方，见 `docs/research/2026-07-10-other-projects-survey-2.md`
+对旧实现仓库（`agent_impl_old`，非第三方，见 `docs/research/2026-07-10-other-projects-survey-2.md`
 "缺口再审计"）做缺口再审计时发现：旧 `callbacks.py::CallbackManager.find_pending/create_pending` 在
 数据层硬编码"每 chat 一个待定 Callback"的单槽位约束，而 [ADR-0020](0020-deep-task-delegation.md) 引入
 "深挖任务委托完成"这第二个触发源时，从未重新审视这个约束是否还成立——两个互不相关的触发源（用户
@@ -201,12 +201,12 @@ score = base_weight + (timing_override_bonus_weight if trigger_path=="immediate_
 
 **不是字面仿 `environmental_awareness.tier2_significance_score` 的"二元代理 + 熟悉度"两项**：
 tier2 的 `outcome` 二元分量是"这条环境信号是否非噪声"的粗筛代理，默认权重 0.6 已经让大多数候选
-独立跨过默认阈值（`arise_gate_threshold_base=0.5`）。周期候选没有这样一个天然二元信号——
+独立跨过默认阈值（`DXKUMA_GATE_THRESHOLD_BASE=0.5`）。周期候选没有这样一个天然二元信号——
 drive_tick/immediate_followup 到达本函数之前都已经过各自的零 LLM 粗筛（冷场计时到期/时机覆盖
 到期），这个粗筛结果对两条路径恒真，不能当区分量用。改为三项：`base_weight`（两条路径共享的
 基线份量，默认 0.6，保证 `subject_familiarity=0` 的陌生人/新联系人默认仍能跨过默认阈值——不
 让新分数默默让 drive-tick 变得默认永不生效，这条由 e2e 测试实测钉住：offset 默认 0.0 时候选
-照常 `proceed`，推到 `arise_proactivity_offset_ceiling` 后才变 `silent_level1`）+
+照常 `proceed`，推到 `DXKUMA_PROACTIVITY_OFFSET_CEILING` 后才变 `silent_level1`）+
 `timing_override_bonus_weight`（只在短窗口即刻追问时额外加成，默认 0.1——`trigger_path==
 "immediate_followup"` 不代表"模型的显式意图"，短窗口时机覆盖 `RecallTimingOverride` 到期
 可能来自模型自己标的 `expects_reply=true`，也可能来自对方上线状态变化，两者共用同一接入点，
@@ -292,18 +292,18 @@ issue #41 落地反思闭环的"写技能"这半——写入前按向量相似�
 ## 更新（2026-08-19，issue #154 实现期）：三级披露收窄为两级，文件级另开票
 
 上一节"本轮一并补齐"的承诺是三级（列表/全文/文件）。issue #154 实现期 design-verify 核实：本仓库
-目前没有任何 host 发文件能力——`CapabilitySet` 无文件相关能力位，`EgressPort` 没有 `send_file` 或
+目前没有任何部署发文件能力——`CapabilitySet` 无文件相关能力位，`EgressPort` 没有 `send_file` 或
 等价方法，`ResourcePort.list_resources()` 的 `kind` 是不含 `file` 的封闭枚举。这不是实现期可以自行
 降级处理的灰色地带，是 AC/本节承诺与现有基建之间的真实冲突。
 
-**决策：文件级拆到独立的 issue #163（新增 host 发文件能力），issue #154 收窄到只交付列表+全文两级。**
+**决策：文件级拆到独立的 issue #163（新增本仓发文件能力），issue #154 收窄到只交付列表+全文两级。**
 全文级对超长内容的处理，在 #163 落地前退化为截断+提示（`truncated` 字段显式标记，不是转文件）。
 CONTEXT.md「技能（Skill）」条、design.md 能动性层"技能"条已同步标注这一收窄。
 
 ## 更新（2026-08-20，issue #163 实现期）：文件级已落地，上一节"没有发文件能力"的断言不再成立
 
 上一节记录的缺口已经补齐：新增能力位 `CapabilitySet.file` + 配对方法 `EgressPort.send_file`，
-`inject_skills` 全文级超过阈值且 host 声明了这项能力时改经它发送，未声明时维持截断+提示（能力
+`inject_skills` 全文级超过阈值且 声明了这项能力时改经它发送，未声明时维持截断+提示（能力
 位为假时的既有降级路径，不是过渡行为）。落点判据、签名、与 `MAX_SENDS_PER_TURN`/Sent Log 管线
 的接线细节见 [ADR-0004 本轮更新](0004-capability-abstraction.md)/[ADR-0012 本轮更新]
 (0012-self-message-control-and-tool-driven-output.md)。CONTEXT.md「技能（Skill）」条与

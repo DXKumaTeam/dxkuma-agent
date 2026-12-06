@@ -1,6 +1,6 @@
 # ADR-0004 平台能力抽象：能力 port + core 拥降级策略
 
-> **移植自**复生 `docs/adr/0004-capability-abstraction.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0004-capability-abstraction.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -13,7 +13,7 @@ at_all、贴纸、语音——各适配器有无与语义差异巨大。这是�
 
 ## 决策
 
-**能力 port + core 拥降级策略**：core 定义抽象能力集，host 经 `probe() → {typing, poke, recall, at_all,
+**能力 port + core 拥降级策略**：core 定义抽象能力集，能力声明经 `probe() → {typing, poke, recall, at_all,
 sticker, voice, ...}` 声明支持哪些并提供原语执行；core 按能力门控优雅降级：
 
 ```
@@ -27,9 +27,9 @@ core 真平台无关；OB11 外的适配器只实现子集也能跑。
 
 ## 拒绝了
 
-- **OB11 基线 + host 覆盖**（core 默认写死 OB11 能力，其它 override/stub）：v1 最省，但 core 绑 OB11 语义，
+- **OB11 基线 + 本仓覆盖**（core 默认写死 OB11 能力，其它 override/stub）：v1 最省，但 core 绑 OB11 语义，
   "通用核"名不副实，跨平台需回头重构。
-- **host 全接管平台动作**（core 只吐意图，host 全决定）：降级策略散到每个 host，而撤回联动等影响 core 上下文的
+- **本仓全接管平台动作**（core 只吐意图，本仓全决定）：降级策略散到每次部署，而撤回联动等影响 core 上下文的
   逻辑本属 core，一致性难保，与"core 拥有上下文/记忆逻辑"矛盾。
 
 ## 更新（2026-07-04 自发消息控制，见 ADR-0012）
@@ -55,11 +55,11 @@ reactive 主路径，core 渲染固定 tag（`<poke>`/`<reaction>`）。详见 [
   这条只补发送侧空白。无 `quote` 能力则退化为不带引用的普通发送。
 - **`profile_like`**（egress-only）：新增独立工具 `like_profile(user_id)`（点赞用户主页），仿 `self_recall`/
   `edit` 先例单独开工具而非塞进 `send_message`——这个动作不挂靠任何 chat/message，语义上不是"发一条消息"。
-  无该能力则工具不可用（host 注册）。
+  无该能力则工具不可用（注册）。
 
 ## 更新（2026-07-09，见 ADR-0026）：`read_online_status` + `read_typing_status`
 
-新增两个**私聊专属**能力位（`ingress`，host push、非模型 pull）：`read_online_status`（在线状态变化，
+新增两个**私聊专属**能力位（`ingress`，适配器 push、非模型 pull）：`read_online_status`（在线状态变化，
 触发 Recall 冷场计时缩短）、`read_typing_status`（输入状态，纯被动参考，不触发任何评估）。拆两个独立位
 延续本轮颗粒度先例；无群聊等价物（平台通常不提供、也无法按成员粒度查询）。详见
 [ADR-0026](0026-realtime-presence-status.md)。
@@ -67,19 +67,19 @@ reactive 主路径，core 渲染固定 tag（`<poke>`/`<reaction>`）。详见 [
 ## 更新（2026-07-10 idea grill，见 ADR-0030）：`poke`/`poke_send`/`reaction_receive`/`reaction_send` 移除
 
 这四个能力位被 [ADR-0030](0030-open-interaction-registry.md) 移除——ingress 侧（`poke`/
-`reaction_receive`）改为 host 注册的开放 registry，"注册了即支持"取代能力位判断；egress 侧
-（`poke_send`/`reaction_send`）改走 [ADR-0019](0019-tool-port.md) 工具 port，作为 host 自定义工具
+`reaction_receive`）改为 注册的开放 registry，"注册了即支持"取代能力位判断；egress 侧
+（`poke_send`/`reaction_send`）改走 [ADR-0019](0019-tool-port.md) 工具 port，作为 自定义工具
 注册，不再是 core 认识的具名能力位。本条更新之前的 `quote`/`profile_like`/`read_online_status`/
 `read_typing_status` 等能力位不受影响。
 
 ## 更新（2026-08-17，issue #101 文档批）：`probe()` 措辞订正，纯文档回填
 
-决策节"host 经 `probe() → {...}` 声明能力"这句里的 `probe()` 从未落地为一个真实的可调用
-方法——`capabilities.py` 里 `CapabilitySet` 的文档字符串明写"host 在插件加载时声明的平台
-能力集……不做运行时探测"，即实际机制是 host 在 `configure()` 时**静态声明**一份能力集
+决策节"能力声明经 `probe() → {...}` 声明能力"这句里的 `probe()` 从未落地为一个真实的可调用
+方法——`capabilities.py` 里 `CapabilitySet` 的文档字符串明写"在启动时声明的平台
+能力集……不做运行时探测"，即实际机制是 启动时**静态声明**一份能力集
 （进程生命周期内不变），不是 core 主动调用一个 `probe()` 方法去问。这句话此前出现在五处
 （本文件、ADR-0012、ADR-0030、design.md、CONTEXT.md），残留的"`probe()`"措辞会让读者去
-找一个不存在的 host 侧方法。CONTEXT.md/design.md 已就地订正为"host 在加载时声明的静态
+找一个不存在的适配器侧方法。CONTEXT.md/design.md 已就地订正为"启动时声明的静态
 能力集"（issue #101 文档批，`git log` 可追溯到本片）；ADR 类文件（本文件、ADR-0012、
 ADR-0030）按既定规则不就地改写决策节，仅在此留痕说明真实机制。
 
@@ -101,8 +101,7 @@ ADR-0030）按既定规则不就地改写决策节，仅在此留痕说明真实
 `sticker`/`voice`（能力位 + 方法成对出现，位管"这个平台协议层面能不能做"，方法管
 "具体怎么做"，位为假时 core 在调用前就不走这条路径）。
 
-**消费方**：`inject_skills` 全文级（issue #154）内容超过 `arise_skill_full_text_
-max_chars` 时，`capabilities.file` 为真才改经这个方法发送，否则维持既有的截断+
+**消费方**：`inject_skills` 全文级（issue #154）内容超过 `DXKUMA_SKILL_FULL_TEXT_MAX_CHARS` 时，`capabilities.file` 为真才改经这个方法发送，否则维持既有的截断+
 提示降级路径（详见 [ADR-0006 本轮更新](0006-agency-and-drive.md)）。
 
 **接线细节**（与 `quote`/`profile_like` 那次"塞一个参数/开一个新工具"不同，本次
@@ -117,14 +116,14 @@ core 再也认不出这条消息）。`_PendingSend` 因此拆出 `filename`/`fi
 Sent Log/Delta），真正要发给平台的原文只在 `file_payload` 里，避免技能全文
 经 `_append_delta` 原样写回下一轮上下文，把"转文件省 token"这件事自己抵消。
 
-## 更新（2026-08-21，全ADR设计合理性对抗审查）：能力抽象至今零host验证，如实记录
+## 更新（2026-08-21，全ADR设计合理性对抗审查）：能力抽象至今零实现验证，如实记录
 
 本 ADR"背景"节把多适配器需求（OneBot v11/v12、QQ频道、Satori、Telegram）称为"独立发布最硬
-门槛之一"，"拒绝了"节否掉"OB11基线+host覆盖"方案的理由是"跨平台需回头重构"。经独立agent
-对抗式反驳后确认：从本ADR建立至今（至少6周以上），全项目从未出现过第二个平台的host实现——
-连 ADR-0001"决策"节唯一点名的 consumer `dxkuma-bot-ob11` 自己也从未真正接入过复生，其
-LLM交互入口自2026-07-04起就是一段写死的占位文案，`configure()` 从未被真实调用过（见
-[project_arise_zero_host_integration.md] 独立佐证）。"拒绝了"节担心的"跨平台需回头重构"这个
+门槛之一"，"拒绝了"节否掉"OB11基线+本仓覆盖"方案的理由是"跨平台需回头重构"。经独立agent
+对抗式反驳后确认：从本ADR建立至今（至少6周以上），全项目从未出现过第二个平台的实现——
+连 ADR-0001"决策"节唯一点名的 consumer 旧实现仓库自己也从未真正接入过旧实现，其
+LLM交互入口自2026-07-04起就是一段写死的占位文案，公共装配函数从未被真实调用过（见
+[旧研究文档] 独立佐证）。"拒绝了"节担心的"跨平台需回头重构"这个
 成本，至今一次都没有被真实偿还过的机会。这是"事实需求已存在但尚未进入下一阶段"的情况——不
 推翻既有能力抽象设计，只如实记录这条风险评估从未在真实场景里被检验过这一事实。
 

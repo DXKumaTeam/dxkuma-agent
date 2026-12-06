@@ -1,16 +1,16 @@
 # ADR 索引
 
-> 本目录移植自复生 `docs/adr/`（2026-12-05）。**每条开头的定性、底物差异与落点是本仓权威**；原文中的 core/host、any-llm、流式等描述只作决策背景。
+> 本目录移植自旧规格 `docs/adr/`（2026-12-05）。**每条开头的定性、底物差异与落点是本仓权威**；原文中的 core/host、any-llm、流式等描述只作决策背景。
 
 > 定性：保留＝语义与测试照搬、实现重写；改形＝语义保留、实现替换；重写＝语义变更；作废＝被取代。
 >
-> 正文里的 `arise_*`、`nonebot_plugin_arise` 与 issue 链接沿用旧规格的代码标识，便于对检索；其余叙述统一称复生。
+> 唯一保留旧项目字样的位置是 issue/PR 链接的 URL；配置键已统一改 `DXKUMA_*`，旧包名在正文中叙述化。
 
 | ADR | 标题 | 定性 |
 |---|---|---|
-| [0001](0001-standalone-core-and-ports.md) | 独立化：core + host ports，人设经接口下放 | 改形 |
+| [0001](0001-standalone-core-and-ports.md) | 独立项目：平台无关 core，端口降为内部测试缝 | 改形 |
 | [0002](0002-runtime-substrate.md) | 运行时基座：CC 回合取代自研 loop（作废） | 作废 |
-| [0003](0003-reply-protocol-ownership.md) | 回复协议与渲染归属：core 拥机制，host 注册风味 | 改形 |
+| [0003](0003-reply-protocol-ownership.md) | 回复协议与渲染归属：core 拥机制，注册风味 | 改形 |
 | [0004](0004-capability-abstraction.md) | 平台能力抽象：能力 port + core 拥降级策略 | 改形 |
 | [0005](0005-affective-state.md) | 情感态：机械模型 + 有界群氛围传染 + 中央调节器 | 保留 |
 | [0006](0006-agency-and-drive.md) | 能动性：drive tick + 自发目标并入单一出口 + 离线反思闭环 | 改形 |
@@ -22,11 +22,11 @@
 | [0012](0012-self-message-control-and-tool-driven-output.md) | 自发消息控制与输出工具化：send/recall/edit 工具 + core 句柄 + send-state 路由 | 改形 |
 | [0013](0013-crash-recovery-and-side-effect-contract.md) | 崩溃恢复与副作用契约：丢弃在途请求 + 请求事务 + at-most-once（层叠于 ADR-0012 句柄/Sent Log 之上） | 重写 |
 | [0014](0014-environmental-awareness.md) | 环境感知 / 跨插件事件流：EnvironmentSignal（前处理并列类型）+ 分层消费 + 易逝 | 保留 |
-| [0015](0015-topic-memory-knowledge-and-persona-lore.md) | 话题记忆：Knowledge（学习型）+ Persona Lore（host 声明型）共用触发注入引擎 | 保留 |
+| [0015](0015-topic-memory-knowledge-and-persona-lore.md) | 话题记忆：Knowledge（学习型）+ Persona Lore（声明型）共用触发注入引擎 | 保留 |
 | [0016](0016-reference-resolution.md) | 回指消解：写入侧二元 fail-closed 门控 | 保留 |
 | [0017](0017-reactive-timing-and-coverage.md) | 反应式时序与覆盖：已读延迟窗 + 选择性回应 | 保留 |
 | [0018](0018-temporal-awareness.md) | 时间感：距上次交互 + 时段感知 | 保留 |
-| [0019](0019-tool-port.md) | 工具项：host 自定义工具/MCP 接入的第八类 port | 改形 |
+| [0019](0019-tool-port.md) | 工具项：自定义工具/MCP 接入的第八类 port | 改形 |
 | [0020](0020-deep-task-delegation.md) | 深挖任务委托：异步、带工具、隔离任务上下文的子任务机制 | 改形 |
 | [0021](0021-persona-drift-guard.md) | 人设漂移守护：反思写入的语义否决闸 | 保留 |
 | [0022](0022-security-baseline.md) | 安全基线：core 正交的防注入/角色连续性防线 | 改形 |

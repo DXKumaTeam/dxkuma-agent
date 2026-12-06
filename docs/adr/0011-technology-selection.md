@@ -1,6 +1,6 @@
 # ADR-0011 选型决策：substrate=any-llm、后端=PG+Qdrant、embedding/TTS/阈值治理
 
-> **移植自**复生 `docs/adr/0011-technology-selection.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0011-technology-selection.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -8,39 +8,39 @@
 ## 背景
 
 ADR-0002 立"自研 loop、不用框架"时刻意把"用哪个库/哪个后端"全部搁置到本轮**选型 grill**（0002/0009/0010
-均留有 deferred 悬挂）。本轮以**代码现状**为地基推进——核对宿主 `dxkuma-bot-ob11` 正确分支
-（`platform/onebot-v11`，HEAD = `refactor: Migrate from LiteLLM to any-llm`）：host **已从 litellm 迁到 any-llm**——
+均留有 deferred 悬挂）。本轮以**代码现状**为地基推进——核对旧实现仓库正确分支
+（`platform/onebot-v11`，HEAD = `refactor: Migrate from LiteLLM to any-llm`）：旧实现**已从 litellm 迁到 any-llm**——
 `plugins/interaction/llm/utils.py` 用 `langchain_anyllm.ChatAnyLLM`（包 `any_llm.completion`），embedding 用
 `AnyLLMEmbeddings`（包 `any_llm.embedding`/`aembedding`），二者仍跑在 langchain `create_agent` + langgraph
 `AsyncPostgresSaver`/`Store` + `deepagents` + Phoenix 框架内；后端 Qdrant + Postgres；TTS 经 DashScope
 `HttpSpeechSynthesizer` 壳打兼容端点 `gpt-4o-mini-tts`。design.md 里"官方 SDK"的工作假设由此更新为 any-llm。
 
-**强佐证**：host 已在**生产**用 any-llm 跑通 completion **与 embedding**——any-llm 的可用性、多 provider、embedding
-覆盖均被实证。本 ADR 选 any-llm 与 host 轨迹一致，且**再进一步**：复生走**非 langchain**，直用 bare `any_llm`，
+**强佐证**：旧实现已在**生产**用 any-llm 跑通 completion **与 embedding**——any-llm 的可用性、多 provider、embedding
+覆盖均被实证。本 ADR 选 any-llm 与旧实现轨迹一致，且**再进一步**：旧实现走**非 langchain**，直用 bare `any_llm`，
 不经 `langchain-anyllm`/`create_agent`/`langgraph`/`deepagents` 任何框架封裹（贯彻 ADR-0002 自研 loop）。
 
-开发实跑 Python **3.14**（host 要求 `>=3.13`、`.pyc` 为 cpython-314 且已在 3.14 上跑 any-llm，
-故 **any-llm 的 3.11+/3.14 兼容性经 host 实证**）；复生声明 `requires-python` 原为 `>=3.10`。
+开发实跑 Python **3.14**（旧实现要求 `>=3.13`、`.pyc` 为 cpython-314 且已在 3.14 上跑 any-llm，
+故 **any-llm 的 3.11+/3.14 兼容性经旧实现实证**）；旧实现声明 `requires-python` 原为 `>=3.10`。
 
 ## 决策
 
-### 1. 后端归属：默认打包 PG+Qdrant（与 host 同栈），port 仍可换
-复生**自带默认参考实现**采用 **Postgres（结构化）+ Qdrant（向量）**，与宿主现役栈完全对齐，只维护一条代码路径；
-storage port 保持可替换。放弃"SQLite 零配置单文件开箱"卖点——复生定位对齐 host 而非追求零依赖开箱。
+### 1. 后端归属：默认打包 PG+Qdrant（与旧实现同栈），port 仍可换
+旧实现**自带默认参考实现**采用 **Postgres（结构化）+ Qdrant（向量）**，与旧实现现役栈完全对齐，只维护一条代码路径；
+storage port 保持可替换。放弃"SQLite 零配置单文件开箱"卖点——定位对齐旧实现而非追求零依赖开箱。
 core 仅对**向量契约**（维度可配、cosine、支持 metadata filter）有硬要求，不对具体库有硬要求。
 
 ### 2. Provider substrate：any-llm，弃 litellm/langchain/langgraph
 自研 loop 底下的 provider 调用（completion/流式/tool 协议/embedding）用 **`any-llm`(mozilla-ai)**：纯库非框架、
 底层调各 provider **官方 SDK**（不重实现不漂移）、响应归一为 OpenAI `ChatCompletion` 形状、支持流式/tools。
 它同时满足"要多 provider + 嫌 litellm + 优先现成库 + 最小化"四条约束。**彻底出 langchain/langgraph/deepagents**。
-- `requires-python` 抬到 **`>=3.11`**（any-llm 底线；host 已在 3.14 实证）。
-- **embedding 走 any-llm**（`any_llm.embedding`/`aembedding`）——host 的 `AnyLLMEmbeddings` 已证实覆盖，无需 openai SDK 逃生口。
-- 实现期须验证（host 经 `langchain-anyllm` 封裹用，复生用 **bare** `any_llm`，故这些仍需自测）：`api_base` 覆盖
+- `requires-python` 抬到 **`>=3.11`**（any-llm 底线；旧实现已在 3.14 实证）。
+- **embedding 走 any-llm**（`any_llm.embedding`/`aembedding`）——旧实现的 `AnyLLMEmbeddings` 已证实覆盖，无需 openai SDK 逃生口。
+- 实现期须验证（旧实现经 `langchain-anyllm` 封裹用，旧实现用 **bare** `any_llm`，故这些仍需自测）：`api_base` 覆盖
   （第三方兼容端点必需）、**bare** completion 的流式 delta + tool_calls 形状供 parser 消费。
 
 ### 3. 结构化持久化：PostgreSQL via nonebot-plugin-orm
 storage port 默认适配用 **`nonebot-plugin-orm`（SQLAlchemy 2.0 async + Alembic 迁移）**——NoneBot 生态标准、
-host 已在用。复生的模型**注册进 host 同一 registry、迁移链共用**，插件集成最干净。core 经 storage port
+旧实现已在用。模型**注册进同一 registry、迁移链共用**，插件集成最干净。core 经 storage port
 与具体 ORM 解耦，纯函数内核可测性不受影响。
 
 ### 4. 向量：Qdrant via qdrant-client 直连
@@ -48,19 +48,19 @@ host 已在用。复生的模型**注册进 host 同一 registry、迁移链共�
 专用向量库的 filter/payload/HNSW 调优强于 co-located pgvector，且复用现有 `VectorMemory` 心智。
 
 ### 5. Embedding：默认 text-embedding-3-small(1536)，API 非本地，维度冻结
-- **用 API embedding，不用本地模型**（本地 bge/sentence-transformers 拖 torch 重依赖、给智能体宿主加算力，违背可发布最小化）。
-- 默认 **`text-embedding-3-small`(1536 维)**——与 host 现役一致、便宜、多语种对中文 chat 记忆的模糊召回够用；
+- **用 API embedding，不用本地模型**（本地 bge/sentence-transformers 拖 torch 重依赖、给运行环境加算力，违背可发布最小化）。
+- 默认 **`text-embedding-3-small`(1536 维)**——与旧实现现役一致、便宜、多语种对中文 chat 记忆的模糊召回够用；
   具体默认值不敏感（config 可换）。中文召回敏感的部署可 swap **DashScope `text-embedding-v3/v4`**（dxkuma 有账号）。
 - **域规则（硬）**：Qdrant collection 维度建库时固定，**embedding 模型+维度是每部署一次性冻结的决策；换模型 = 全量
   re-index 迁移**。模型与维度必须 config 绑定，collection 创建读同一份 config。OpenAI v3 系支持 Matryoshka 降维
   （1536→1024/512 省存储、召回微损）作调优旋钮，默认仍 1536。
 
 ### 6. TTS：可选能力，不打包引擎，引擎无关 port 契约
-TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是否支持语音，core 无则优雅降级为文本）。复生
+TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是否支持语音，core 无则优雅降级为文本）。旧实现
 **不打包任何 TTS 引擎**。资源 port 的 TTS 契约保持**引擎无关**：`synthesize(text, voice_id) → (audio_ref, char_count?)`；
-`char_count` 喂经济 hook（扣星）。**发音/口癖 override（`mai→mai1`、`滴蜡熊→迪拉熊`）全归 host**（persona 侧预处理
-文本或用引擎特性），不进通用 port——不同引擎对 pronunciation dict 支持不一，纳入会损契约干净度。dxkuma 保留现役
-`gpt-4o-mini-tts`（现经 DashScope `HttpSpeechSynthesizer` 壳打兼容端点），按需可换，纯 host config，不进复生仓。
+`char_count` 喂经济 hook（扣星）。**发音/口癖 override（`mai→mai1`、`滴蜡熊→迪拉熊`）全归人格素材**（persona 侧预处理
+文本或用引擎特性），不进通用 port——不同引擎对 pronunciation dict 支持不一，纳入会损契约干净度。旧实现保留现役
+`gpt-4o-mini-tts`（现经 DashScope `HttpSpeechSynthesizer` 壳打兼容端点），按需可换，纯运行配置，不进旧规格仓。
 
 ### 7. 阈值治理：三层分类 + 回放标定，数字推迟
 具体数字无真实 QQ 数据无法确定，本轮**不拍任何具体数字**，只钉治理模型：
@@ -79,9 +79,9 @@ TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是�
 
 ## 拒绝了
 
-- **litellm**（回退/作 transport）：**host 自己刚从 litellm 迁走到 any-llm**（commit `Migrate from LiteLLM to any-llm`），
+- **litellm**（回退/作 transport）：**旧实现自己刚从 litellm 迁走到 any-llm**（commit `Migrate from LiteLLM to any-llm`），
   回头选它逆势——① 2026-03 供应链投毒（PyPI 1.82.7/1.82.8 凭据窃取）；② 重实现 provider 接口而非调官方 SDK、随上游漂移；
-  ③ 胖依赖 + 版本 churn 施加给所有安装者；④ 旧实现 DX 差是 host 迁移的实测动因。
+  ③ 胖依赖 + 版本 churn 施加给所有安装者；④ 旧实现 DX 差是本仓迁移的实测动因。
 - **PydanticAI**：provider 覆盖最广、类型安全好，但**是智能体框架**（自带 run loop），只能拆用 model 层，逆着框架用，
   违 ADR-0002"不要框架"。
 - **aisuite（Andrew Ng）**：轻，但历史上**流式支持弱**、活跃度存疑。
@@ -90,10 +90,10 @@ TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是�
 - **SQLite + sqlite-vec 零配置默认**（早先推荐）：单文件开箱好，但用户否；且 3.14/Windows wheel 可用性存疑、
   向量能力弱于专用库。
 - **pgvector**（co-located 向量）：省一套服务，但 filter/HNSW 弱于 Qdrant，用户明确取 Qdrant。
-- **裸 asyncpg + 手写 SQL/迁移**：最薄最快，但 8+ 张表 SQL 与迁移全手写、与 host 的 nonebot-plugin-orm 两套迁移并存，
+- **裸 asyncpg + 手写 SQL/迁移**：最薄最快，但 8+ 张表 SQL 与迁移全手写、与旧实现的 nonebot-plugin-orm 两套迁移并存，
   代码面积大、违"别重造"。
-- **本地 bge-m3 / bge-zh embedding**：中文控制力最强、无每调用成本，但拖 torch 重依赖、给宿主加算力，不作默认。
-- **复生打包默认 TTS 引擎（如 edge-tts）**：给零配置开箱，但与"对齐 host、非零依赖"取向不符，且硬塞引擎依赖给每个安装者。
+- **本地 bge-m3 / bge-zh embedding**：中文控制力最强、无每调用成本，但拖 torch 重依赖、给运行环境加算力，不作默认。
+- **旧实现打包默认 TTS 引擎（如 edge-tts）**：给零配置开箱，但与"对齐旧实现、非零依赖"取向不符，且硬塞引擎依赖给每个安装者。
 - **现在就拍一套具体阈值起始数字**：无真实数据支撑，与 design.md"自行标定、禁用候选数字"相悖，实为拍脑袋。
 - **全静态 config + 反思仅提案不自写**：更保守，但推翻已定 ADR-0006"有界步长自主写"——未重议该 ADR，故不采。
 
@@ -107,12 +107,12 @@ TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是�
 
 - `pyproject.toml`：`requires-python` → `>=3.11`；新增依赖 `any-llm`（bare，非 `langchain-anyllm`）、`qdrant-client`、
   `nonebot-plugin-orm`。本 grill 不改 pyproject，留实现期。
-- 实现期验证清单（已被 host 实证的划掉）：~~embedding 覆盖~~✓（host `AnyLLMEmbeddings`）、~~3.14 兼容~~✓（host 在跑）；
-  **仍需自测**：bare `any_llm` 的 `api_base` 覆盖 + 流式 delta + tool_calls 形状（host 经 langchain 封裹用，未直证 bare 路径）；
+- 实现期验证清单（已被旧实现实证的划掉）：~~embedding 覆盖~~✓（旧实现 `AnyLLMEmbeddings`）、~~3.14 兼容~~✓（旧实现在跑）；
+  **仍需自测**：bare `any_llm` 的 `api_base` 覆盖 + 流式 delta + tool_calls 形状（旧实现经 langchain 封裹用，未直证 bare 路径）；
   **单轮多步工具循环内 reasoning/thinking 内容块的往返处理**（2026-07-10 第三方项目对照 grill 第二轮，
-  对旧宿主实现 `agent_impl_old` 缺口再审计发现——不同 provider 对"是否要求原样回传 reasoning 块"
-  要求不同，这是协议正确性问题、应由 any-llm 归一化，不是复生 core 该发明策略的地方；跨轮场景因
-复生的 `assemble_context()` 从压缩记忆重组而非回放原始消息，结构性不存在此问题，不需处理）；
+  对旧实现 `agent_impl_old` 缺口再审计发现——不同 provider 对"是否要求原样回传 reasoning 块"
+  要求不同，这是协议正确性问题、应由 any-llm 归一化，不是旧实现 core 该发明策略的地方；跨轮场景因
+旧实现的 `assemble_context()` 从压缩记忆重组而非回放原始消息，结构性不存在此问题，不需处理）；
   **provider completion 调用的瞬时失败重试/退避行为**（同一轮审计发现——大概率已随"裸 any_llm 走
   官方 SDK"选型免费继承官方 SDK 的默认重试，需确认是否够用/要不要暴露可调参数，不新造重试机制）。
 
@@ -148,12 +148,12 @@ collection 结构本身要变，仍必须走全量 re-index 迁移，这条不�
 三条理由，均在 issue #88 的评估里跑真实代码验证过：
 
 - **它会新开一条成因与 issue #80 那个 bug 相同的路径**：`alconna_use_command_start` 默认 `False`
-  （实测裸 `Alconna` 对 `/diagnose` 判 `matched=False`），而本仓 `.env.test` 的 `COMMAND_START` 是
+  （实测裸 `Alconna` 对 `/diagnose` 判 `matched=False`），而旧实现 `.env.test` 的 `COMMAND_START` 是
   `["", "/"]`（含空串）——同一条命令在测试环境命中、在生产严格前缀下不命中。这正是 #80 的公式：
   **测试环境宽松 + 生产严格 + 差异只在前缀层**。
 - **`auto_send_output` 默认 True，且发送发生在 Rule 里、任何 handler 之前**，`_admin_gate` 来不及跑。
   后果是非管理员能拿到一次未经 `is_admin` 的回复，内容还是命令的参数文法——撞
-  [ADR-0010](0010-operations.md)「拒绝语只有一份常量、不按原因分叉」，且完全绕开复生的 `EgressPort`。
+  [ADR-0010](0010-operations.md)「拒绝语只有一份常量、不按原因分叉」，且完全绕开旧实现的 `EgressPort`。
 - **它表达不了既有的拒绝断言（≥6 条）**：`settool weather ON`（大小写不敏感是 `parse_tool_toggle`
   docstring 明写的刻意取舍，Alconna `Literal` 大小写敏感）、`why_query 看海 valence=0.5`
   （Alconna MultiVar 贪婪吞掉尾部坐标判 `matched=True`，而 `parse_why_query` 明确拒绝）、
@@ -195,14 +195,14 @@ collection 结构本身要变，仍必须走全量 re-index 迁移，这条不�
 
 ### 顺带定下的新依赖口径
 
-**不为"host 可能用得上"声明依赖，尤其不声明会拖平台适配器的依赖。**
+**不为"部署可能用得上"声明依赖，尤其不声明会拖平台适配器的依赖。**
 
 `nonebot-plugin-uninfo` 硬依赖 `nonebot-adapter-qq`，留着它等于**让每一个部署强装一个平台适配器**，
 CONTEXT.md「core……平台无关」在打包层直接不成立。本项目已拍过三次同形的板：CONTEXT.md「MCP 的
-归一化是 host 的责任，复生 core 不直接依赖任何 MCP 客户端库」；本 ADR 拒绝「打包默认 TTS 引擎」
+归一化是适配器的责任，旧实现 core 不直接依赖任何 MCP 客户端库」；本 ADR 拒绝「打包默认 TTS 引擎」
 （"硬塞引擎依赖给每个安装者"）与「本地 bge embedding」（"拖 torch 重依赖……违背可发布最小化"）。
 issue #88 据此把 `nonebot-plugin-alconna` 与 `nonebot-plugin-uninfo` 一并移出 core 的 `dependencies`
-（两个 host 都已自己声明并加载，今天零影响；真要加回来的成本是一行 pyproject + `uv lock`）。
+（两个部署都已自己声明并加载，今天零影响；真要加回来的成本是一行 pyproject + `uv lock`）。
 **已知耦合**：`nonebot_plugin_uninfo` 的 `to_target()` 在运行时 `from nonebot_plugin_alconna import
 Target`，失败则 `RuntimeError`；两条一起移出不产生这个降级，但将来若只加回其一，需记得这条。
 
@@ -210,13 +210,13 @@ Target`，失败则 `RuntimeError`；两条一起移出不产生这个降级，�
 qdrant-client）与 `nonebot-plugin-localstore`（← nonebot-plugin-orm，ADR-0010 已明文豁免）同样全仓
 零引用却必须保留。那样写会与 ADR-0010 的既有裁定当场矛盾，并制造一条"规则本身被它治理的仓库
 违反"的落差。替代做法是零维护的：`pyproject.toml` 里每条依赖的行末注释说清它**被谁用**
-（core 直接用 / 传递依赖 / 留给 host），写之前逐条 `git grep` 核实真实引用点。**不新建 CI 依赖
+（core 直接用 / 传递依赖 / 留给部署），写之前逐条 `git grep` 核实真实引用点。**不新建 CI 依赖
 审计脚本**——按今天 9 条依赖实算，只管 `nonebot-plugin-*` 的话 4 条里触发 2 条，其中 localstore 是
 已豁免项必须进白名单，一上线就需要长期维护的例外表才能产出零信号。
 
 **落点是本 ADR 而不是 [ADR-0001](0001-standalone-core-and-ports.md)**，这是对 issue #88 原 AC 第 1 条
 点名落点的一次**有意偏离**：ADR-0001 通篇讲接口与回调边界、一字不涉打包（其中唯一的"打包"是
-"不打包任何 host preset"，讲的是内容不是依赖声明），而本 ADR 已有 bge / TTS / litellm 三条同形先例。
+"不打包任何 内置 preset"，讲的是内容不是依赖声明），而本 ADR 已有 bge / TTS / litellm 三条同形先例。
 ADR-0001 不动。
 
 ## 更新（issue #112）：渐进解锁连续缩放不叠加进"阈值治理"三层表
@@ -260,9 +260,9 @@ ADR-0014"拒绝了"节的"双重裁决"顾虑，issue #133 AC 也没有要求这
 ## 更新（2026-08-12，issue #117）：智能体死循环熔断计数落地
 
 本节"阈值治理"表在最初拟定时就把"智能体死循环熔断计数"列进了静态 config 层，但截至本次之前
-这条分类只是纸面归属——`config.py` 全部 `arise_*` 字段里没有一个与死循环熔断相关，机制本身
+这条分类只是纸面归属——`config.py` 全部 `DXKUMA_*` 字段里没有一个与死循环熔断相关，机制本身
 零实现（design.md 曾把它列入"低争议、直接采纳"清单，实际从未真正落地）。issue #117 补上：
-新增 `dxkuma_agent_loop_breaker_threshold`（默认 5，同 `arise_max_sends_per_turn` 量级，保守
+新增 `dxkuma_agent_loop_breaker_threshold`（默认 5，同 `DXKUMA_MAX_SENDS_PER_TURN` 量级，保守
 默认待真实数据标定），运维设、不自动改、不进情感态调制、不进反思自动调——严格落在本表原来
 就给它划定的那一层，分类本身不用改。详见 [design.md"真人感层"](../design.md) 与
 [ADR-0014](0014-environmental-awareness.md) 更新节。
@@ -272,8 +272,8 @@ ADR-0014"拒绝了"节的"双重裁决"顾虑，issue #133 AC 也没有要求这
 ADR-0017"备注"节此前只泛泛地说"`f(energy)` 曲线形状、`scope_ceiling` 三档数值、昼夜节律 nudge
 幅度/时段均按本 ADR 阈值三层分类推迟标定"，没有点名具体落在哪一层、叫什么名字——issue #123 落地
 后确认三者都是**静态 config**（运维设、不自动改、不进情感态调制、不进反思自动调）：
-`arise_read_delay_base_seconds`、`arise_read_delay_scope_ceiling_{private,group,cold_start}_seconds`、
-`arise_circadian_energy_nudge_{start_hour,end_hour,amount}`，均为保守占位默认值。本表"静态 config"
+`DXKUMA_READ_DELAY_BASE_SECONDS`、`DXKUMA_READ_DELAY_SCOPE_CEILING_{private,group,cold_start}_seconds`、
+`DXKUMA_CIRCADIAN_ENERGY_NUDGE_{start_hour,end_hour,amount}`，均为保守占位默认值。本表"静态 config"
 行的例子列表未做穷尽式维护（新增字段不逐一补列），这里单独记一笔是因为 ADR-0017 明确点名"按本表
 分类"却没写清楚落哪层——补上这条对应关系，不是给表本身增删例子。详见
 [ADR-0017](0017-reactive-timing-and-coverage.md) 更新节。

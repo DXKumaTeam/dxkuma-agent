@@ -1,6 +1,6 @@
 # ADR-0007 冷启动与渐进解锁
 
-> **移植自**复生 `docs/adr/0007-cold-start.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0007-cold-start.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -47,7 +47,7 @@ docstring 写着"（已解锁）"），`is_cold_start` 从未流向模型侧文�
 本片补齐：
 
 - **沉默预算容量/回填速率随 `unlock_level` 连续单调缩放**（`gating.progressive_unlock_scale`）：
-  `level=0` 时取 `arise_progressive_unlock_gate_scale_floor`（默认 0.3，最大收紧），`level→1` 趋于
+  `level=0` 时取 `DXKUMA_PROGRESSIVE_UNLOCK_GATE_SCALE_FLOOR`（默认 0.3，最大收紧），`level→1` 趋于
   不收紧——与既有的离散 `floor=1`（事件触发保底 ≥1，上面两条更新提到的机制）同时生效、管的是不同
   维度（下限 vs 整体稀疏度）。**不含"兴趣门"**：那是 ADR-0017 的已读延迟窗 `scope_ceiling`，与
   本片的沉默预算是两个独立机制，本片未改动前者。

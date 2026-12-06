@@ -1,13 +1,13 @@
 # ADR-0014 环境感知 / 跨插件事件流：EnvironmentSignal（前处理并列类型）+ 分层消费 + 易逝
 
-> **移植自**复生 `docs/adr/0014-environmental-awareness.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0014-environmental-awareness.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
 
-research §4.4 / A-7（后半）标了一个 **P2 缺口**：复生对**同群其它插件/命令的产出装瞎**——有人查了成绩、抽了卡、点了
+research §4.4 / A-7（后半）标了一个 **P2 缺口**：旧实现对**同群其它插件/命令的产出装瞎**——有人查了成绩、抽了卡、点了
 歌，智能体毫无所感。dify 靠 monkeypatch API 层实现（极脆）；研究建议走 **nonebot 正规 `@event_postprocessor`** 做抽象。
 此缺口截至 ADR-0013 **未落进任何设计**：前处理 port 只规范化对话消息（`ConversationInput`）。本 ADR 把它补齐，且**在既有
 机制上做加法、不新造并行子系统**——直接复用情感态传染（ADR-0005）、两级门控 + drive-tick + 单一出口（ADR-0006）、
@@ -27,7 +27,7 @@ research §4.4 / A-7（后半）标了一个 **P2 缺口**：复生对**同群�
   `{plugin, action, outcome?, subject_id?, chat_id, time}`。同一 ingress port 内归一化（env 本质仍是"平台事件归一化"
   = 前处理 port 本职，**不新起第 8 类 port**，七项不变、架构图不动）；但**是独立类型**（非 `ConversationInput` 的字段/标志），
   core 走**两条不同路径**、**永不**把它当 `<message>` 渲染（防 core 误把命令日志当聊天轮）。
-- **源 = nonebot `@event_postprocessor` 实时 push**：host 从 live `Event` 取**真** group_id + **真** user_id 归一化。
+- **源 = nonebot `@event_postprocessor` 实时 push**：适配器从 live `Event` 取**真** group_id + **真** user_id 归一化。
   `subject_id` = **可空真 user_id**（无主体事件如文件上传/群公告则空，只喂 tier-1）。
 - **显著性裁决复用两级门控，不造第二套**：**级一本地启发式（零 LLM）**筛"够不够格当 drive-tick 候选"（可看 subject 是否
   熟人 / outcome 是否 notable / 是否切近期话题）→ 显著者作**群 tick 的 event-driven 触发源**（事件入 drive-tick 的 light ctx）→
@@ -37,11 +37,11 @@ research §4.4 / A-7（后半）标了一个 **P2 缺口**：复生对**同群�
   若智能体真反应，**反应本身**走正常对话记忆路径（智能体的 send + 他人回复自然沉淀），原始信号不落库。
 - **渐进解锁档位（ADR-0007）**：tier-1 氛围 nudge **全程常开**（既有 P1 机制的一路输入，安全）；tier-2 env-反应**晚解锁**，
   挂"主动开口"之后（及更后）——需关系数据判熟人，陌生群/冷启动绝不对命令产出评头论足。
-- **能力门控**：host 不发 env 信号则整特性静默降级（能力 port，ADR-0004），core 无环境感知照常运行。
+- **能力门控**：适配器不支持 env 信号则整特性静默降级（能力 port，ADR-0004），core 无环境感知照常运行。
 
 ## 拒绝了
 
-- **复用宿主 `behavior_log` 作源**（handoff §4 曾提议）：核实其表**无 `chat_id/group_id`**（分不清哪个群）、只存不可逆
+- **复用旧实现 `behavior_log` 作源**（handoff §4 曾提议）：核实其表**无 `chat_id/group_id`**（分不清哪个群）、只存不可逆
   `user_hash`（认不出熟人、tier-2 熟人反应根本做不了）、是事后 DB 日志（非实时）。三重先天不足，否。
 - **新起第 8 类独立环境 port**：概念隔离最干净，但项数 7→8、要改 CONTEXT/design 头条"共七类 port"+ 架构图，而 env 本质与
   ingress port（平台事件归一化）职责重叠。扩现有 port 更省。
@@ -49,7 +49,7 @@ research §4.4 / A-7（后半）标了一个 **P2 缺口**：复生对**同群�
   "只是对话"的语义纯度。
 - **full-reactive（事件流入主上下文即时接话）**：压红线1 + 成本 + 刷屏惹人烦；与 P2 定位不符。
 - **另造专门的"环境显著性 LLM 分类器"**：前台多一次 LLM 判定压红线1、多一套阈值要标定、与既有门控双重裁决打架。
-- **纯静态规则表（host 声明哪些 command_type 显著）**：死板、跨部署要重配、抓不住"关于熟人/关于近期话题"的语境显著性。
+- **纯静态规则表（声明哪些 command_type 显著）**：死板、跨部署要重配、抓不住"关于熟人/关于近期话题"的语境显著性。
 - **显著者自动沉淀为 episodic 事件**：自主写持久状态（踩红线2）、命令日志膨胀 episodic、importance 打分多一次 LLM。
 - **独立短时环境 ring buffer**：情感态 EMA 已平滑近期速率，多一个存储结构 + TTL 属冗余（YAGNI）。
 
@@ -63,7 +63,7 @@ research §4.4 / A-7（后半）标了一个 **P2 缺口**：复生对**同群�
 
 ## 备注（实现期跟进，不属本决策）
 
-- host 侧 `@event_postprocessor` 实现：判定"哪些 matcher 产出算 env 信号"（避免把复生自己的输出、纯内部命令也回灌）、
+- 适配器侧 `@event_postprocessor` 实现：判定"哪些 matcher 产出算 env 信号"（避免把旧实现自己的输出、纯内部命令也回灌）、
   归一化 plugin/action/outcome、填真 group_id + 真 user_id。
 - 级一本地启发式的显著性打分入参与阈值（熟人度/outcome notability/话题相关性）按 QQ 场景实测标定，进阈值三层分类（ADR-0011）。
 - **隐私边界（天然自洽，无需额外 gate）**：信号带 `chat_id`，tier-2 反应只回到**同一 chat**（群命令是公开的、反应也在该群；
@@ -91,21 +91,21 @@ research §4.4 / A-7（后半）标了一个 **P2 缺口**：复生对**同群�
 
 - **~~复用能力位，不新开一对~~（已被 [ADR-0030](0030-open-interaction-registry.md) 取代）**：本条
   原文依赖 ADR-0004 的 `poke`/`reaction_receive` 能力位判断第三方事件；ADR-0030 把整套具名能力位
-  移除，第三方交互事件改由 host 直接上报 `target_is_self=False` 判定，不再依赖任何能力位。
+  移除，第三方交互事件改由适配器直接上报 `target_is_self=False` 判定，不再依赖任何能力位。
 - **`EnvironmentSignal` 新增可空字段 `actor_id`**：既有 `subject_id` 语义是单一"事件关于谁"（查成绩/抽卡
   这类插件产出只有一个主体）；poke/reaction 天然双角色——`subject_id` 记被戳/被回应的一方（target），
   `actor_id` 记发起的一方（who）。插件产出类事件 `actor_id` 留空。本字段不受 ADR-0030 影响，继续有效。
 - 与 ADR-0023 的边界不变：**命中智能体本人**永远走 `interaction`/reactive 主路径；**旁观**永远走
   `EnvironmentSignal`/tier 分层；两者不合并、不共用机制，只是现在 poke/reaction 两种语义都各自有了归宿。
-  判定机制细节按 ADR-0030（host 上报 `target_is_self`）取代，边界判断本身不变。
+  判定机制细节按 ADR-0030（适配器上报 `target_is_self`）取代，边界判断本身不变。
 
 ## 更新（2026-07-11 第三方项目对照 grill 第三轮）：新增 per-user 环境遥测信号类别
 
 已采纳——新增 **per-user 环境遥测信号类别**：`EnvironmentSignal` 现有定义（同群其它插件/命令产出、`chat_id` 绑定的
-`@event_postprocessor` 源）装不下 host 提供的、与具体会话无关的常驻感知流（如摄像头视觉解读、设备前台活动聚合）——
+`@event_postprocessor` 源）装不下 提供的、与具体会话无关的常驻感知流（如摄像头视觉解读、设备前台活动聚合）——
 这类信号是 **per-user 而非 per-chat_id**。本轮新增一个独立信号类别覆盖这个缺口，但**不新造消费机制**——直接复用
 `EnvironmentSignal` tier-2（显著信号）既有管线：信号 → 成为 drive-tick 反应候选 → 走既有两级门控 → 可能开口也可能
-沉默。host 侧预筛选本身需要一次 LLM/VLM 调用（无法像 tier-1 那样零 LLM 打分）不改变这个结论——预筛选输出仍然只是
+沉默。适配器侧预筛选本身需要一次 LLM/VLM 调用（无法像 tier-1 那样零 LLM 打分）不改变这个结论——预筛选输出仍然只是
 "够格当候选"，不是"必须开口"，两级门控"看了也不说"的权利自动继承，不需要单独设计。这正好避免了借鉴来源项目
 "一旦触发就无条件说话"的反面设计。命名建议"**环境遥测（Ambient Telemetry）**"，与 `EnvironmentSignal` 区分，避免
 稀释后者"同群插件产出"的精确定义。来源：**AionsHome**（其摄像头 Sentinel/Core 双脑架构 `camera.py` + 设备活动聚合
@@ -130,7 +130,7 @@ tier-1 条款本身也写"所有环境信号（**真人源**）仅以速率喂�
 任何来源（含另一个 bot 账号旁观产出的信号）都会被当真人源一并喂进 tier-1/tier-2。issue #117
 补上：
 
-- **`EnvironmentSignal` 新增 `is_bot: bool = False` 字段**：由 host 在 `to_environment_signal`
+- **`EnvironmentSignal` 新增 `is_bot: bool = False` 字段**：由适配器在 `to_environment_signal`
   侧判定并声明——缺省 `False`（同 `ConversationInput.is_bot` 一致的"不知道就当作真人源"取向，
   误判成智能体源会让真实群氛围信号被静默丢弃，比误判成真人源更糟，两者代价不对称）。
 - **`is_bot=True` 时整条 tier-1/tier-2 编排被跳过**，只更新 per-chat 连续智能体源计数——与
@@ -142,7 +142,7 @@ tier-1 条款本身也写"所有环境信号（**真人源**）仅以速率喂�
 
 **已知残余缺口**：第三方交互原语（poke/reaction，走 ADR-0030 转成的 `EnvironmentSignal`）目前
 恒 `is_bot=False`——`InteractionEvent` 没有携带"发起方是不是机器人账号"这个信息，要补上需要先扩
-那份契约，超出本片范围。也就是说本次落地的"智能体源判定"只覆盖 `entry_ambient` 的 host 直报
+那份契约，超出本片范围。也就是说本次落地的"智能体源判定"只覆盖 `entry_ambient` 的 适配器直报
 路径，不覆盖第三方交互路径这个更窄的分支；留给后续按真实需求评估是否值得扩 `InteractionEvent`。
 
 ## 更新（2026-08-12，issue #117 两轴 review）：`target_is_self=True` 交互原语当初漏接，已补
@@ -158,15 +158,15 @@ tier-1 条款本身也写"所有环境信号（**真人源**）仅以速率喂�
 
 ## 更新（2026-08-12，用户 grill）：`is_bot` 的判定能力边界是协议级的，OB11/QQ 场景基本用不上
 
-`ConversationInput.is_bot`/`EnvironmentSignal.is_bot` 都是"host 判定并声明"，但**判不判得出这个信号
+`ConversationInput.is_bot`/`EnvironmentSignal.is_bot` 都是"适配器判定并声明"，但**判不判得出这个信号
 完全取决于账号协议**：OneBot v11/QQ 场景常见的是"用户账号跑机器人程序"（userbot 桥接），协议本身
-不携带"这是不是机器人账号"这个字段，host 没有可靠依据能如实声明——本仓唯一的参照适配器
+不携带"这是不是机器人账号"这个字段，适配器没有可靠依据能如实声明——当前唯一的参照适配器
 （`onebot_v11_adapter.py`）只能恒 `False`，issue #117 落地的这整套死循环熔断在纯 OB11/QQ 部署下
-基本打不着。这不是本片实现的缺陷：熔断的判定逻辑与阈值接线在任何 host 上都一致，缺的只是"host
+基本打不着。这不是本片实现的缺陷：熔断的判定逻辑与阈值接线在任何部署上都一致，缺的只是"适配器
 判不判得出这个信号"这一前提，与 `to_environment_signal`/`to_online_status_change` 面临的是同一类
-能力门控局限（design.md/ADR-0026 已有先例："host 不实现真实判定则整特性静默降级"）。换到 Telegram
-Bot API 这类原生带 `User.is_bot` 字段的平台，host 只需如实转发，机制立刻生效——`is_bot` 字段与
-这套熔断机制本身仍是站得住的港口设计，只是当前唯一的真实参照宿主用不上。权威解释见
+能力门控局限（design.md/ADR-0026 已有先例："适配器不实现真实判定则整特性静默降级"）。换到 Telegram
+Bot API 这类原生带 `User.is_bot` 字段的平台，适配器只需如实转发，机制立刻生效——`is_bot` 字段与
+这套熔断机制本身仍是站得住的港口设计，只是当前唯一的真实参照实现用不上。权威解释见
 `ConversationInput.is_bot` 字段文档。
 
 ## 更新（2026-08-17，issue #101 文档批）：补链接到 ADR-0029，纯文档回填
@@ -183,11 +183,11 @@ Bot API 这类原生带 `User.is_bot` 字段的平台，host 只需如实转发�
 
 「更新（2026-07-11 第三方项目对照 grill 第三轮）」节原计划给 per-user 环境遥测新建独立信号类别、
 与 `EnvironmentSignal` 区分，但实现复用了同一个契约（不新增字段/类型），识别靠插件名白名单
-（`arise_ambient_telemetry_plugins`）。issue #108 查漏 grill 核实：这不只是措辞不精确——**是真实
+（`DXKUMA_AMBIENT_TELEMETRY_PLUGINS`）。issue #108 查漏 grill 核实：这不只是措辞不精确——**是真实
 可能发生的隐私泄漏**。
 
 `EnvironmentSignal.chat_id` 必填，但遥测本质是 per-user（一台私人摄像头/设备感知流对应一个用户，
-不对应一个会话），host 只能"挑一个会话当呈现载体"塞进这个字段，代码对这个值不做任何校验或限制。
+不对应一个会话），本仓只能"挑一个会话当呈现载体"塞进这个字段，代码对这个值不做任何校验或限制。
 `environment_pipeline.py::_process_environment_signal` → `runtime_loop.py::run_environment_signal`
 → `_flush` → `egress.send(chat_id, ...)`：若门控判定"开口"，回复会真实发送进 `chat_id` 指向的会话——
 **填成群聊，基于私人遥测生成的回复就会真实发进那个群、全体成员可见**。本 ADR 原有的隐私边界论证
@@ -208,10 +208,10 @@ class AmbientTelemetrySignal:
     # 其余字段（importance/sensitive 等）与 EnvironmentSignal 对应字段同形状，实现期对齐
 ```
 
-**目标 chat_id 由处理管线机械推导，不接受 host 传入，从类型层面排除误标进群聊的可能**：本仓私聊
+**目标 chat_id 由处理管线机械推导，不接受适配器传入，从类型层面排除误标进群聊的可能**：本仓私聊
 `chat_id` 恒为 `f"{user_id}.p"`（`proactive_reconnect.is_private_chat_id` 已确立的既有约定，
 `entry_drive_tick.py`/`delta.py`/`cross_platform_pull.py` 等多处复用同一约定），处理
-`AmbientTelemetrySignal` 时直接拼出这个值当目标 chat_id，不新增任何"user_id→私聊chat_id"的 host
+`AmbientTelemetrySignal` 时直接拼出这个值当目标 chat_id，不新增任何"user_id→私聊chat_id"的适配器
 侧映射机制或 port 方法——**这不是加一道校验，是把"能不能填群聊"这个自由度从类型上删掉**。
 
 `is_ambient_telemetry`/插件名白名单识别机制不变，只是识别出的信号从此构造成 `AmbientTelemetrySignal`

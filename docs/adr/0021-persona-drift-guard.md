@@ -1,6 +1,6 @@
 # ADR-0021 人设漂移守护：反思写入的语义否决闸
 
-> **移植自**复生 `docs/adr/0021-persona-drift-guard.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0021-persona-drift-guard.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -26,7 +26,7 @@ persona 基线容许带 → 自动回滚/隔离"，但这句话本身从未被�
   独立性会打折扣。不强制换模型/换厂商，只要求调用边界独立。
 - **容许带 = 纯静态 config，反思路径不可调**：漂移判断的基线（persona port 内容）与判断 prompt 本身
   不进任何自调路径（不受反思-offset、情感态调制影响）——漂移守护监督反思，若判断松紧能被反思（哪怕
-  间接）动手脚，监督者独立性就没了。只能由 host/运维手动改 persona port 内容才变化。概念上对应
+  间接）动手脚，监督者独立性就没了。只能由本仓/运维手动改 persona port 内容才变化。概念上对应
   [ADR-0011](0011-technology-selection.md) 阈值三层分类的"静态 config"层，但这是判断用的**基线内容**
   而非数值旋钮，不进该 ADR 的阈值表。
 - **管辖范围 = profile + skill + Knowledge**：三者都是自主写入、durable（不像门控阈值 offset 那样

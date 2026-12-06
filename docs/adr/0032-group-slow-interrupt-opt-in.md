@@ -1,6 +1,6 @@
 # ADR-0032 群内慢中断：能量窗口式插句嘴，opt-in 分层隐私
 
-> **移植自**复生 `docs/adr/0032-group-slow-interrupt-opt-in.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0032-group-slow-interrupt-opt-in.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -12,7 +12,7 @@ issue #37 AC7 当初设想"慢中断"：被交互后一段时间窗内，对非 
 （`gating.py`），显式不新增监听群内非 @ 消息的入口——模块文档原话："接入这类消息是新增消息接收面/
 成本面的独立决定，留给会真正消费它的后续 ticket 按需评估"。此后全仓零调用方。
 
-issue #108 grill Q5 核实现状：复生完全不接收群内非 @ 消息（唯一反应式入口
+issue #108 grill Q5 核实现状：旧实现完全不接收群内非 @ 消息（唯一反应式入口
 `on_message(rule=to_me())`），Drive Tick 也显式跳过所有群聊
 （`entry_drive_tick.py` `if not is_private_chat_id(key): continue`）。用户在该轮明确选择
 "拆成独立 PRD，本轮不定方向"（issue #155 追踪票），理由是这个决定的下游太多（成本、隐私、消息量、
@@ -49,17 +49,17 @@ bot 自己在窗口内接话也算一次"交互"，会续期窗口——能形�
 依赖衰减曲线本身（`peak_boost`/`half_life_seconds`）自然收敛，不额外加"整窗口最多接 N 次"的
 人工节流。
 
-**opt-in 同意机制：新建独立的"群管理员"host 回调，不复用 `IsAdmin`**
+**opt-in 同意机制：新建独立的"群管理员"回调，不复用 `IsAdmin`**
 
-新增一个与 `admin.IsAdmin` 无关的 host 回调，语义明确限定为"这个人在这个群里是不是（平台原生）
+新增一个与 `admin.IsAdmin` 无关的独立回调，语义明确限定为"这个人在这个群里是不是（平台原生）
 管理员/群主"（类似 `nonebot-plugin-uninfo` 的 `ADMIN()`），不与现有八条管理命令
 （`/setmodel`/`/settool`/`/setsticker`/`/reloadprompt`/`/diagnose`/`/cost`/`/why`/`/why_query`）
 共用的 `_admin_gate`/`ports.is_admin` 混用。
 
-理由：`IsAdmin` 是全仓统一的单一鉴权语义（"能不能管这个机器人"），host 可以选择实现成"只有
+理由：`IsAdmin` 是全仓统一的单一鉴权语义（"能不能管这个机器人"），可以选择实现成"只有
 部署者"——直接复用会让这个本该"群主管自己的群"的场景被连累成"只有部署者能开"，违背 opt-in
-想要的"代表全群做决定"的意图。具体命名/签名（Protocol 形状、`ArisePorts` 字段名）留给实现票；
-host 不提供这个能力时，opt-in 功能整体不可用（同 `set_model`/`set_sticker` 的能力门控先例：
+想要的"代表全群做决定"的意图。具体命名/签名（Protocol 形状、`Ports` 字段名）留给实现票；
+不提供这个能力时，opt-in 功能整体不可用（同 `set_model`/`set_sticker` 的能力门控先例：
 如实说明不支持，不假装生效）。
 
 **未接话内容的隐私处理：过后即焚**
@@ -92,7 +92,7 @@ host 不提供这个能力时，opt-in 功能整体不可用（同 `set_model`/`
   `slow_interrupt_energy_boost` 的"短暂窗口"设计意图不完全匹配。
 - **两者都做（插句嘴+冷场接话一次性补齐）**：范围最大，但设计和实现量也最大，不符合先做语义上
   更必要的插句嘴、按需再评估冷场接话的取舍。
-- **opt-in 开关复用现有 `IsAdmin`**：见上"opt-in 同意机制"节的理由，会被 host 对 `IsAdmin` 的
+- **opt-in 开关复用现有 `IsAdmin`**：见上"opt-in 同意机制"节的理由，会被 `IsAdmin` 的
   通用实现连累。
 - **未接话内容全部/轻量摘要留痕**：曾讨论"留下轻量痕迹（不存原文，只存热闹度信号）"，但这条已
   被"活跃度信号恒开、不受 opt-in 限制"这个更早、更泛化的机制覆盖——未接话内容本身不需要额外
@@ -119,11 +119,11 @@ host 不提供这个能力时，opt-in 功能整体不可用（同 `set_model`/`
 issue #159（PR #168，已合并入 main）落地时对本文件"留给实现票自定的"四项做出以下决定：
 
 - **群管理员能力**：`admin.py` 新增 `IsGroupAdmin = Callable[[str, str], Awaitable[bool]]`，
-  `ArisePorts.is_group_admin: IsGroupAdmin | None = None`——与 `IsAdmin` 同形状但独立字段，
+  `Ports.is_group_admin: IsGroupAdmin | None = None`——与 `IsAdmin` 同形状但独立字段，
   未接线时 opt-in 命令如实说明不支持。管理命令 `/setslowinterrupt` 经独立的 `_group_admin_gate`
   校验（`entry_admin.py`），不经 `_admin_gate`/`ports.is_admin`。
-- **能量曲线参数值**：静态 config `arise_slow_interrupt_peak_boost`（默认 0.1）、
-  `arise_slow_interrupt_half_life_seconds`（默认 60.0）、`arise_slow_interrupt_window_seconds`
+- **能量曲线参数值**：静态 config `DXKUMA_SLOW_INTERRUPT_PEAK_BOOST`（默认 0.1）、
+  `DXKUMA_SLOW_INTERRUPT_HALF_LIFE_SECONDS`（默认 60.0）、`DXKUMA_SLOW_INTERRUPT_WINDOW_SECONDS`
   （默认 120.0），按 ADR-0011 阈值三层分类惯例声明。
 - **上下文构造路径 / 门控接线细节**：留给实现票自定的部分按 `trigger_kind="event"` 接入既有
   两级门控，未引入新的裁决分支——与本文件决策节"不是独立于门控之外的判定分支"一致。

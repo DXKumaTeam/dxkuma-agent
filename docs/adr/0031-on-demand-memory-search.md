@@ -1,6 +1,6 @@
 # ADR-0031 记忆深度搜索：习得贴纸形状的按需 search_memory 工具
 
-> **移植自**复生 `docs/adr/0031-on-demand-memory-search.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0031-on-demand-memory-search.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -12,7 +12,7 @@
 （静态）/ L1 精华故事（会话起始自动生成 top-N，常驻）/ L2 按需检索（话题/wing 触发）/ **L3 无限深度
 语义搜索**（模型主动查询，不受 top-K/触发词限制）。
 
-复生现有三块注入——安全基线/persona（≈L0）、冻结快照（≈L1，三因子召回 top-K，会话起始冻结，
+旧实现现有三块注入——安全基线/persona（≈L0）、冻结快照（≈L1，三因子召回 top-K，会话起始冻结，
 [ADR-0009](0009-memory-engineering.md)）、触发注入（≈L2，Knowledge/Persona Lore 关键词/日期命中，
 [ADR-0015](0015-topic-memory-knowledge-and-persona-lore.md)）——**没有 L3 等价物**：冻结快照只在会话
 起始算一次就冻结，触发注入只认关键词/日期精确匹配。用户提到模糊回指（"还记得我们聊过的那个想法吗"，
@@ -27,7 +27,7 @@
   即时查询。不进冻结前缀、不进 prefix-cache（同触发注入"本轮才算，无法预先冻结"的性质）。
 - **不经工具港**（[ADR-0019](0019-tool-port.md)）：这是 core 自己的存储（三因子召回同一套基建），同
   `search_stickers`（[ADR-0024](0024-learned-stickers.md)）先例，core 原生实现、自己维护数据，不假手
-  host handler。
+  工具 handler。
 - **计入 `run_limit`**（同 `search_stickers`/深挖任务委托同一性质，推理工具，非 `send_message` 类豁免）。
   **不新开成本池**——记进调用它的那条路径已有的池子（同 ADR-0019 工具港既有原则）。
 - **查询净化（截断兜底版）**：参考 MemPalace `query_sanitizer.py` 实测的故障模式——搜索查询若意外裹挟
@@ -54,10 +54,10 @@
 
 - **扩** ADR-0009：复用三因子召回基建，新增一个不受冻结快照约束的即时查询入口。
 - **对照** ADR-0019 边界：明确 `search_memory` 与 `search_stickers` 同属 core 原生推理工具，不经工具港
-  （工具港服务 host 注册的任意 schema 业务/MCP 工具，core 不理解语义；`search_memory` 是 core 自己实现
+  （工具港服务 注册的任意 schema 业务/MCP 工具，core 不理解语义；`search_memory` 是 core 自己实现
   并理解语义的原生能力）。
 - **对照** MemPalace 项目（[docs/research/2026-07-10-mempalace-survey.md](../research/2026-07-10-mempalace-survey.md)）
-  L0-L3 记忆栈设计，填补复生三块注入模型里 L3（无限深度搜索）的结构性缺口。
+  L0-L3 记忆栈设计，填补旧实现三块注入模型里 L3（无限深度搜索）的结构性缺口。
 
 ## 备注（实现期跟进，不属本决策）
 

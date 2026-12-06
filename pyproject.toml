@@ -1,7 +1,7 @@
 [project]
 name = "dxkuma-agent"
 version = "0.1.0"
-description = "以复生行为规格重建的 nonebot2 harness；Claude Code 可执行文件为底物"
+description = "以旧规格重建的 nonebot2 harness；Claude Code 可执行文件为底物"
 readme = "README.md"
 requires-python = ">=3.15"
 license = { text = "AGPL-3.0-or-later" }

@@ -1,6 +1,6 @@
 # ADR-0016 回指消解：写入侧二元 fail-closed 门控
 
-> **移植自**复生 `docs/adr/0016-reference-resolution.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0016-reference-resolution.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 

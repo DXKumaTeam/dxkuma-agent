@@ -1,6 +1,6 @@
-# ADR-0015 话题记忆：Knowledge（学习型）+ Persona Lore（host 声明型）共用触发注入引擎
+# ADR-0015 话题记忆：Knowledge（学习型）+ Persona Lore（声明型）共用触发注入引擎
 
-> **移植自**复生 `docs/adr/0015-topic-memory-knowledge-and-persona-lore.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0015-topic-memory-knowledge-and-persona-lore.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -18,7 +18,7 @@ ADR-0016）。既有三因子召回（ADR-0009）在**会话起始**算一次 to
 - **拆两个独立内容来源，共用同一套触发-注入引擎**：
   - **Knowledge（知识）**：**per-chat_id**、系统自动学习。陈述性/指代性知识锚点（群黑话、术语、规则解释——
     "这个词/梗指代什么"），与技能（过程性、"怎么做事"）语义不同，不合并、不共用存储。
-  - **Persona Lore（人设密要）**：host 声明、**全局**（不分 chat_id）。persona port 新增字段
+  - **Persona Lore（人设密要）**：声明、**全局**（不分 chat_id）。persona port 新增字段
     `lore: LoreEntry[]`，`LoreEntry {trigger_keywords[], content, priority:int=8}`。
   - 两者共用同一套 `trigger_keywords` 匹配算法与同一个**触发注入**prompt 区块，唯一差异是 entry 来源、
     有无 chat_id 作用域、排序权重字段名（见下）。
@@ -34,12 +34,12 @@ ADR-0016）。既有三因子召回（ADR-0009）在**会话起始**算一次 to
   触发注入同样不进冻结前缀、不进 prefix-cache（本轮才算出来的，无法预先冻结）。
 - **注入上限**：命中按排序权重截断至静态 config 上限 `MAX_KNOWLEDGE_PER_TURN`（保守默认，数字待 QQ 真实数据
   标定，归阈值三层分类的静态层，ADR-0011）。排序权重两个来源用**不同字段名**——Knowledge 用 `importance`
-  （LLM 写入时打分，1-10，与事件记忆同套机制），Persona Lore 用 `priority`（host 手写声明，默认高值 8，
+  （LLM 写入时打分，1-10，与事件记忆同套机制），Persona Lore 用 `priority`（本仓手写声明，默认高值 8，
   不填则用默认）。字段名故意不同：数字来源本质不同（人工声明 vs LLM 推断），同名会让 `/why` 调试时分不清
   这条是谁判断"重要"的。
 - **治理继承**：Knowledge 完整套用事件记忆既有治理——sensitivity 分桶（写入时 LLM fail-closed 打标 + 敏感封
   `source_ctx`）、忘记我命令**不清它**（视同长期记忆，与画像/事件记忆待遇一致，仅清短期上下文/checkpoint 不变）。
-  Persona Lore 是 host 直接声明的静态内容，没有 LLM 写入判断环节，天然不适用 sensitivity 分桶（host 对自己
+  Persona Lore 是本仓直接声明的静态内容，没有 LLM 写入判断环节，天然不适用 sensitivity 分桶（本仓对自己
   声明的内容负责）。
 - **显式注记 ADR-0009 边界**："向量必备，无降级分支"仅约束**三因子语义召回路径**（画像/事件记忆/归档）；
   Knowledge 用纯关键词匹配、不进 Qdrant，**不算该原则的降级分支**——两者是不同检索语义（模糊排序 vs 确定性
@@ -59,7 +59,7 @@ ADR-0016）。既有三因子召回（ADR-0009）在**会话起始**算一次 to
   回复路径加延迟；关键词版收益未被验证不足前不该先上更贵方案。
 - **Knowledge 与 Persona Lore 各自独立引擎**：两者都是"关键词→内容→触发注入"同构逻辑，只是来源/作用域不同，
   分别造会重复几乎相同的匹配代码。
-- **Persona Lore 与 Knowledge 同权重竞争**（host 也填 1-10 `importance`）：抹掉"人工声明"与"LLM 推断"两种
+- **Persona Lore 与 Knowledge 同权重竞争**（本仓也填 1-10 `importance`）：抹掉"人工声明"与"LLM 推断"两种
   数字的来源区别，调试时分不清这条是谁判断重要的。
 - **Knowledge 跨群/全局共享**：破坏 chat_id 已建立的语境隐私边界——一个群的梗不该神秘出现在另一个群，
   与「知情-gate」（ADR-0009）的既有原则冲突。
@@ -81,7 +81,7 @@ ADR-0016）。既有三因子召回（ADR-0009）在**会话起始**算一次 to
 
 - `MAX_KNOWLEDGE_PER_TURN`、`priority` 默认值（暂定 8）具体数字按 QQ 真实场景实测标定。
 - `trigger_keywords` 的模糊匹配规则（同义词表？前缀匹配？）、Persona Lore 是否需要比 Knowledge 更复杂的触发
-  语法（正则/AND-OR 组合）留待实现期按 host 实际需求评估——当前两者共用同一套简单匹配器，够用为止。
+  语法（正则/AND-OR 组合）留待实现期按本仓实际需求评估——当前两者共用同一套简单匹配器，够用为止。
 - Knowledge 写入去重时"LLM 融合新旧说法"的具体 prompt 设计属实现细节。
 - 决策快照（`/why`，ADR-0010）应记录本轮触发注入命中了哪些 Knowledge/Persona Lore 条目，复用既有决策快照基建。
 
@@ -100,10 +100,10 @@ ADR-0016）。既有三因子召回（ADR-0009）在**会话起始**算一次 to
   Knowledge/Persona Lore 条目可以带一个可选 `date` 属性，`assemble_context()` 装配时检查是否有条目
   日期临近（如用户生日快到了、之前提过的重要事项日期临近）即触发注入。**明确定为声明性文本注入，不
   驱动情感态数值方程**——呼应 [ADR-0018](0018-temporal-awareness.md)"距上次交互"声明性-only 的既定
-  默认，同一份边界哲学套用到这里。日期数据来自 host（不是 core 自己能算的），不新开 port，只加一种
-  触发条件到既有引擎。来源：Drivesoid 的结构化日历事件通道（生日/旅行/经期/考试/聚会），但复生
+  默认，同一份边界哲学套用到这里。日期数据来自本仓（不是 core 自己能算的），不新开 port，只加一种
+  触发条件到既有引擎。来源：Drivesoid 的结构化日历事件通道（生日/旅行/经期/考试/聚会），但旧实现
   采用声明性版本而非 Drivesoid 原本的数值耦合版本（Drivesoid 直接把这类事件当增量喂情感态方程，
-复生判定这类外部人生事件不该开情感态之外的第二输入源，见 [ADR-0005 本轮更新](0005-affective-state.md)）。
+旧实现判定这类外部人生事件不该开情感态之外的第二输入源，见 [ADR-0005 本轮更新](0005-affective-state.md)）。
 - **合并契约精确化——差异化保留而非隐含整体重写**：现有"命中则合并更新（canonical_meaning 融合+
   importance 取大）"的描述不够精确，容易被合并时的 LLM 调用图省事整体重写掉没被新信息触及的旧细节
   （如旧知识"豆豆是只猫，2岁，很粘人"，新信息只更新了年龄，不精确的合并可能把"很粘人"弄丢）。**显式
@@ -174,12 +174,12 @@ origin/main 上 `knowledge.py::merge_knowledge` 此前是一句确定性字符�
 ## 更新（2026-08-17，issue #101 文档批）：日期临近触发——尚未实现
 
 上一条 2026-07-10 更新节引入的"日期临近"触发模式（Knowledge/Persona Lore 条目可选带
-`date` 属性）截至本次核实（2026-08-17）**尚未实现**：`src/nonebot_plugin_arise/
+`date` 属性）截至本次核实（2026-08-17）**尚未实现**：`旧包/
 knowledge.py::KnowledgeEntry`/`persona.py::LoreEntry` 均无 `date` 字段，
 `trigger_injection.py::match_and_rank` 只做关键词字符串匹配，`runtime_loop.py::
 _triggered_injection` 没有任何检查条目日期临近的分支。设计归属不变：它是触发注入
 区块的**第二种触发条件**，产出声明性文本、不驱动情感态方程、**不抬主动开口优先度**；
-`date` 由 host 提供，core 不自算。未实现的现状原因是目前没有 host 提供 `date`。
+`date` 由 提供，core 不自算。未实现的现状原因是目前没有 提供 `date`。
 
 ## 底物差异（本仓）
 - Knowledge per-chat、Lore 全局；关键词触发、差异化合并、日期触发、cap、敏感分桶不变。

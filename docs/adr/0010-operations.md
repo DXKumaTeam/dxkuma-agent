@@ -1,6 +1,6 @@
 # ADR-0010 独立插件运营：忘记我/隐私、成本治理、可解释性、可测性
 
-> **移植自**复生 `docs/adr/0010-operations.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0010-operations.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -16,7 +16,7 @@
 - **"忘记我"/清除命令 = 仅清短期记忆**（会话上下文/checkpoint），**不删长期**画像/事件/关系/向量。
 - 长期数据的"遗忘"交给三因子召回的**自然遗忘曲线**（低 importance + 高 age 降权）。
 - **不建 GDPR 式跨表级联删除子系统**（用户为自身部署判定 YAGNI）；真要清长期走 admin/DB 层。
-- 扣星等对"清除"收费 = host 经济 hook；core 无经济概念。
+- 扣星等对"清除"收费 = 内置经济 hook；core 无经济概念。
 
 ### 成本治理
 - LLM 消费**按能力分池**（reply / proactive / reflection / multimodal / embedding），各独立预算 + 熔断。
@@ -62,7 +62,7 @@ run_limit、熔断计数、per-能力预算、三因子权重初值、Qdrant sco
 按能力分池由五池扩为**六池**：新增 `delegate`（深挖任务委托专用，见 ADR-0020）。**不并入既有五池**——
 深挖任务的量级（可能多轮工具调用钻研千级数据）与触发频率跟 reply/proactive/reflection/multimodal/
 embedding 画像都不同，硬塞进任一池会让该池预算含义变模糊；`/cost` 需相应展示第六项。工具项
-（ADR-0019）本身**不新开池**，host 工具的 token 消耗仍记进调用方所在路径的既有池——只有深挖任务
+（ADR-0019）本身**不新开池**，外部工具的 token 消耗仍记进调用方所在路径的既有池——只有深挖任务
 委托这一个新机制拿到独立池。
 
 ## 更新（2026-07-08 第三方项目对照 grill）：系统自检信号层 + Prompt Cache 命中率遥测
@@ -79,7 +79,7 @@ embedding 画像都不同，硬塞进任一池会让该池预算含义变模糊�
 
 ## 更新（2026-07-10 第三方项目对照 grill 第二轮）：按 provider 并发节流为实现细节
 
-对旧宿主实现 `agent_impl_old` 缺口再审计时发现其对每个 provider/模型客户端设了并发信号量节流
+对旧实现 `agent_impl_old` 缺口再审计时发现其对每个 provider/模型客户端设了并发信号量节流
 （区别于 `run_limit` 的单轮步数上限和六池的预算概念）。判定：这是**尊重 provider API 速率限制**的
 纯运营/实现细节，不是架构决策——不新增机制，不单独展开，实现期按需加节流即可。
 
@@ -89,7 +89,7 @@ embedding 画像都不同，硬塞进任一池会让该池预算含义变模糊�
 某一轮决策快照）覆盖不到的**"假设性查询"调参场景**——给定模拟的 `(query, 情感坐标)`，展示候选记忆的
 **分维度得分明细**（recency / importance / relevance / mood_congruence 各自多少，mood_congruence 见
 [ADR-0009](0009-memory-engineering.md) 本轮更新），供"为什么某条记忆没被召回"排障和权重调参使用。
-**刻意不引入 web/HTTP 这一新交互形态**——延续复生现有"管理命令清一色聊天指令 + host 权限校验"的
+**刻意不引入 web/HTTP 这一新交互形态**——延续旧实现现有"管理命令清一色聊天指令 + 管理权限校验"的
 既定模式，拒绝了借鉴来源项目原版 web 面板的做法。返回候选数设**静态上限截断**显示，具体数字留实现期
 标定。来源：**Ombre-Brain**（其 `web/search.py` 调试端点 + dashboard 的分维度打分展示，仅借鉴设计
 理念非代码）。
@@ -120,7 +120,7 @@ issue #41 离线反思闭环需要给产出的教训带"证据指针"，但**没
   "履约不是能动性决策"）不经两级门控，快照如实留空那一段。伪造一份通过记录会让 `/why` 无法区分"评估过
   并放行"与"压根没评估"，也会让本 ADR 的阈值标定（保守默认 → 决策快照 → 录制回放）统计吃进不存在的
   通过样本。情感态仍照常记实测值——没有门控不等于没有情绪。
-- **保留策略只做条数，不做时长**（`arise_decision_snapshot_retain_per_chat`，per-chat 写入时裁剪）。
+- **保留策略只做条数，不做时长**（`DXKUMA_DECISION_SNAPSHOT_RETAIN_PER_CHAT`，per-chat 写入时裁剪）。
   条数天然跟着写入发生，不需要一个会漏掉冷群的后台清理扫描；`/why` 要的就是"最近一次/最近几条"。
   代价是低频 chat 的快照留存期不设上限——快照里只有标识没有内容副本，所以不构成内容留存问题（见下条）。
   真需要 TTL 时按同一条写入路径顺手删同 chat 过期行即可，仍不需要后台任务。
@@ -141,8 +141,8 @@ issue #41 离线反思闭环需要给产出的教训带"证据指针"，但**没
 ## 更新（2026-07-28，issue #80 实现期）：四个运行时管理命令落地，权限地基与三条口径
 
 七个管理命令里的 `/setmodel`/`/settool`/`/reloadprompt`/`/diagnose` 已落地，`/cost`/`/why`/`/why_query`
-仍属后续 ticket。新增 host 权限回调 `is_admin(chat_id, user_id)`——core 不认识群主/管理员/superuser
-这些平台概念，也不替 host 决定谁算管理员。实现期定下的口径：
+仍属后续 ticket。新增 管理权限回调 `is_admin(chat_id, user_id)`——core 不认识群主/管理员/superuser
+这些平台概念，也不替本仓决定谁算管理员。实现期定下的口径：
 
 - **拒绝语只有一份常量、不按原因分叉。** 分叉出"本群没配管理员"/"你不是群主"等于让一次误触就能
   问出这个部署的管理员规则是怎么配的——那本身就属于"只有管理员看得到的信息"。
@@ -154,11 +154,11 @@ issue #41 离线反思闭环需要给产出的教训带"证据指针"，但**没
   落地——现在探等于一笔游离在记账之外的消耗，正撞本 ADR 成本治理那节的立意。要探显式写
   `diagnose model`，把"花这笔钱"交给下命令的人当次决定。探活裁决因此是三态
   （`up`/`down`/`skipped`）：把"没探"渲染成"通过"，这条命令就在撒谎，而它存在的全部意义是被信任。
-- **`/settool` 只覆盖 host 工具**，core 自己那批仍由能力位/静态 config 门控：`send_message` 是承重的，
+- **`/settool` 只覆盖 外部工具**，core 自己那批仍由能力位/静态 config 门控：`send_message` 是承重的，
   能被 per-chat 关掉就等于给了一条把机器人变哑的路。开关存"被关掉的名字集合"而不是"启用集合"——
-  后者会让 host 新注册的工具对所有既有 chat 静默不可见。前台对话与深挖子智能体共用同一份过滤：
-  委托路径是 host 工具消耗最重的一条，漏掉它的话命令就承诺了它没兑现的事。
-- **`/setmodel` 切换成功时必须提醒 `arise_llm_multimodal_kinds` 不会跟着变**：那是绑在主模型身份上的
+  后者会让本仓新注册的工具对所有既有 chat 静默不可见。前台对话与深挖子智能体共用同一份过滤：
+  委托路径是 外部工具消耗最重的一条，漏掉它的话命令就承诺了它没兑现的事。
+- **`/setmodel` 切换成功时必须提醒 `DXKUMA_LLM_MULTIMODAL_KINDS` 不会跟着变**：那是绑在主模型身份上的
   静态声明，而 [ADR-0028](0028-native-multimodal-routing.md) 明令拒绝运行时探测模型多模态能力——
   core 既不会自动改也不许去问。不提醒的话，换到不支持图片的模型后原生 image_url 内容块照旧拼进
   请求，换到支持图片的模型后仍走 `[图片]` 占位，两个方向都是静默失真。
@@ -175,9 +175,9 @@ issue #80 因此在 `on_command` 之上手写了一层命令参数解析（`admi
   ——先例只覆盖"怎么匹配"，没覆盖"怎么取参数"，而带参数的命令是 #80 才第一次出现的形态。迁移到
   `on_alconna` 的取舍留给 [issue #88](https://code.srcz.one/ProjectKuma/arise/issues/88) 专门 grill，
   不在 #80 里顺手偏离 AC 明文。
-- **`uninfo` 归 host 侧**：它跨平台给出 `MEMBER`/`ADMIN`/`OWNER` 角色，正是 `is_admin` 想知道的东西；
-  但按 [ADR-0001](0001-standalone-core-and-ports.md) 的边界，"谁算管理员"归 host、core 不认识平台角色
-  概念——所以 **core 不用它是对的，host 实现 `is_admin` 时用它才对**。它该不该继续留在 core 的
+- **`uninfo` 归适配器侧**：它跨平台给出 `MEMBER`/`ADMIN`/`OWNER` 角色，正是 `is_admin` 想知道的东西；
+  但按 [ADR-0001](0001-standalone-core-and-ports.md) 的边界，"谁算管理员"归本仓、core 不认识平台角色
+  概念——所以 **core 不用它是对的，本仓实现 `is_admin` 时用它才对**。它该不该继续留在 core 的
   `dependencies` 里，同样归 #88。
 - **不与 [ADR-0004](0004-capability-abstraction.md) 混谈**：那份 ADR 的背景节已明确"UniMessage（alconna）
   已抽象跨平台消息渲染与发送；缺口在非消息能力"，能力 port + 优雅降级是**故意**建在 UniMessage 之外的。
@@ -203,7 +203,7 @@ issue #80 因此在 `on_command` 之上手写了一层命令参数解析（`admi
   这个问题失去答案。所以不管发生在哪条路径，所有 embedding 调用进 `embedding`、所有
   兜底多模态旁路请求进 `multimodal`。
 - **定价表按池声明、不按模型**——这不是取舍，是架构逼出来的：core 压根不知道某次
-  调用用的是哪个模型（`LLMClient` 协议只有 `complete()`，provider/model 由 host 构造
+  调用用的是哪个模型（`LLMClient` 协议只有 `complete()`，provider/model 由 构造
   client 时私有持有，见 [ADR-0001](0001-standalone-core-and-ports.md) 2026-07-28 更新）。
   能挂定价的最细粒度就是池；一个池里混用多个价位的模型时，`/cost` 给出的是**估算**。
   记账**存 token 不存钱**：钱是按池单价估出来的派生量，存 token 才能在配错价格之后
@@ -213,8 +213,8 @@ issue #80 因此在 `on_command` 之上手写了一层命令参数解析（`admi
   而这条命令存在的意义就是被信任。同理没配定价的池显示 token 数并标注"未配定价"，
   不显示 0 元。
 
-**已知局限**：host 工具（[ADR-0019](0019-tool-port.md)）的消耗根本不经过 `LLMClient`，
-core 无从知晓——"host 工具消耗记进调用方所在的池"这条在 core 侧是自动满足的（没有
+**已知局限**：外部工具（[ADR-0019](0019-tool-port.md)）的消耗根本不经过 `LLMClient`，
+core 无从知晓——"外部工具消耗记进调用方所在的池"这条在 core 侧是自动满足的（没有
 新开池），但 core 实际上**记不到那部分消耗本身**。真要覆盖它需要工具港上报用量，
 那是另一轮设计。
 
@@ -293,10 +293,10 @@ core 无从知晓——"host 工具消耗记进调用方所在的池"这条在 c
   `extract_plain_text().strip()`，切分早已委托给 NoneBot 官方 DI，#80 那条 bug 在它自己的第二个
   commit 里就修掉了。理由与"为什么手写校验不算重造"、重评触发条件全在 ADR-0011 那一节。
 - **"`uninfo` 该不该继续留在 core 的 `dependencies` 里"** → **移出**，`nonebot-plugin-alconna` 一并移出
-  （不迁移即零引用）。口径落 ADR-0011（"不为『host 可能用得上』声明依赖，尤其不声明会拖平台
+  （不迁移即零引用）。口径落 ADR-0011（"不为『本仓可能用得上』声明依赖，尤其不声明会拖平台
   适配器的依赖"），**不落 ADR-0001**——那是对 issue #88 原 AC 点名落点的一次有意偏离，理由见
-  ADR-0011 该节末段。那节里"**core 不用它是对的，host 实现 `is_admin` 时用它才对**"这句仍然成立，
-  且已写进 `admin.IsAdmin` 的 docstring 给 host 指路。
+  ADR-0011 该节末段。那节里"**core 不用它是对的，本仓实现 `is_admin` 时用它才对**"这句仍然成立，
+  且已写进 `admin.IsAdmin` 的 docstring 给本仓指路。
 
 那节余下的第三条——**不与 [ADR-0004](0004-capability-abstraction.md) 混谈、#88 只碰命令解析层不碰
 egress/消息渲染**——是对范围的圈定，**不是悬挂项**，issue #88 照此执行（`EgressPort` 契约零改动），
@@ -316,7 +316,7 @@ discard_all(chat_id)`（去抖批次，新增方法）+ 取消该 chat_id 的待
 
 **"checkpoint"在本仓无指涉，显式记下**（issue #135 AC 要求，不留给实现方猜）：决策节
 原文括注"会话上下文/checkpoint"——[ADR-0013](0013-crash-recovery-and-side-effect-contract.md)
-背景节明写"ADR-0002 弃 LangGraph，也就弃了它的 checkpointer"，本仓自研 loop 没有
+背景节明写"ADR-0002 弃 LangGraph，也就弃了它的 checkpointer"，本仓没有自研 loop，也就没有
 checkpoint 这个独立概念/独立机制。这个括注对应的就是本命令实际清的三项短期状态本身，
 不指向任何需要另外实现的东西。
 
@@ -329,7 +329,7 @@ checkpoint 这个独立概念/独立机制。这个括注对应的就是本命�
 否决的全局硬删 nuke（连共享事件整条删，误伤他人共同回忆）**——验证发现这个类比不成立：
 nuke 针对的是已落库、被反复召回引用的**既成长期共享记忆**，本 ADR 决策节原文把"仅清
 短期"明确当作 nuke 问题的**解法**而非其翻版；Delta 缓冲是尚未压缩、注定要么沉淀要么
-自然过期的原始素材，默认存活窗口只有 `arise_delta_compression_interval_seconds`（默认
+自然过期的原始素材，默认存活窗口只有 `DXKUMA_DELTA_COMPRESSION_INTERVAL_SECONDS`（默认
 300 秒），删除既成记忆与清空一个几分钟自然过期的队列是性质不同的两件事，不是同一形状
 缩小版。
 
@@ -377,10 +377,10 @@ nuke 针对的是已落库、被反复召回引用的**既成长期共享记忆*
   比例）只是**示例**不是穷举，实现期选哪些探针留给后续评估。
 - **Prompt Cache 命中率遥测**（本文件第 70 行起）：把各 provider 的 usage 字段归一化为
   `{input_tokens, cached_tokens, savings_ratio}`，验证"冻结快照+可变尾部"（ADR-0009）
-  设计假设——尚未实现。`src/nonebot_plugin_arise/llm.py::_usage_of` 目前只归一化
+  设计假设——尚未实现。`旧包/llm.py::_usage_of` 目前只归一化
   `input_tokens`/`output_tokens` 两个顶层字段，未读取 `prompt_tokens_details.cached_
   tokens` 这一层。它需要真实流量才有意义，现在零部署，写等于写一个永远输出 0 的指标。
-  待首个 host 接入产生真实流量后补，同步挂到 host 接入 checklist。
+  待首个 接入产生真实流量后补，同步挂到 接入 checklist。
 
 ## 更新（2026-08-20，全 ADR 查漏第二轮）：管理命令计数订正——七条→八条
 
@@ -416,7 +416,7 @@ reply事实上永远不会真正被限，与"最后才限"矛盾。**处置：�
 
 ## 底物差异（本仓）
 - 成本按回合类型记账（result 的 usage），六池与熔断保留；`/cost` 保留。
-- `/why` 只解释宿主侧（闸门得分、注入条目、工具调用、thinking 摘要）；`/why_query` 保留。
+- `/why` 只解释进程侧（闸门得分、注入条目、工具调用、thinking 摘要）；`/why_query` 保留。
 - `forget` 清短期记忆记录；长期走遗忘曲线。
 - 管理命令改由 alconna 解析；监护审批删除，prompt 级权限交 `permission_prompts=none` 一律拒绝。
 

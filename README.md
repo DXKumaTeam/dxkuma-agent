@@ -1,6 +1,6 @@
 # dxkuma-agent
 
-以复生的行为规格重建的 nonebot2 harness，Claude Agent SDK 的回合为运行底物。
+以旧规格重建的 nonebot2 harness，Claude Agent SDK 的回合为运行底物。
 
 - **设计**：[`docs/design.md`](docs/design.md)（验收基准）
 - **ADR**：[`docs/adr/README.md`](docs/adr/README.md)（保留 16／改形 13／重写 1／作废 2）
@@ -26,4 +26,4 @@ uv run ruff check .
 
 ## 许可
 
-AGPL-3.0-or-later。行为规格移植自复生（同许可）。
+AGPL-3.0-or-later。行为规格移植自旧规格（同许可）。

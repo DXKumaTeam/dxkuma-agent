@@ -23,7 +23,7 @@ class Settings:
     queue_limit: int = _int("DXKUMA_QUEUE_LIMIT", 200)
     queue_wait_seconds: float = _float("DXKUMA_QUEUE_WAIT_SECONDS", 60.0)
     round_wall_seconds: float = _float("DXKUMA_ROUND_WALL_SECONDS", 120.0)
-    max_sends_per_round: int = _int("DXKUMA_MAX_SENDS_PER_ROUND", 4)
+    max_sends_per_turn: int = _int("DXKUMA_MAX_SENDS_PER_TURN", 4)
     brake_layer1: int = _int("DXKUMA_BRAKE_LAYER1", 6)
     brake_layer2: int = _int("DXKUMA_BRAKE_LAYER2", 10)
     max_turns_safety: int = _int("DXKUMA_MAX_TURNS_SAFETY", 50)

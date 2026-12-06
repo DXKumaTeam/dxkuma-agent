@@ -1,6 +1,6 @@
 # ADR-0005 情感态：机械模型 + 有界群氛围传染 + 中央调节器
 
-> **移植自**复生 `docs/adr/0005-affective-state.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0005-affective-state.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -157,7 +157,7 @@ ADR-0011 阈值三层分类标定。
   实证支撑）。**明确只作用于 valence 轴**，不套用到 energy/dominance——这两轴没有对应的心理学依据，
   硬套只是无理由的复杂化。与 2026-07-08 已采纳的"非对称锁定区"（管推力大小随数值所处位置变化）是
   不同维度的不对称，两者共存不冲突。来源：Drivesoid（16 维度模型里焦虑/沮丧/恐惧类 tau 显著长于
-  积极维度，本轮做了维度映射——复生没有对应的具名情绪轴，落到 valence 自身的恢复速度上）。
+  积极维度，本轮做了维度映射——旧规格没有对应的具名情绪轴，落到 valence 自身的恢复速度上）。
 - **新增输入源：未获回应升级**：己方主动发出的、有分量的消息迟迟未获对方回应，按重要性门槛 + 阶梯式
   时长门槛触发后，可影响 fast layer 的 valence/energy delta。这是**新增一个 delta 输入源，不是新增
   轴**。与 [ADR-0018](0018-temporal-awareness.md)"距上次交互"（泛化沉默感知，声明性文本、不进方程）
@@ -168,7 +168,7 @@ ADR-0011 阈值三层分类标定。
 
 ### 拒绝了（本轮追加）
 
-- **睡眠/觉醒离散状态**（Drivesoid `sleep.status∈{awake,asleep,interrupted}`）：复生目前没有真实
+- **睡眠/觉醒离散状态**（Drivesoid `sleep.status∈{awake,asleep,interrupted}`）：旧实现目前没有真实
   的睡眠/觉醒信号输入（不同于 Drivesoid 配对硬件/自报的场景），QQ 场景下只能靠墙钟猜；做成离散状态机
   会同时撞两条已关闭的红线——情感态单一调节器（这会是 energy 之外/之上的第二层状态）与机械连续更新
   无离散跳变（先例：重逢冲击模型已被 2026-07-08 那轮拒绝）。Drivesoid 想捕捉的"夜间恢复更快"这个
@@ -242,7 +242,7 @@ per-group **三层全部恒为 0**，下游三处全是死码：`recall` 的 moo
   的那一批自己的事件标签仍是 0，下一批才带上。改用更新后的值有它的道理（那条事件本来
   就出自这批对话），但属于另一个决定。这个顺序现在有测试钉住
   （同一批既有极性又有事件候选，是两种顺序唯一会给出不同答案的形状）。
-- 系数 `arise_valence_polarity_scale` 默认 0.3，**刻意大于** `annoyed` 判定阈值 0.15
+- 系数 `DXKUMA_VALENCE_POLARITY_SCALE` 默认 0.3，**刻意大于** `annoyed` 判定阈值 0.15
   ——单次强负面互动就足以让 `annoyed` 成立，否则三态分类器实际仍只跑两态。有守卫钉住
   这条不变量。均为保守默认，待真实数据标定（ADR-0011 阈值三层：这是"系数"不是"阈值"，
   不参与情感态调制、也不被反思 nudge）。
@@ -284,8 +284,7 @@ per-group **三层全部恒为 0**，下游三处全是死码：`recall` 的 moo
 - **归属边界不能只靠代码审查**：补了 AST 扫描守卫，钉住 `read_delay.py` 模块本身既不
   `import datetime`、也不出现任何 `X.now()`/`X.utcnow()`/`X.today()` 形态的调用——
   issue #123 那次违反正是靠人工审查漏掉的，这条守卫以后能在 CI 里挡住同类回归。
-- 幅度/时段窗口沿用 issue #123 落地的保守占位值（`arise_circadian_energy_nudge_
-  {start_hour,end_hour,amount}`），待真实数据标定，config 字段本身不用改。
+- 幅度/时段窗口沿用 issue #123 落地的保守占位值（`DXKUMA_CIRCADIAN_ENERGY_NUDGE_{start_hour,end_hour,amount}`），待真实数据标定，config 字段本身不用改。
 
 ## 更新（2026-08-13，issue #125）：per-user 慢层私聊作用域修正 + 反应式路径补自我披露
 
@@ -375,9 +374,9 @@ resolve_last_interaction_at`，`reflection.py` 原有的内联重复分流一并
 间隔粗于档间隔/调度延迟/记录创建时已积压等场景下静默丢掉中间档位的惩罚量——改为累加全部
 新跨过档位的 delta（`_crossed_tier_deltas`），不静默丢档。
 
-调度落点：新增独立的 `arise_unanswered_escalation` 定时作业（`entry_offline_jobs.py`），
-扫描间隔单独配置（`arise_unanswered_escalation_interval_seconds`，不与
-`arise_reflection_interval_seconds` 共用——后者同时管着有 LLM 成本的反思延迟）。本 cycle
+调度落点：新增独立的 `DXKUMA_UNANSWERED_ESCALATION` 定时作业（`entry_offline_jobs.py`），
+扫描间隔单独配置（`DXKUMA_UNANSWERED_ESCALATION_INTERVAL_SECONDS`，不与
+`DXKUMA_REFLECTION_INTERVAL_SECONDS` 共用——后者同时管着有 LLM 成本的反思延迟）。本 cycle
 零 LLM/embedding 调用，不需要 `_pool_is_broken` 熔断闸。
 
 **两轴 review 补一处未留痕的范围收窄**：初稿只在 `entry_reactive.py`（回复用户消息）接了写入点，
@@ -390,12 +389,12 @@ resolve_last_interaction_at`，`reflection.py` 原有的内联重复分流一并
 ## 更新（2026-08-17，issue #101 文档批）：资源态推 energy——留痕
 
 "双时间尺度"节 energy 方程（本文件第 71 行）与其后 2026-07-06 更新节（第 125-126 行）
-里的**资源态推 energy** 这一项是已拍板的既有项，数据源是 **host 侧资源状态**（其载体
+里的**资源态推 energy** 这一项是已拍板的既有项，数据源是 **运行侧资源状态**（其载体
 port 的去留见 #103 待拍板清单）；该 port 未建期间，该项恒为零输入。"core 里不存在资源
 态"正是设计要求的状态（[ADR-0010](0010-operations.md)"core 无经济概念"、
-[ADR-0001](0001-standalone-core-and-ports.md)"资源、经济规则由宿主项目通过 port 实现"），
-不是设计缺口。另留一处真实文档缺口：复生文档集从未定义过"资源态"具体是什么量（来源
-在 dxkuma 仓的旧 ADR-0006），实现期需要一句口径。
+[ADR-0001](0001-standalone-core-and-ports.md)"资源、经济规则由本仓通过 port 实现"），
+不是设计缺口。另留一处真实文档缺口：旧规格文档集从未定义过"资源态"具体是什么量（来源
+在旧规格仓的旧 ADR-0006），实现期需要一句口径。
 
 ## 更新（2026-08-20，全 ADR 查漏第二轮）：`get_effective_fast_state` 消费方订正为五个
 

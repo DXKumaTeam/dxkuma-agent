@@ -1,6 +1,6 @@
 # ADR-0008 关系网：保留两层网 + 采纳关系多轴
 
-> **移植自**复生 `docs/adr/0008-relationship-network.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0008-relationship-network.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -70,11 +70,11 @@
 [docs/research/2026-07-10-mempalace-survey.md](../research/2026-07-10-mempalace-survey.md)）。核实后
 判定**完整三件套嫁接不上**：`familiarity`/`trust`/`affinity` 三轴目前都只封顶、不衰减（唯一显式"自然
 衰减"的是 `tension`，而且方向是"防记仇"而非"忘记熟悉度"），MemPalace 的"稳定性"概念只在"存在衰减"时
-才有意义——照搬等于要先给这三轴引入一个复生从未做过的衰减决定，再叠加间隔效应调它的衰减速度，两层
+才有意义——照搬等于要先给这三轴引入一个旧规格从未做过的衰减决定，再叠加间隔效应调它的衰减速度，两层
 新决策叠加超出"借鉴一个点子"的范围，不采纳完整版。
 
 但间隔效应背后的洞察可以脱离"衰减速度"单独用在**增长侧**：同样总互动量，一次性扎堆刷屏 vs 分散在
-不同天，不该带来同样的 familiarity 增量。这与复生已采纳的"重复同向刺激衰减"（快情感态 delta 按
+不同天，不该带来同样的 familiarity 增量。这与旧规格已采纳的"重复同向刺激衰减"（快情感态 delta 按
 时间窗内同类刺激打折防刷好感，见 [ADR-0005](0005-affective-state.md) 2026-07-10 更新）是同一个精神
 在防同一类问题（防"量"冒充"质"），只是那条决策的范围此前锁定在快情感态，没覆盖 familiarity 的增长。
 
@@ -163,7 +163,7 @@ issue #36 落地本 ADR 全部决策面（两层网+知情-gate 沿用旧 0009�
   对当前 chat 不可见的显式边，退回隐式共现判断而不是直接暴露——主动工具调用不能绕过被动注入
   已经守住的敏感数据闸。返回值只报 `label`，不回传 `sensitive`/`source_ctx` 这类知情-gate内部
   治理元数据，避免"可见但知道它被标记敏感"这种隐性信息泄漏。
-- **独立封顶**：新增静态 config `arise_max_relationship_lines_per_turn`（默认 10），穿
+- **独立封顶**：新增静态 config `DXKUMA_MAX_RELATIONSHIP_LINES_PER_TURN`（默认 10），穿
   `RuntimeLoopConfig` 只接上 `render_relationship_snapshot`（截断渲染的显式边行数，**在知情-gate
   过滤之后**截断——先决定可见性再取前 N 条）。**`gather_relationship_edges` 不截断**：两轴
   review 抓到早先版本让它也按同一个上限截断一次，而它不知道 `current_chat_id`、没有能力做
@@ -221,8 +221,8 @@ familiarity_interaction`），trust 的接线点从一开始就在 `delta.py`。
   这个**合并方案**本身（"affinity 要的是一个更稳、不因一两天情绪波动就回落的长期累积量"），
   不是禁止两者共用同一个原始输入信号——affinity 仍是独立存储（`RelationshipAxesModel.affinity`
   列）、独立累积（无衰减，只受 `apply_affinity_delta` 的有界 delta 驱动），满足决策要求。
-- **新增 config**：`arise_affinity_polarity_scale`（默认 0.05，`arise_affinity_bound` 已在
-  issue #36 落地，不重复新增）——刻意远小于 `arise_valence_polarity_scale`（0.3）：affinity
+- **新增 config**：`DXKUMA_AFFINITY_POLARITY_SCALE`（默认 0.05，`DXKUMA_AFFINITY_BOUND` 已在
+  issue #36 落地，不重复新增）——刻意远小于 `DXKUMA_VALENCE_POLARITY_SCALE`（0.3）：affinity
   没有衰减机制，系数太大会让单次对话的极性摆动主导这个本该缓慢移动的长期排序键。
 - **非空转测试**：`test_users_are_ordered_by_affinity_descending`（`test_relationship.py`）
   早已直测 `render_relationship_snapshot` 排序纯函数本身；本次新增
@@ -248,13 +248,12 @@ familiarity_interaction`），trust 的接线点从一开始就在 `delta.py`。
 - **不复用极性信号**：`speaker_polarity` 再怎么正面/负面都不推动 tension——两个信号源严格
   独立，新增回归测试 `TestTensionIsBumpedFromSpeakerConflict::test_a_positive_polarity_
   batch_does_not_bump_tension` 一类的负向断言钉住这条边界。
-- **新增 config**：`arise_tension_conflict_gain`（默认 0.3，`arise_tension_cap`/`arise_
-  tension_half_life_seconds` 均已在 issue #36 落地，不重复新增）。
+- **新增 config**：`DXKUMA_TENSION_CONFLICT_GAIN`（默认 0.3，`DXKUMA_TENSION_CAP`/`DXKUMA_TENSION_HALF_LIFE_SECONDS` 均已在 issue #36 落地，不重复新增）。
 
 **"4 轴封顶防膨胀"文档核对（issue #126 AC 验收清单，无独立改动面）**：回读 `CONTEXT.md`
 "关系亲密度/关系多轴"条、`docs/design.md`"关系多轴（ADR-0008）"条、本 ADR"决策"节第 2 条，
 三处"4 轴封顶"字面均指"四个关系轴（familiarity/trust/affinity/tension）各自有独立数值上限"
-这一状态量纲约束，与 issue #114"独立封顶"（`arise_max_relationship_lines_per_turn`，显式边
+这一状态量纲约束，与 issue #114"独立封顶"（`DXKUMA_MAX_RELATIONSHIP_LINES_PER_TURN`，显式边
 渲染进冻结快照的**行数**上限，注入侧机制）是两件不同的事——两者字面都用"独立封顶"这个词组，
 但所指对象不同，本次核对确认现有措辞未混淆两者，无需改动。
 

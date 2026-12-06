@@ -1,6 +1,6 @@
 # ADR-0029 统一触发路径：reactive 与主动开口合一
 
-> **移植自**复生 `docs/adr/0029-unified-trigger-pipeline.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0029-unified-trigger-pipeline.md`（2026-12-05）。
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -110,7 +110,7 @@ skipped 粒度问题；粒度承诺是 AC1（"覆盖一批消息里回哪几条"
 **决策：现在实现，且要接上至少一个消费方（`/why` 渲染），不留一个没人用的字段。**
 
 - **归属计算复用 `quote_message_id`**：这条链路架构上早就走得通且有测试覆盖——模型一轮
-  内可以多次 `send_message`（`arise_max_sends_per_turn`），每次可以 `quote` 批次内任意
+  内可以多次 `send_message`（`DXKUMA_MAX_SENDS_PER_TURN`），每次可以 `quote` 批次内任意
   一条消息（不限第一条），`known_message_ids` 已经把引用范围限定在本次触发批次内。被
   quote 的消息记为 addressed，批次内其余非 bot 消息记为 skipped。这条信息此前只被当作
   发给平台的"引用回复" UI 参数，从未被读回去参与 addressed/skipped 计算，现在需要真正

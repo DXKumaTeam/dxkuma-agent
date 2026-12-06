@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # ruff: noqa: E501
-"""一次性：把 arise ADR 原文移植到本仓，附底物差异与落点。
+"""一次性：把旧规格 ADR 原文移植到本仓，附底物差异与落点。
 
-用法：uv run --no-project python scripts/port_adr.py <arise-docs-adr-dir>
+用法：uv run --no-project python scripts/port_adr.py <旧规格 docs/adr 目录>
 """
 
 from __future__ import annotations
@@ -274,9 +274,9 @@ LANDING = {
 CUSTOM = {
     "0002": """# ADR-0002 运行时基座：CC 回合取代自研 loop（作废）
 
-> **移植自** arise `docs/adr/0002-runtime-substrate.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0002-runtime-substrate.md`（2026-12-05）。
 > **定性**：作废（决策被底物替换，阶段顺序下沉到 runner）。
-> **底物**：Claude Agent SDK 回合；每回合新会话；无 CLI/channel。
+> **底物**：Claude Agent SDK 回合；每回合新会话；无 CLI/通道。
 
 ## 原决策
 
@@ -300,7 +300,7 @@ CC 已拥有 loop、prompt、工具循环、compaction、权限与用量。再�
 """,
     "0023": """# ADR-0023 定向交互原语（作废，并入 0030）
 
-> **移植自** arise `docs/adr/0023-directed-interaction-primitives.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0023-directed-interaction-primitives.md`（2026-12-05）。
 > **定性**：作废（已被 ADR-0029/0030 取代）。
 > **底物**：nonebot 适配器事件＋MCP 工具。
 
@@ -337,9 +337,9 @@ def main() -> None:
             header = [
                 lines[0],
                 "",
-                f"> **移植自** arise `docs/adr/{path.name}`（2026-12-05）。",
+                f"> **移植自**旧规格 `docs/adr/{path.name}`（2026-12-05）。",
                 f"> **定性**：{STATUS[num]}（语义按下方底物差异改写；代码全部重写）。",
-                "> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无 channel/CLI/常驻会话。",
+                "> **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。",
                 "",
                 *lines[1:],
             ]

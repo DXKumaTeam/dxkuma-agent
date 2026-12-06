@@ -1,6 +1,6 @@
 # ADR-0020 深挖任务委托：异步、带工具、隔离任务上下文的子任务机制
 
-> **移植自**复生 `docs/adr/0020-deep-task-delegation.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0020-deep-task-delegation.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -11,13 +11,13 @@ ADR-0006 有一段"后台受控深工具链/真子智能体"（前台 run_limit 
 受限工具集+独立上下文+独立预算+强蒸馏返回契约），这段话是把 research 底稿 B-6 的建议原样抄进 ADR、
 **从未真正过 grill**——没有具体触发条件、工具集、"强蒸馏返回契约"的具体形状。
 
-对照 host 现役代码：`delegate_task`（`memory_tools.py:250-279`、`registry.py:117-125`）是**前台可调用、
+对照 旧实现现役代码：`delegate_task`（`memory_tools.py:250-279`、`registry.py:117-125`）是**前台可调用、
 同步阻塞**的工具——主模型当轮直接调用、等子智能体跑完（60s 超时、800 字截断、`depth=0/max_depth=1`
 不可递归、**子智能体零工具**"避免相互干扰"）才继续。research §1.4 的结论也是"子智能体裁剪基本正确…
 不应补并行/递归/带工具"。两者都跟 ADR-0006"深工具链只在后台…受限工具集"的措辞对不上。
 
 本轮以具体场景验证真实需求：**分析并总结玩家舞萌成绩（成绩量通常为千级）**。这类复杂分析任务
-多样到不该为每种场景建专用 host 工具；千级原始数据也不能直接倒进主模型当轮上下文（撑爆 prompt、
+多样到不该为每种场景建专用 外部工具；千级原始数据也不能直接倒进主模型当轮上下文（撑爆 prompt、
 破坏冻结快照的 prefix-cache）。验证结论：**需求真实存在，但形状要从零设计**——用户明确指示
 **旧 `delegate_task` 实现整体丢弃，不作复用候选**（呼应本轮 grill 的元决策：技术/结构决策一律重估）。
 
@@ -26,7 +26,7 @@ ADR-0006 有一段"后台受控深工具链/真子智能体"（前台 run_limit 
 新增**深挖任务委托（Deep Task Delegation）**机制，取代 ADR-0006 原"后台受控深工具链/真子智能体"整段
 描述：
 
-- **子智能体带工具**（反转旧 `delegate_task` 的"零工具"限制）：能调用工具项（ADR-0019）注册的 host 工具
+- **子智能体带工具**（反转旧 `delegate_task` 的"零工具"限制）：能调用工具项（ADR-0019）注册的 外部工具
   （如拉取原始成绩数据），因为任务本身多样到不该逐个建专用工具，通用委托机制必须能自己去查数据。
 - **异步执行，不占前台并发槽位**：主模型识别到需要深挖时调用委托工具，随即用 `send_message` 应一声
   （"我看看啊"），**当轮直接结束**；深挖任务在后台跑（可能几秒到几分钟），不违红线1"前台短循环至高
@@ -50,7 +50,7 @@ ADR-0006 有一段"后台受控深工具链/真子智能体"（前台 run_limit 
 - **不做基于话题漂移/超时的自动取消**：任务跑完无条件送回，不管中途话题是否翻篇——这是履约不是主动性，
   不适用红线3的"可抢占"。
 - **用户主动取消复用 `cancel_callback` 的既有形状**：新增 `cancel_delegate_task` 工具，主模型在对话中
-  识别到"算了不用查了"这类表达后调用（跟 host 现役 `cancel_callback`——"用户明确要求取消"——同一
+  识别到"算了不用查了"这类表达后调用（跟 旧实现现役 `cancel_callback`——"用户明确要求取消"——同一
   触发方式：自然语言识别 + 工具调用，不新造机制）。
 - **取消是真中断，不是等跑完再丢结果**：`cancel_delegate_task` 直接 cancel 掉底层的异步任务（asyncio
   task 或等价物），省下还没生成完的 token。这跟 ADR-0013"崩溃后丢弃在途请求不重放"是同一种哲学的
@@ -78,7 +78,7 @@ ADR-0006 有一段"后台受控深工具链/真子智能体"（前台 run_limit 
 
 ## 取代
 
-取代 ADR-0006"后台受控深工具链/真子智能体"整段（该 ADR 补一条"更新"指向本 ADR）；旧 host `delegate_task`
+取代 ADR-0006"后台受控深工具链/真子智能体"整段（该 ADR 补一条"更新"指向本 ADR）；旧实现 `delegate_task`
 实现作废、不继承任何代码或实现细节，仅其暴露的问题（子智能体该不该带工具、契约该长什么样）被本 ADR
 重新回答。
 
@@ -107,14 +107,14 @@ ADR-0006 有一段"后台受控深工具链/真子智能体"（前台 run_limit 
   trigger_source, created_at, fire_at}`，`trigger_source` 目前只有 `"task_completion"` 一个取值、
   字段本身对未来生产者（如 `register_callback` 的 `"user_reminder"`）开放；per-chat 多待定槽位；
   `is_due` 纯函数到期判定（`fire_at` 为空即"立即到期"）；调度层新增 `_callback_scan`（默认
-  30 秒扫一次，`arise_callback_scan_interval_seconds`），忙时 defer 复用既有 `_pending_flushes`
+  30 秒扫一次，`DXKUMA_CALLBACK_SCAN_INTERVAL_SECONDS`），忙时 defer 复用既有 `_pending_flushes`
   检查，不消耗两级门控的沉默预算。`RuntimeLoop` 新增 `run_callback()`，复用完整六段冻结快照（同
   `run()`），而不是 `run_light()`/事件驱动路径的裁剪版——履约投递需要模型看到的信息量跟一次正常
   对话一致。
 - **任务登记表**：本 ADR"备注"节留白的问题已拍板——进程内存字典，per-chat 至多一条运行中任务，
   不落盘（同 `_pending_flushes` 先例），进程重启即丢失在途任务、不重放，与 ADR-0013 一致。
-- **子智能体后台工具循环硬顶**：新增独立静态上限 `arise_delegate_max_rounds`（默认 10，不复用前台
-  `arise_run_limit`）。超限不是简单截断——撤走工具集、逼模型基于已收集信息给一次综合性收尾，而不是
+- **子智能体后台工具循环硬顶**：新增独立静态上限 `DXKUMA_DELEGATE_MAX_ROUNDS`（默认 10，不复用前台
+  `DXKUMA_RUN_LIMIT`）。超限不是简单截断——撤走工具集、逼模型基于已收集信息给一次综合性收尾，而不是
   拼接原始 tool_response。
 - **失败兜底送回（本 ADR 原文未覆盖的分支，实现期与用户核实新增）**：子智能体彻底失败
   （`DelegatedTaskResult.failed=True`）时，仍写一条固定失败提示 Callback 正常送回，不是永远沉默——
@@ -125,18 +125,18 @@ ADR-0006 有一段"后台受控深工具链/真子智能体"（前台 run_limit 
   记录之间没有加锁，理论上可能与 `_callback_scan` 的送回 tick 交织——后果是措辞尴尬（模型报告
   "已取消"但消息其实已经送达），不是数据错误（不会重复送达、不会崩溃）。
 - **已补齐：design.md 路线图承诺的"灰度、可一键关"**（issue #61/PR #64）。此前实现期（#53-#56）
-  落下了这个缺口——`delegate_task`/`cancel_delegate_task` 曾经恒可见，没有任何专属 host 配置开关。
-  现已新增静态部署级开关 `arise_delegate_enabled`（默认 `true`，保持原有恒开启行为不变）：为
+  落下了这个缺口——`delegate_task`/`cancel_delegate_task` 曾经恒可见，没有任何专属配置开关。
+  现已新增静态部署级开关 `DXKUMA_DELEGATE_ENABLED`（默认 `true`，保持原有恒开启行为不变）：为
   `false` 时两个工具的 schema 不出现在模型可见的工具列表里（同 `capabilities.profile_like` 等既有
   "能力为假=模型看不到"策略——原文举的 `capabilities.poke_send` 已随 ADR-0030 移除，见 issue #104），部署者可以真正一键关闭这个功能，不需要依赖"不给工具港注册任何
-  host 工具"这种治标不治本的绕路。刻意不复用渐进解锁曲线——这是部署级静态开关，跟 `capabilities`
+  外部工具"这种治标不治本的绕路。刻意不复用渐进解锁曲线——这是部署级静态开关，跟 `capabilities`
   同属"两条触发路径共享同一份、不按 chat 现算"的静态值，不适用自发目标那种"新部署更保守"的语义
   （PR #59 review 已拍板）。关闭本身不影响已经在跑的后台任务、或已经登记但还没被 `_callback_scan`
   送回的待送回 Callback 记录——只影响"能不能发起新任务"，不做追溯性清理。
 
 ## 更新（2026-07-10 第三方项目对照 grill 第二轮）：Callback 放宽为多待定槽位
 
-对 `dxkuma-bot-ob11` 旧实现（`agent_impl_old`，非第三方，本轮当"缺口再审计"对象，见
+对旧实现仓库（`agent_impl_old`，非第三方，本轮当"缺口再审计"对象，见
 `docs/research/2026-07-10-other-projects-survey-2.md`）做缺口再审计时发现：旧 `callbacks.py::CallbackManager.find_pending/create_pending`
 在数据层硬编码"每 chat 一个待定 Callback"的单槽位约束，而本 ADR 引入"深挖任务委托完成"这第二个
 Callback 触发源时，从未重新审视这个约束是否还成立——两个互不相关的触发源（用户 `register_callback`
@@ -158,7 +158,7 @@ CONTEXT.md"回调（Callback）"术语本轮更新、[ADR-0006 本轮更新](000
 六池记账落地` 与 `## 更新（2026-07-28，issue #82 实现期）：预算与熔断落地` 两节，`delegate`
 是六池成员之一。本 ADR 自己此后没有再补一节指回 ADR-0010，导致上面那句"仍未落实"的
 备注在本文件内部原地滞留成了一句误导性陈述。破折号前半句"具体预算数字按 ADR-0011
-既定原则推迟到真实 QQ 数据标定"仍然成立（`arise_pool_budgets` 默认空表，core 不内置
+既定原则推迟到真实 QQ 数据标定"仍然成立（`DXKUMA_POOL_BUDGETS` 默认空表，core 不内置
 数字）——是改写不是删除，破折号后半句"六池成本治理本次范围排除"才是需要订正的部分。
 
 ## 更新（2026-08-21，全ADR设计合理性对抗审查）：两处设计缺口，如实记录

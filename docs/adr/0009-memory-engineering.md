@@ -1,13 +1,13 @@
 # ADR-0009 记忆工程：向量必备 + 三因子召回 + 两层注入 + 归档拆分 + delta 真增量
 
-> **移植自**复生 `docs/adr/0009-memory-engineering.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0009-memory-engineering.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
 
 ## 背景
 
-研究判定"上下文/记忆工程"是复生相对 SOTA 唯一的纯工程债、投入产出比最高。旧实现缺陷：归档器把
+研究判定"上下文/记忆工程"是旧实现相对 SOTA 唯一的纯工程债、投入产出比最高。旧实现缺陷：归档器把
 ~60 条原文拼成单 blob 整块召回、episodic 与 archive 混同一 collection、召回只按向量相似度（无 recency/
 importance/去重）、delta_buffer 每轮写全量 `state.messages`（名 delta 实 full）。
 
@@ -85,7 +85,7 @@ deferred 的向量/embedding 已定：
 
 对照 MemPalace `authored_at`（内容实际写就的时刻）与 `filed_at`（内容被挖掘/写入索引的时刻）的区分
 设计（详见 [docs/research/2026-07-10-mempalace-survey.md](../research/2026-07-10-mempalace-survey.md)）
-——两个时间戳通常一致，但延迟导入场景会脱节。排查复生是否有同类脱节：
+——两个时间戳通常一致，但延迟导入场景会脱节。排查旧实现是否有同类脱节：
 
 - **Delta 压缩管线延迟**（几分钟到几小时）：偏差量级可忽略，不单独处理。
 - **跨平台资料拉取**（[ADR-0027](0027-cross-platform-profile-pull.md)）：智能体周期性拉取用户 QQ空间/
@@ -106,8 +106,8 @@ tentative 桶无单条时间戳概念，只有画像级"最后更新时间"）�
 ### 拒绝了（本轮追加）
 
 - **"向量必备，无向量降级路径"维持不变**：ackem（AGPL-3.0+CLA）用 9 路信号扩散在向量库不可用时
-  优雅降级至关键词+TF-IDF，但那是应对"零配置桌面应用、用户本机可能没装向量库"的产品形态刚需；复生
-  默认后端是 host 主动部署的 Postgres+Qdrant（[ADR-0011](0011-technology-selection.md)），不存在
+  优雅降级至关键词+TF-IDF，但那是应对"零配置桌面应用、用户本机可能没装向量库"的产品形态刚需；旧实现
+  默认后端是本仓部署的 Postgres+Qdrant（[ADR-0011](0011-technology-selection.md)），不存在
   "运行时突然没有向量库"的故障场景，加降级路径只会徒增两套排序逻辑的维护成本，不采纳。
 - **记忆巩固信号 activation_count**（Pulse，未见 LICENSE 文件）：命中越多衰减越慢，作为三因子外的
   第四信号。会形成"热门记忆更热、冷门记忆永远沉底"的马太效应，与 importance 语义重叠（真正重要的
@@ -159,7 +159,7 @@ tentative 桶无单条时间戳概念，只有画像级"最后更新时间"）�
 - **多路检索+RRF/预算重排**（ebbingflow HybridScorer 借鉴）：图遍历通道撞
   [ADR-0011](0011-technology-selection.md)"不上图数据库"；BM25/关键词折进三因子召回与本 ADR 及
   [ADR-0015](0015-topic-memory-knowledge-and-persona-lore.md) 已拒绝的"关键词加权变体"是同一结论；
-  Episode/Saga 等对象复生无对应模型；RRF 融合架构本身缺乏复生现有"多路异质候选"前提（复生
+  Episode/Saga 等对象旧实现无对应模型；RRF 融合架构本身缺乏旧实现现有"多路异质候选"前提（旧实现
   故意让向量三因子召回与 Knowledge 关键词路径保持分离不融合）。无真实证据支撑该复杂度，暂不建，等
   真实运营数据证明召回质量不足再评估。
 - **记忆间关联图谱扩散激活 + 可选 cross-encoder 重排**（SullyOS 借鉴）：关系网"不上图子系统"此前
@@ -173,7 +173,7 @@ tentative 桶无单条时间戳概念，只有画像级"最后更新时间"）�
 - **空闲期记忆再回炉合成的"维护/矛盾检测"半**（kiwi-mem Dream 的 merge/soften/delete/promote +
   类型化关联边自动失效部分，明确区别于其 `create_scene` 叙事对象生成部分——后者已确认就是 2026-07-08
   "weekly-arc" 同一机制，维持原拒绝不变）：这是独立于 weekly-arc 的新问题——"要不要定期回头扫描已存
-  记忆找冗余/矛盾"，而非"要不要加一层新的叙事读取粒度"。目前无真实证据证明复生记忆库存在冗余堆积
+  记忆找冗余/矛盾"，而非"要不要加一层新的叙事读取粒度"。目前无真实证据证明旧实现记忆库存在冗余堆积
   或矛盾并存的问题，暂不建。预先注册设计约束供未来参考：若未来真要建这类机制，其写入
   （merge/soften/delete/invalidate）必须像反思闭环一样过人设漂移守护
   （[ADR-0021](0021-persona-drift-guard.md)）否决闸，不能像 kiwi-mem 那样单次 LLM 调用直接执行、无
@@ -188,7 +188,7 @@ tentative 桶无单条时间戳概念，只有画像级"最后更新时间"）�
 2026-07-08 那节要求的「压缩失败自愈降级」此前**完全没有实现**：`drain_delta` 是
 select → delete → commit → return，**删除先于压缩**，而 `delta.py` 全文零 `try`、
 `llm_client.complete` 是裸调用。一次 LLM 抛异常 = 该 chat 本批对话原文永久消失，不需要
-host、不需要真实流量。同一个 cycle 里 `persona_drift_guard` 反而有完整 try/except，
+额外实现、不需要真实流量。同一个 cycle 里 `persona_drift_guard` 反而有完整 try/except，
 说明容错在这条链上做了一半，缺的恰好是**有数据丢失后果的那一半**。
 
 - **落地方式 = 原样写回 Delta 缓冲**。原文回到它本来的位置，
@@ -248,10 +248,10 @@ recency×importance 降权"这句话里的"×"倾向选乘法，但对抗校验�
 ——加法下 importance 项本身构成一个不随 age 归零的下界，真正兑现"重要事实不因为
 一阵子没提就消失"。
 
-**`arise_profile_retention_threshold` 默认 `0.0`（数学关闭态）**：同一次 2026-07-11
+**`DXKUMA_PROFILE_RETENTION_THRESHOLD` 默认 `0.0`（数学关闭态）**：同一次 2026-07-11
 grill 引入的另一个新打分维度 `RecallWeights.mood_congruence` 默认同样是 `0.0`——
 新维度未经真实数据验证前默认不生效，代码路径/测试覆盖齐全但不改变任何现有部署的
-注入内容，待真实运营数据出来后再调高。`arise_profile_retention_half_life_seconds`
+注入内容，待真实运营数据出来后再调高。`DXKUMA_PROFILE_RETENTION_HALF_LIFE_SECONDS`
 默认 30 天，远大于事件三因子召回的 1 天——画像是长期身份信息，半衰期与事件相关性
 不该是同一个时间尺度，即便 threshold=0 时这个值不影响任何行为，也不留一个语义上
 说不通的占位数字。
@@ -300,11 +300,11 @@ current_profile 不降权的直接证据）、`tests/test_delta_compression_cycl
 
 - **occurred_at**（2026-07-10 MemPalace 对照 grill 更新节，本文件第 79 行起）：
   `events` 新增可选 `occurred_at` 字段、`recency_decay` 优先读它这一设计**尚未实现**——
-  `src/nonebot_plugin_arise/events.py` 的 `EventCandidate`/`EventRecord` 均无
+  `旧包/events.py` 的 `EventCandidate`/`EventRecord` 均无
   `occurred_at` 字段。字段本身与相对时间表达式解析器（下一条）是一个功能的两半，只加
   字段没有产出方等于加一列恒为默认值的死列；且原 ADR 举的唯一动机场景（跨平台拉取写
   事件记忆）目前也不存在——`cross_platform_pull.py` 只产 `ProfileCandidate`，不写一条
-  事件。待首个 host 报出"机器人把时间搞错了"、或跨平台拉取真的开始写事件记忆时，两半
+  事件。待首个部署报出"机器人把时间搞错了"、或跨平台拉取真的开始写事件记忆时，两半
   一起做。
 - **相对时间表达式解析**（2026-07-11 第三方项目对照 grill 第三轮，本文件第 119 行起，
   ADOPTED 第 2 条"Delta 压缩新增确定性正则+日期运算后处理"）：**尚未实现**，与
@@ -314,18 +314,18 @@ current_profile 不降权的直接证据）、`tests/test_delta_compression_cycl
   反馈。与 occurred_at 同批待定。
 - **检索质量评测集**（2026-07-08 第三方项目对照 grill，本文件第 55 行起，"补充检索
   质量评测集要求"条，hit@k / MRR / 负控用例集）：前置条件（排序逻辑抽成单一纯函数
-  入口）**已满足**——`src/nonebot_plugin_arise/recall.py::score_events` 现已是这个
+  入口）**已满足**——`旧包/recall.py::score_events` 现已是这个
   入口，断言已到期不能当没这回事。但评测集本身要服务"调权重"，而权重标定按
   ADR-0011 明确推迟到真实 QQ 数据，没有真实语料的评测集只能拿人造语料自证、价值接近
   零，还要养一套趋势产物；排序质量目前由 1436+ 条测试覆盖纯函数正确性，权重是静态
-  config、不会自己漂。**尚未实现**：前置已满足，待真实语料后建，同步挂到 host 接入
+  config、不会自己漂。**尚未实现**：前置已满足，待真实语料后建，同步挂到 接入
   checklist。
 
 ## 更新（2026-08-19，issue #156 实现期）：归档拆分——存储结构已落地，产出方另开票
 
 issue #108 grill Q6（2026-08-18 拍板"现在实现"，此前 #101/#103 那轮误判"作废"已纠正）
 授权本轮补齐"归档拆分"这条决策（本文件"决策"节第 15 行）。实现期 Understand 阶段核实：
-`arise_archive_collection` 自代码写下第一天起（2026-07-08 引入）就只是占位名字，从未被
+`DXKUMA_ARCHIVE_COLLECTION` 自代码写下第一天起（2026-07-08 引入）就只是占位名字，从未被
 创建/写入/召回过——"决策"节原文"episodic 与 checkpoint archive 拆两 collection"描述的
 不是"拆分既有混合数据"，是"archive 这条存储路径要从零建"；"背景"节"归档器把 ~60 条原文
 拼成单 blob 整块召回"描述的是立项前研究对照的旧实现缺陷，不是本仓库自己的历史
@@ -348,7 +348,7 @@ issue #108 grill Q6（2026-08-18 拍板"现在实现"，此前 #101/#103 那轮�
 
 上一节拆给 issue #165 的"产出方"（连续失败→整批转存降级路径）已经落地：新增跨重启存活
 的连续失败计数（`DeltaCompressionFailureStoragePort`，per-chat_id 计数，成功压缩即清零）
-+ 静态阈值 `arise_delta_compression_archive_threshold`（ADR-0011 阈值三层分类，默认 3）+
++ 静态阈值 `DXKUMA_DELTA_COMPRESSION_ARCHIVE_THRESHOLD`（ADR-0011 阈值三层分类，默认 3）+
 `run_delta_compression_cycle` 达阈值时调用 `_archive_failed_delta` 整批转存（逐条 `DeltaEntry`
 → 独立 `ArchiveCandidate`，不合并成 blob）。至此 2026-07-08 更新节设计的两档降级（原样写回/
 整批转存）全部落地。熔断（`PoolExhausted`）不计入连续失败计数——无论发生在压缩阶段还是
@@ -407,8 +407,8 @@ value/updated_at，不比较"独立日期/独立压缩批次"计数，也不会�
 
 ## 更新（2026-08-21，全ADR设计合理性对抗审查）：向量必备无降级路径的前提已失效，如实记录
 
-2026-07-10 更新节"拒绝了（本轮追加）"节维持"向量必备，无向量降级路径"不变，理由是"复生
-默认后端是host主动部署的Postgres+Qdrant……不存在'运行时突然没有向量库'的故障场景"。经独立
+2026-07-10 更新节"拒绝了（本轮追加）"节维持"向量必备，无向量降级路径"不变，理由是"旧实现
+默认后端是本仓部署的Postgres+Qdrant……不存在'运行时突然没有向量库'的故障场景"。经独立
 agent对抗式反驳后确认这个前提在写下当时就已经不成立：[ADR-0010](0010-operations.md)"决策"
 节原文本就把 embedding 列为可降级能力（`CapabilitySet.embedding` 未声明/运行时失败时走
 降级路径，不是"绝不发生"的假设）——向量库依赖 embedding 才能写入/检索，embedding 本身可

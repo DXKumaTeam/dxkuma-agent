@@ -1,6 +1,6 @@
 # ADR-0023 定向交互原语（作废，并入 0030）
 
-> **移植自**复生 `docs/adr/0023-directed-interaction-primitives.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0023-directed-interaction-primitives.md`（2026-12-05）。
 > **定性**：作废（已被 ADR-0029/0030 取代）。
 > **底物**：nonebot 适配器事件＋MCP 工具。
 

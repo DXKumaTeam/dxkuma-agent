@@ -1,6 +1,6 @@
 # ADR-0012 自发消息控制与输出工具化：send/recall/edit 工具 + core 句柄 + send-state 路由
 
-> **移植自**复生 `docs/adr/0012-self-message-control-and-tool-driven-output.md`（2026-12-05）。
+> **移植自**旧规格 `docs/adr/0012-self-message-control-and-tool-driven-output.md`（2026-12-05）。
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
@@ -94,7 +94,7 @@
 
 ## 更新（2026-07-06 system.md 迁移 grill，见 ADR-0022）
 
-审查 dxkuma-bot-ob11 `system.md` 时发现："多话题时仅回应最感兴趣一点"这条 persona 层限制，用户确认
+审查旧实现仓库的 `system.md` 时发现："多话题时仅回应最感兴趣一点"这条 persona 层限制，用户确认
 其历史成因是**成本 + 刷屏顾虑**（旧单消息输出模型下的工程限制），不是人设特质。但重新核对本 ADR 第3
 节发现：`send_message` **排除于 `run_limit`** 是刻意设计（服务"一轮批量多发"），这意味着"单轮到底能发
 几条"目前**只受 persona 文字软引导约束，没有任何结构性硬上限**——ADR-0010 的成本熔断按天/月计，管不住
@@ -107,8 +107,7 @@
   代表不设限）。正常情况下应远低于此顶，persona 层"挑最感兴趣的一点"之类的软引导继续保留、继续引导
   模型在顶以下自然收敛；硬顶只是防失控的最后一道线。
 - **长度控制的作用域 = 每次 `send_message` 调用**，不是整轮汇总：每条消息各自保持简短、独立压缩，
-  不要求模型在多条之间做"整轮预算分配"的心算。`MAX_SENDS_PER_TURN`（管条数）与单条长度（persona/host
-  自定，core 不做限制或校验）是两个正交旋钮，各自独立生效，乘积天然构成整轮输出量的软上限。
+  不要求模型在多条之间做"整轮预算分配"的心算。`MAX_SENDS_PER_TURN`（管条数）与单条长度（persona/平台风格自定，core 不做限制或校验）是两个正交旋钮，各自独立生效，乘积天然构成整轮输出量的软上限。
 - 具体数字（`MAX_SENDS_PER_TURN` 取值）按 ADR-0011 惯例推迟到真实 QQ 场景数据标定，保守默认起步。
 
 ## 更新（2026-07-09，扩展平台读写 + 即刻追问）：`send_message` 新增 `quote_message_id`/`expects_reply`
@@ -147,7 +146,7 @@
 
 ### 三条边界（都踩过一次才定下来）
 
-- **失败的句柄不进 Sent Log**，另立 `SendFailureRecord` + `arise_send_failures` 表。
+- **失败的句柄不进 Sent Log**，另立 `SendFailureRecord` + `DXKUMA_SEND_FAILURES` 表。
   失败的句柄没有 `message_id`，混进已发日志会让 `self_recall`/`edit` 去撤/改一条根本
   不存在的平台消息；不写反而让那两个工具自然回 `handle not found`——对一个从没发出去的
   句柄那正是正确答案。另外这是一次性通知，混进永久账本还得再加个"已告知"标志位。

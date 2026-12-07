@@ -26,6 +26,7 @@ DEFAULT_SANDBOX: dict[str, Any] = {
     "failIfUnavailable": True,
     "autoAllowBashIfSandboxed": True,
     "enableWeakerNestedSandbox": True,
+    "network": {"allow": ["api.anthropic.com"], "strictAllowlist": True},
 }
 
 

@@ -32,6 +32,7 @@ from dxkuma_agent.runner.puller import PULL_PROMPT, Puller
 from dxkuma_agent.runner.recovery import recover_stale
 from dxkuma_agent.runner.reflection import ReflectionLoop
 from dxkuma_agent.runner.reflector_sdk import SdkReflector
+from dxkuma_agent.runner.sandbox import enforce as enforce_sandbox
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.runner.sticker_learner import StickerLearner
 from dxkuma_agent.storage.affect import SqlAffect
@@ -74,6 +75,7 @@ async def _start() -> None:
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
     global _puller, _cost, _memory, _weights, _audit
+    enforce_sandbox(SETTINGS.sandbox)
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,

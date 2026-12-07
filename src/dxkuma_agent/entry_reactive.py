@@ -18,6 +18,7 @@ from dxkuma_agent.gating.minimal import MinimalGate
 from dxkuma_agent.memory.embedding import HttpEmbedder
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.vectors import QdrantStore
+from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
 from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
@@ -54,7 +55,7 @@ _drive: SqlDrive | None = None
 @driver.on_startup
 async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
-    global _linger_task, _schedule, _drive_task, _drive, _offsets
+    global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -86,6 +87,7 @@ async def _start() -> None:
     _schedule = SqlSchedule(_db)
     _drive = SqlDrive(_db)
     _offsets = SqlOffset(_db)
+    _decisions = SqlDecisions(_db)
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
         cc_bin=SETTINGS.cc_bin,
@@ -293,6 +295,7 @@ async def _stop() -> None:
 
 matcher = on_message(priority=10)
 forget_cmd = on_command("forget", priority=5)
+why_cmd = on_command("why", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -322,6 +325,21 @@ async def _on_forget(bot: Bot, event: Event) -> None:
     await forget_cmd.finish(
         "清掉了本会话的短期上下文；画像和长期记忆只是降权，不物理删除。"
     )
+
+
+@why_cmd.handle()
+async def _on_why(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE:
+        await why_cmd.finish("私聊里发 /why 才有效。")
+    if _decisions is None:
+        await why_cmd.finish("还没准备好。")
+    row = await _decisions.latest(str(inbound.chat))
+    if row is None:
+        await why_cmd.finish("本会话还没有决策记录。")
+    await why_cmd.finish(explain(row))
 
 
 @matcher.handle()

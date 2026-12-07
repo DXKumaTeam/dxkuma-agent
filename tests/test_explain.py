@@ -1,0 +1,33 @@
+from dxkuma_agent.ops.explain import explain
+
+
+def test_explain_silent_verdict() -> None:
+    text = explain(
+        {
+            "kind": "silent",
+            "trigger_path": "drive_tick",
+            "payload": {
+                "trigger_kind": "periodic",
+                "verdict": "silent_level1",
+                "score": 0.6,
+                "threshold": 0.5,
+                "reflection_offset": 0.0,
+                "unlock_level": 0.6,
+                "familiarity": 0.0,
+                "affect": {"valence": 0.0, "energy": 0.0, "dominance": 0.0},
+            },
+        }
+    )
+    assert "drive_tick" in text and "silent_level1" in text
+    assert "阈值 0.5" in text
+
+
+def test_explain_outcome_coverage() -> None:
+    text = explain(
+        {
+            "kind": "outcome",
+            "trigger_path": "reactive",
+            "payload": {"sends": 1, "addressed": ["m1"], "skipped": ["m2"]},
+        }
+    )
+    assert "发出 1 条" in text and "m1" in text and "跳过" in text and "m2" in text

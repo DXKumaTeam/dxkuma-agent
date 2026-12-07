@@ -16,17 +16,20 @@ from dxkuma_agent.config import SETTINGS
 from dxkuma_agent.domain import Scope
 from dxkuma_agent.gating.minimal import MinimalGate
 from dxkuma_agent.memory.embedding import HttpEmbedder
+from dxkuma_agent.memory.media import sticker_refs
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.vectors import QdrantStore
 from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
+from dxkuma_agent.runner.context import load_persona
 from dxkuma_agent.runner.delegator import Delegator, sdk_runner
 from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
 from dxkuma_agent.runner.recovery import recover_stale
 from dxkuma_agent.runner.reflection import ReflectionLoop
 from dxkuma_agent.runner.reflector_sdk import SdkReflector
 from dxkuma_agent.runner.service import RoundService
+from dxkuma_agent.runner.sticker_learner import StickerLearner
 from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.audit import SqlAudit
 from dxkuma_agent.storage.callbacks import SqlCallbacks
@@ -43,6 +46,7 @@ from dxkuma_agent.storage.rounds import SqlRoundStore
 from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.sent_log import SqlSentLog
 from dxkuma_agent.storage.skills import SqlSkills
+from dxkuma_agent.storage.stickers import SqlStickers
 
 driver = get_driver()
 _service: RoundService | None = None
@@ -62,7 +66,7 @@ _drive: SqlDrive | None = None
 async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
-    global _reflection_task, _callback_task, _callbacks
+    global _reflection_task, _callback_task, _callbacks, _stickers, _learner
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -93,9 +97,15 @@ async def _start() -> None:
     )
     _schedule = SqlSchedule(_db)
     _callbacks = SqlCallbacks(_db)
+    _stickers = SqlStickers(_db)
     _drive = SqlDrive(_db)
     _offsets = SqlOffset(_db)
     _decisions = SqlDecisions(_db)
+    _learner = StickerLearner(
+        _stickers,
+        SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model),
+        load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
+    )
     delegator = Delegator(
         SqlDelegate(_db),
         _callbacks,
@@ -124,6 +134,7 @@ async def _start() -> None:
         recall_unlock_threshold=SETTINGS.recall_unlock_threshold,
         relations_unlock_threshold=SETTINGS.relations_unlock_threshold,
         delegator=delegator,
+        stickers=_stickers,
     )
     _service = RoundService(
         executor,
@@ -373,6 +384,7 @@ async def _stop() -> None:
 matcher = on_message(priority=10)
 forget_cmd = on_command("forget", priority=5)
 why_cmd = on_command("why", priority=5)
+setsticker_cmd = on_command("setsticker", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -419,6 +431,27 @@ async def _on_why(bot: Bot, event: Event) -> None:
     await why_cmd.finish(explain(row))
 
 
+@setsticker_cmd.handle()
+async def _on_setsticker(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE:
+        await setsticker_cmd.finish("私聊里发 /setsticker on|off 才有效。")
+    if _stickers is None:
+        await setsticker_cmd.finish("还没准备好。")
+    arg = event.get_plaintext().strip().split(maxsplit=1)
+    value = arg[1].strip().lower() if len(arg) > 1 else ""
+    if value not in {"on", "off"}:
+        await setsticker_cmd.finish("用法：/setsticker on|off")
+    await _stickers.set_enabled(str(inbound.chat), value == "on")
+    if value == "on":
+        await setsticker_cmd.finish(
+            "开始学习本会话里的贴纸（采集的是他人发的内容，识别结果留在本会话）。"
+        )
+    await setsticker_cmd.finish("已停止学习贴纸。")
+
+
 @matcher.handle()
 async def _on_message(bot: Bot, event: Event) -> None:
     if _service is None:
@@ -433,6 +466,8 @@ async def _on_message(bot: Bot, event: Event) -> None:
     if not decision.passed:
         return
     inbound.transport = bot
+    if _learner:
+        _learner.submit(str(inbound.chat), sticker_refs(inbound.segments))
     if _schedule:
         await _schedule.cancel(str(inbound.chat))
     if _drive:

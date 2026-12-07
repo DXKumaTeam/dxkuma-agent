@@ -56,6 +56,7 @@ class SdkRoundExecutor:
         recall_unlock_threshold: float = 0.25,
         relations_unlock_threshold: float = 0.4,
         delegator: Any = None,
+        stickers: Any = None,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -73,6 +74,7 @@ class SdkRoundExecutor:
         self._recall_unlock = recall_unlock_threshold
         self._relations_unlock = relations_unlock_threshold
         self._delegator = delegator
+        self._stickers = stickers
 
     async def execute(
         self,
@@ -492,6 +494,40 @@ class SdkRoundExecutor:
             cancelled = await self._delegator.cancel(str(events[-1].chat))
             return ok("已取消" if cancelled else "没有正在跑的后台任务")
 
+        @tool(
+            "search_stickers",
+            "按含义检索本会话学到的贴纸，返回 ref 供 send_sticker 使用。"
+            "query 可为空表示列出最近的。",
+            {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        )
+        async def search_stickers(args: dict[str, Any]) -> dict[str, Any]:
+            if self._stickers is None:
+                return fail("贴纸库暂时不可用")
+            chat_id = str(events[-1].chat)
+            if not await self._stickers.enabled(chat_id):
+                return fail("本会话没开贴纸学习")
+            query = str(args.get("query", "")).strip()
+            rows = (
+                await self._stickers.search(chat_id, query)
+                if query
+                else await self._stickers.all(chat_id)
+            )
+            return ok(
+                json.dumps(
+                    {
+                        "stickers": [
+                            {"ref": r["sticker_ref"], "meaning": r["meaning"]}
+                            for r in rows
+                        ]
+                    },
+                    ensure_ascii=False,
+                )
+            )
+
         tools = [reply, commit_memory]
         allowed = [
             f"mcp__{MCP_SERVER}__reply",
@@ -503,6 +539,11 @@ class SdkRoundExecutor:
         if self._db is not None:
             tools.append(update_profile)
             allowed.append(f"mcp__{MCP_SERVER}__update_profile")
+        if self._stickers is not None and await self._stickers.enabled(
+            str(events[-1].chat)
+        ):
+            tools.append(search_stickers)
+            allowed.append(f"mcp__{MCP_SERVER}__search_stickers")
         if self._delegator is not None:
             tools.append(delegate_task)
             tools.append(cancel_delegate_task)

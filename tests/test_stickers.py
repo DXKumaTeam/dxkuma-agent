@@ -1,0 +1,89 @@
+import asyncio
+import json
+
+import pytest
+
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+from dxkuma_agent.runner.context import render_batch
+from dxkuma_agent.runner.sticker_learner import StickerLearner
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.stickers import SqlStickers
+
+
+class Fake:
+    def __init__(self, conflict=False):
+        self.conflict = conflict
+        self.analyzed = []
+
+    async def analyze(self, prompt: str) -> str:
+        self.analyzed.append(prompt)
+        return json.dumps({"meaning": "开心地打滚"})
+
+    async def judge(self, prompt: str) -> str:
+        return json.dumps({"conflict": self.conflict, "reason": "r"})
+
+
+@pytest.fixture
+async def store() -> SqlStickers:
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    yield SqlStickers(db)
+    await db.dispose()
+
+
+async def drain(learner: StickerLearner) -> None:
+    while learner._tasks:
+        await asyncio.gather(*learner._tasks, return_exceptions=True)
+
+
+async def test_enabled_roundtrip(store: SqlStickers) -> None:
+    assert await store.enabled("c") is False
+    await store.set_enabled("c", True)
+    assert await store.enabled("c") is True
+    await store.set_enabled("c", False)
+    assert await store.enabled("c") is False
+
+
+async def test_learn_dedupes_and_skips_when_off(store: SqlStickers) -> None:
+    learner = StickerLearner(store, Fake(), "猫娘")
+    learner.submit("c", ["u1"])
+    await drain(learner)
+    assert await store.known("c", "u1") is False
+    await store.set_enabled("c", True)
+    learner.submit("c", ["u1", "u1"])
+    await drain(learner)
+    assert await store.known("c", "u1") is True
+    rows = await store.all("c")
+    assert len(rows) == 1 and rows[0]["meaning"] == "开心地打滚"
+    hits = await store.search("c", "打滚")
+    assert len(hits) == 1
+    learner.submit("c", ["u1"])
+    await drain(learner)
+    assert len(await store.all("c")) == 1
+
+
+async def test_conflict_vetoes(store: SqlStickers) -> None:
+    await store.set_enabled("c", True)
+    learner = StickerLearner(store, Fake(conflict=True), "猫娘")
+    learner.submit("c", ["u1"])
+    await drain(learner)
+    assert await store.all("c") == []
+
+
+def test_render_media_lines() -> None:
+    event = InboundEvent(
+        message_id="m",
+        chat=ChatKey("p", Scope.PRIVATE, "u"),
+        sender_id="u",
+        sender_name="u",
+        text="[图片]",
+        segments=[
+            {"type": "image", "data": {"url": "http://x/a.png"}},
+            {"type": "record", "data": {"file": "http://x/a.amr"}},
+            {"type": "video", "data": {"url": "http://x/a.mp4"}},
+        ],
+    )
+    text = render_batch([event])
+    assert "[图片] http://x/a.png" in text
+    assert "[语音] http://x/a.amr" in text
+    assert "[视频] http://x/a.mp4" in text

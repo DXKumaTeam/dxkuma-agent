@@ -410,6 +410,25 @@ recall_state = Table(
     _updated(),
 )
 
+sticker_learning = Table(
+    "sticker_learning",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("enabled", Boolean, nullable=False, default=False),
+    _updated(),
+)
+
+learned_sticker = Table(
+    "learned_sticker",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("sticker_ref", String(512), nullable=False),
+    Column("meaning", Text, nullable=False),
+    _created(),
+    UniqueConstraint("chat_id", "sticker_ref", name="uq_sticker_chat_ref"),
+)
+
 delegate_task = Table(
     "delegate_task",
     metadata,

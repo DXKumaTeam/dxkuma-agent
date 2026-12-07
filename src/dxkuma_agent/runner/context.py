@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from dxkuma_agent.domain import InboundEvent
+from dxkuma_agent.memory.media import media_lines
 
 DEFAULT_PERSONA = Path(__file__).parents[1] / "persona" / "default.md"
 
@@ -50,4 +51,6 @@ def render_batch(events: list[InboundEvent]) -> str:
         text = e.text or "".join(_segment(s) for s in e.segments)
         quote = f"（引用 {e.reply_to}）" if e.reply_to else ""
         lines.append(f"- {e.sender_name}({e.sender_id}){quote}: {text}")
+        for media in media_lines(e.segments):
+            lines.append(f"  {media}")
     return "\n".join(lines)

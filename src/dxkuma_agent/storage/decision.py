@@ -5,13 +5,16 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from sqlalchemy import delete, select
+
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import decision as decision_t
 
 
 class SqlDecisions:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, *, retain_per_chat: int = 0) -> None:
         self._db = db
+        self._retain = retain_per_chat
 
     async def write(
         self,
@@ -33,10 +36,21 @@ class SqlDecisions:
                     payload=payload or {},
                 )
             )
+            if self._retain > 0:
+                keep = (
+                    select(decision_t.c.id)
+                    .where(decision_t.c.chat_id == chat_id)
+                    .order_by(decision_t.c.created_at.desc())
+                    .limit(self._retain)
+                )
+                await s.execute(
+                    delete(decision_t).where(
+                        decision_t.c.chat_id == chat_id,
+                        decision_t.c.id.not_in(keep),
+                    )
+                )
 
     async def latest(self, chat_id: str) -> dict | None:
-        from sqlalchemy import select
-
         async with self._db.session() as s:
             row = (
                 (

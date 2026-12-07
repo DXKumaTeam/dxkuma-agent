@@ -225,7 +225,6 @@ class RoundService:
         data = SnapshotData(
             affective=render_affective_state(affect),
             time_since=since or None,
-            period=day_period(now.hour),
             cold_start=is_cold_start(unlock, self._recall_unlock),
             profiles=await memory.profiles(
                 senders,
@@ -301,7 +300,7 @@ class RoundService:
         data = SnapshotData(
             affective=render_affective_state(affect),
             period=day_period(now.hour),
-            cold_start=is_cold_start(unlock, self._recall_unlock),
+            light=True,
             intents=intents if intents is not None else [],
         )
         if memory:
@@ -370,8 +369,10 @@ class RoundService:
                 str(chat), now=now, seconds=max(1.0, self._reconnect_base / 2)
             )
 
-    async def callback_tick(self, chat: ChatKey, content: str) -> None:
+    async def callback_tick(self, chat: ChatKey, content: str) -> bool:
         """委托完成：无门控（履约）再入一次全量上下文回合。"""
+        if self._dispatcher.busy(str(chat)):
+            return False
         actor = chat.native_id if chat.scope is Scope.PRIVATE else ""
         event = InboundEvent(
             message_id=f"callback:{uuid.uuid4().hex}",
@@ -381,11 +382,11 @@ class RoundService:
             text="",
         )
         batch = Batch(str(chat), [event])
-        await self._run(
+        return await self._run(
             batch,
             chat,
             actor,
-            GateKind.EVENT,
+            None,
             TriggerPath.CALLBACK,
             round_trigger=TriggerKind.CALLBACK,
             skip_delay=True,
@@ -394,6 +395,8 @@ class RoundService:
 
     async def environment_tick(self, chat: ChatKey, actor: str, text: str) -> None:
         """平台显著信号（poke/reaction）：全上下文、过统一门。"""
+        if self._dispatcher.busy(str(chat)):
+            return
         event = InboundEvent(
             message_id=f"env:{uuid.uuid4().hex}",
             chat=chat,
@@ -515,7 +518,7 @@ class RoundService:
         batch: Batch,
         chat: ChatKey,
         actor: str,
-        kind: GateKind,
+        kind: GateKind | None,
         path: TriggerPath,
         *,
         round_trigger: TriggerKind,
@@ -537,7 +540,7 @@ class RoundService:
             if self._affect
             else AffectState()
         )
-        if self._presence:
+        if self._presence and kind is not None:
             verdict = await self._gate(
                 chat, actor, kind, path, unlock=unlock, affect=affect
             )
@@ -553,6 +556,25 @@ class RoundService:
                 )
             await self._presence.touch(str(chat))
             await self._presence.clear_unanswered(str(chat))
+        elif kind is None:
+            if self._cost is not None:
+                await self._cost.add("reply", chat_id=str(chat))
+            if self._decisions:
+                await self._decisions.write(
+                    str(chat),
+                    kind="proceed",
+                    trigger_path=path.value,
+                    payload={
+                        "trigger_kind": None,
+                        "gate": None,
+                        "trigger_path": path.value,
+                        "affect": {
+                            "valence": round(affect.valence, 4),
+                            "energy": round(affect.energy, 4),
+                            "dominance": round(affect.dominance, 4),
+                        },
+                    },
+                )
         if not skip_delay:
             pipeline.enter(Phase.DELAY)
             ceiling = (
@@ -568,14 +590,14 @@ class RoundService:
             if delay and self._read_delay_base:
                 await asyncio.sleep(delay)
         pipeline.enter(Phase.ASSEMBLE)
-        round = Round(chat_id=batch.chat_id, trigger=round_trigger)
+        rnd = Round(chat_id=batch.chat_id, trigger=round_trigger)
         tx = RoundTransaction(
-            round, self._sent_log, self._audit, max_sends=self._max_sends
+            rnd, self._sent_log, self._audit, max_sends=self._max_sends
         )
         if self._round_store:
-            await self._round_store.create(round)
+            await self._round_store.create(rnd)
         await tx.ack()
-        round.start(self._wall_seconds)
+        rnd.start(self._wall_seconds)
         note = await self._note_for(batch.chat_id) if self._note_for else None
         preamble = (
             await self._assemble_light(
@@ -590,13 +612,13 @@ class RoundService:
         try:
             async with asyncio.timeout(self._wall_seconds):
                 await self._executor.execute(
-                    round, batch.events, tx, note, preamble, affect.energy, unlock
+                    rnd, batch.events, tx, note, preamble, affect.energy, unlock
                 )
         except TimeoutError:
             await tx.degrade("wall_clock")
         except Exception as exc:
             await tx.degrade(f"executor:{type(exc).__name__}")
-        records = await self._sent_log.by_round(round.id)
+        records = await self._sent_log.by_round(rnd.id)
         batch_ids = {e.message_id for e in batch.events}
         quoted = {
             r.quote_message_id
@@ -609,29 +631,29 @@ class RoundService:
             addressed, skipped = quoted, batch_ids - quoted
         await self._audit.write(
             "coverage",
-            chat_id=round.chat_id,
+            chat_id=rnd.chat_id,
             addressed=sorted(addressed),
             skipped=sorted(skipped),
         )
         if self._presence:
             for r in records:
                 if r.expects_reply and r.message_id:
-                    await self._presence.add_unanswered(round.chat_id, r.message_id)
+                    await self._presence.add_unanswered(rnd.chat_id, r.message_id)
         pipeline.enter(Phase.COMMIT)
         written = False
-        if round.committed and tx.payload and self._db:
+        if rnd.committed and tx.payload and self._db:
             try:
                 await write_commit(
                     self._db,
                     tx.payload,
-                    round.chat_id,
-                    round_id=round.id,
+                    rnd.chat_id,
+                    round_id=rnd.id,
                     senders=[(e.sender_id, e.sender_name) for e in batch.events],
                 )
                 written = True
                 if self._presence:
                     await self._presence.bump_unlock(
-                        round.chat_id,
+                        rnd.chat_id,
                         events=len(tx.payload.events),
                         facts=len(tx.payload.facts),
                         senders=len({e.sender_id for e in batch.events}),
@@ -640,7 +662,7 @@ class RoundService:
                 await tx.degrade(f"write:{type(exc).__name__}")
         pipeline.enter(Phase.EMBED)
         if (
-            round.committed
+            rnd.committed
             and written
             and tx.payload
             and self._embedder
@@ -650,8 +672,8 @@ class RoundService:
                 async with asyncio.timeout(self._embed_seconds):
                     n = await embed_commit(
                         tx.payload,
-                        round_id=round.id,
-                        chat_id=round.chat_id,
+                        round_id=rnd.id,
+                        chat_id=rnd.chat_id,
                         vectors=self._vectors,
                         embedder=self._embedder,
                         collection=self._embedding_collection,
@@ -678,7 +700,7 @@ class RoundService:
                     sender_id=e.sender_id,
                     content=e.text or "[非文本]",
                     occurred_at=datetime.fromtimestamp(e.at, UTC),
-                    round_id=round.id,
+                    round_id=rnd.id,
                     kind="turn",
                     seq=i,
                 )
@@ -689,7 +711,7 @@ class RoundService:
                     role="assistant",
                     content=s.content,
                     occurred_at=s.sent_at,
-                    round_id=round.id,
+                    round_id=rnd.id,
                     kind="sent",
                     seq=i,
                 )
@@ -706,7 +728,7 @@ class RoundService:
             except Exception as exc:
                 await tx.degrade(f"archive:{type(exc).__name__}")
         if self._drive and kind is GateKind.PERIODIC and records:
-            await self._drive.add_attempt(str(chat), round.id)
+            await self._drive.add_attempt(str(chat), rnd.id)
             if any(r.expects_reply for r in records):
                 await self._drive.arm_override(
                     str(chat),
@@ -725,7 +747,7 @@ class RoundService:
                 str(chat),
                 kind="outcome",
                 trigger_path=path.value,
-                round_id=round.id,
+                round_id=rnd.id,
                 payload={
                     "addressed": sorted(addressed),
                     "skipped": sorted(skipped),
@@ -733,9 +755,9 @@ class RoundService:
                 },
             )
         await self._maybe_schedule_linger(chat, actor, affect, records)
-        await tx.close(braked=round.braked)
+        await tx.close(braked=rnd.braked)
         if self._round_store:
-            await self._round_store.close(round)
+            await self._round_store.close(rnd)
         return True
 
     async def _maybe_schedule_linger(

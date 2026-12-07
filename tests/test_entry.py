@@ -4,7 +4,12 @@ import nonebot
 
 nonebot.init(driver="~none")
 
-from dxkuma_agent.entry_reactive import _on_message, to_onebot12  # noqa: E402
+from dxkuma_agent.entry_reactive import (  # noqa: E402
+    _on_message,
+    _on_notice,
+    _on_revoke,
+    to_onebot12,
+)
 
 
 class FakeBot:
@@ -62,11 +67,71 @@ async def test_handler_submits(monkeypatch) -> None:
     assert got[0].chat.scope.value == "group"
 
 
-async def test_handler_resets_drive_state() -> None:
+async def test_self_poke_goes_reactive(monkeypatch) -> None:
+    got = []
+
+    class Service:
+        sent_log = None
+        presence = None
+
+        async def submit(self, inbound) -> None:
+            got.append(inbound)
+
+        async def environment_tick(self, *args) -> None:
+            raise AssertionError("self poke 不应走环境回合")
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._ambient", None)
+    raw = {
+        "notice_type": "notify",
+        "group_id": "g1",
+        "user_id": "u1",
+        "data": {"sub_type": "poke", "target_id": "10000"},
+    }
+    await _on_notice(FakeBot(), FakeEvent(raw))
+    assert got and got[0].text == "[戳一戳]"
+    assert str(got[0].chat) == "onebot12:group:g1"
+
+
+async def test_revoke_latest_message(monkeypatch) -> None:
+    calls = []
+
+    class Log:
+        async def latest_message(self, chat_id: str) -> str:
+            return "m42"
+
+    class Service:
+        sent_log = Log()
+
+    class Bot(FakeBot):
+        async def call_api(self, action, **params):
+            calls.append((action, params))
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
     import dxkuma_agent.entry_reactive as er
 
-    if er._drive is None:
-        return
+    done = []
+
+    async def finish(msg: str) -> None:
+        done.append(msg)
+
+    monkeypatch.setattr(er.revoke_cmd, "finish", finish)
+    raw = {
+        "message_id": "rev1",
+        "user_id": "u1",
+        "message": [{"type": "text", "data": {"text": "/revoke"}}],
+    }
+    await _on_revoke(Bot(), FakeEvent(raw))
+    assert calls == [("delete_msg", {"message_id": "m42"})]
+    assert done == ["已撤回。"]
+
+
+async def test_handler_resets_drive_state(monkeypatch) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    import dxkuma_agent.entry_reactive as er
+    from dxkuma_agent.storage.drive import SqlDrive
+    from dxkuma_agent.storage.engine import Database
 
     class Service:
         sent_log = None
@@ -75,16 +140,20 @@ async def test_handler_resets_drive_state() -> None:
         async def submit(self, inbound) -> None:
             return None
 
-    import pytest
-
-    monkeypatch = pytest.MonkeyPatch()
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._drive", SqlDrive(db))
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._ambient", None)
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._affect", None)
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._puller", None)
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._learner", None)
     try:
-        await _on_message(FakeBot(), FakeEvent(event()))
-        from datetime import UTC, datetime, timedelta
-
+        raw = event()
+        raw["message_id"] = "m-reset"
+        await _on_message(FakeBot(), FakeEvent(raw))
         day_later = datetime.now(UTC) + timedelta(days=1)
         rows = await er._drive.due(day_later)
     finally:
-        monkeypatch.undo()
+        await db.dispose()
     assert any(r["chat_id"] == "onebot12:group:g1" for r in rows)

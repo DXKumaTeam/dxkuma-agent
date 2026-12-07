@@ -94,15 +94,15 @@ class ReflectionLoop:
         now = now or datetime.now(UTC)
         if self._reflector is None:
             return 0
+        cutoff = now - timedelta(seconds=self._window)
+        await self._drive.prune_attempts(cutoff)
         attempts = await self._drive.unreflected(self._limit)
         if not attempts:
             await self._drive.set_last_run(now)
             return 0
-        cutoff = now - timedelta(seconds=self._window)
         grouped: dict[str, list] = {}
         for row in attempts:
-            if row["sent_at"].replace(tzinfo=row["sent_at"].tzinfo or UTC) >= cutoff:
-                grouped.setdefault(row["chat_id"], []).append(row)
+            grouped.setdefault(row["chat_id"], []).append(row)
         written = 0
         for chat_id, rows in grouped.items():
             evidence = [

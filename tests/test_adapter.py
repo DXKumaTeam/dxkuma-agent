@@ -74,7 +74,7 @@ def test_environment_signal_poke_and_reaction() -> None:
         "notice_type": "notify",
         "group_id": "g",
         "user_id": "u",
-        "data": {"sub_type": "poke", "target_id": "bot"},
+        "data": {"sub_type": "poke", "target_id": "x"},
     }
     sig = environment_signal(poke, "bot")
     assert (
@@ -82,7 +82,7 @@ def test_environment_signal_poke_and_reaction() -> None:
     )
     assert (
         environment_signal(
-            {**poke, "data": {"sub_type": "poke", "target_id": "x"}}, "bot"
+            {**poke, "data": {"sub_type": "poke", "target_id": "bot"}}, "bot"
         )
         is None
     )

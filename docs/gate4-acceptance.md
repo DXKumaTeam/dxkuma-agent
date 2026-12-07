@@ -28,19 +28,27 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 - 时机覆盖：主动消息带 `expects_reply` 时排短窗（默认 120s）；到点仍无人发言则作为
   `immediate_followup`（级一 +0.1）再评估一次，且已结尝试记 `fell_flat` 并施加 −0.05 快态 delta。
 - 未决 intent 在回合过门后消费（`pending → fired`），被门压回则留待下轮，不丢。
-- light context 组装顺序：情感态 → 时段 → 冷启动提示 → 未决意图 → 距上次交互 → 近 1 天事件
-  摘要；不注入画像/关系/召回/近期 sent/触发知识。
-- 时段与距上次交互是纯声明性文本，不驱动任何公式；距上次交互低于 30 分钟不提。
-- 环境信号：poke 命中本人、群消息表情回应 → `EnvironmentSignal` 分型；级一固定 0.8 显著分，仍吃
-  共享预算、走全上下文事件回合；戳别人/普通 notice 丢弃；不产生记忆（易逝）。
-- tier-1：任意群消息到达即更新 per-chat 速率 EMA（无内容、零 LLM、恒开），按偏差给快态
-  valence/energy 微 nudge（夹 ±0.02）；不进快照文本。
-- 决策快照记录 `drive_tick`/`immediate_followup` 的 trigger_path 与预算裁决结果。
+- light context 组装顺序：情感态 → 时段 → 未决意图 → 距上次交互 → 近 1 天事件
+  摘要；不注入画像/关系/召回/近期 sent/触发知识，也不带冷启动提示（ADR-0007）。
+- 时段与距上次交互是纯声明性文本，不驱动任何公式；距上次交互低于 30 分钟不提；时段只进 light。
+- 环境信号：群内旁观 poke（目标非本人）、群消息表情回应 → `EnvironmentSignal` 分型；级一固定
+  0.8 显著分，仍吃共享预算、走全上下文事件回合；普通 notice 丢弃；不产生记忆（易逝）。
+  戳本人不走环境信号，直接进 reactive 主路径（ADR-0023/0029，级一满分、冷启动 floor 生效）。
+- tier-1：任意群消息与群内 notice 到达即更新 per-chat 速率 EMA（无内容、零 LLM、恒开），按偏差
+  只给快态 energy 微 nudge（夹 ±0.02）；不进快照文本。
+- 决策快照记录 `drive_tick`/`immediate_followup` 的 trigger_path 与预算裁决结果；callback
+  无门控，快照记 `gate=None`。
+- 群聊不跑 periodic 冷场回合（ADR-0032）：群 state 只在有到点 intent 或 immediate_followup
+  时进 drive 扫描。
 
 ## 未完成
 
-- 平台信号入口：poke 命中本人、群表情回应、tier-1 群消息到达速率 EMA 已接；其他插件事件未接。**平行感知已裁定不做**（2026-12-08）。
-- 交互原语（ADR-0023 poke/reaction）与实时在线/输入状态（ADR-0026）未接。
+- 平台信号入口：旁观 poke、群表情回应、tier-1 群消息/notice 速率 EMA 已接；命中本人的 reaction
+  尚无法判定（payload 无自消息比对）；其他插件事件未接。**平行感知已裁定不做**（2026-12-08）。
+- 交互原语（ADR-0023 reaction/引用表达）与实时在线/输入状态（ADR-0026）未接；poke 本人已按
+  reactive 处理。
+- tier-1 速率 EMA 落了一张 `ambient_rate` 表，与 ADR-0014“无新存储”的表述有偏差（存的是速率与
+  时刻，不是内容）；若要严格无存储需把速率寄到既有快态行上，留待后续。
 - 群内插句嘴 opt-in、能量窗与 `/setslowinterrupt` 未接（ADR-0032，依赖群消息非 @ 评估开关）。
 - 自发目标候选仅由 intent 到点驱动；“熟人久未联系”启发式候选与主模型轮内拟目标未接。
 - 反思 hit-rate 与 proactivity offset（含衰减/不对称步长）属门 5，未接；周期路径已留

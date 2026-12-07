@@ -24,7 +24,7 @@ from dxkuma_agent.memory.trigger import sanitize_query
 from dxkuma_agent.memory.write import write_profile
 from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
-from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round
+from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.memory_read import SqlMemory
 
@@ -35,6 +35,10 @@ class ReplySender(Protocol):
     async def send(
         self, chat: ChatKey, text: str, *, reply_to: str | None = None
     ) -> str: ...
+
+    async def typing(self, chat: ChatKey) -> None: ...
+
+    async def send_sticker(self, chat: ChatKey, ref: str) -> str: ...
 
 
 class SdkRoundExecutor:
@@ -61,6 +65,7 @@ class SdkRoundExecutor:
         media_kinds: set[str] | None = None,
         fallback_model: str | None = None,
         fallback_media_kinds: set[str] | None = None,
+        cost: Any = None,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -82,6 +87,7 @@ class SdkRoundExecutor:
         self._media_kinds = media_kinds or set()
         self._fallback_model = fallback_model
         self._fallback_kinds = fallback_media_kinds or set()
+        self._cost = cost
 
     async def execute(
         self,
@@ -131,6 +137,15 @@ class SdkRoundExecutor:
                 expects_reply=bool(args.get("expects_reply", False)),
                 quote_message_id=str(quote) if quote else None,
             )
+            typing = getattr(sender, "typing", None)
+            delay_ms = segment_delay_ms(len(text), energy=energy)
+            if delay_ms:
+                if typing is not None and delay_ms >= 500:
+                    try:
+                        await typing(events[0].chat)
+                    except Exception:
+                        pass
+                await asyncio.sleep(delay_ms / 1000)
             try:
                 message_id = await sender.send(
                     events[0].chat,
@@ -140,12 +155,6 @@ class SdkRoundExecutor:
             except Exception as exc:
                 await tx.send_failed(key)
                 return fail(f"发送失败：{type(exc).__name__}: {exc}")
-            typing = getattr(sender, "typing", None)
-            delay_ms = segment_delay_ms(len(text), energy=energy)
-            if delay_ms:
-                if typing is not None and delay_ms >= 500:
-                    await typing()
-                await asyncio.sleep(delay_ms / 1000)
             await tx.sent(key, message_id)
             sent_ids[message_id] = text
             dirty = True
@@ -487,7 +496,11 @@ class SdkRoundExecutor:
             chat_id = str(events[-1].chat)
             if self._delegator.busy(chat_id):
                 return fail("之前那个还在弄，先等它跑完")
-            task_id = await self._delegator.start(chat_id, prompt)
+            task_id = await self._delegator.start(
+                chat_id, prompt, preemptible=round.trigger is not TriggerKind.MESSAGE
+            )
+            if task_id is None:
+                return fail("之前那个还在弄，先等它跑完")
             if task_id == "over_budget":
                 return fail("委托池今日到上限了")
             return ok(f"已在后台开始（{task_id[:8]}），可以先用 reply 应一声")
@@ -537,6 +550,34 @@ class SdkRoundExecutor:
                 )
             )
 
+        @tool(
+            "send_sticker",
+            "发一张 search_stickers 返回的贴纸，ref 原样传入。",
+            {
+                "type": "object",
+                "properties": {"ref": {"type": "string"}},
+                "required": ["ref"],
+            },
+        )
+        async def send_sticker(args: dict[str, Any]) -> dict[str, Any]:
+            nonlocal dirty
+            ref = str(args.get("ref", "")).strip()
+            if not ref:
+                return fail("ref 为空")
+            sticker_send = getattr(sender, "send_sticker", None)
+            if sticker_send is None:
+                return fail("当前平台不支持贴纸")
+            key = await tx.send(f"[贴纸] {ref}")
+            try:
+                message_id = await sticker_send(events[0].chat, ref)
+            except Exception as exc:
+                await tx.send_failed(key)
+                return fail(f"发送失败：{type(exc).__name__}: {exc}")
+            await tx.sent(key, message_id)
+            sent_ids[message_id] = f"[贴纸] {ref}"
+            dirty = True
+            return ok(f"已发送贴纸，message_id={message_id}")
+
         tools = [reply, commit_memory]
         allowed = [
             f"mcp__{MCP_SERVER}__reply",
@@ -553,6 +594,8 @@ class SdkRoundExecutor:
         ):
             tools.append(search_stickers)
             allowed.append(f"mcp__{MCP_SERVER}__search_stickers")
+            tools.append(send_sticker)
+            allowed.append(f"mcp__{MCP_SERVER}__send_sticker")
         if self._delegator is not None:
             tools.append(delegate_task)
             tools.append(cancel_delegate_task)
@@ -605,14 +648,16 @@ class SdkRoundExecutor:
             return {}
 
         media = [m for e in events for m in e.media]
-        chosen, use_fallback, _ = route(
+        native, describe, placeholder = route(
             media, self._media_kinds, self._fallback_model, self._fallback_kinds
         )
-        model = self._fallback_model if use_fallback else self._model
+        model = self._model
 
         def blocks(prompt_text: str) -> list[dict[str, Any]]:
             items: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
-            for m in chosen:
+            for m in native:
+                if m.kind != "image":
+                    continue
                 if m.url:
                     source: dict[str, Any] = {"type": "url", "url": m.url}
                 elif m.data_base64:
@@ -649,7 +694,28 @@ class SdkRoundExecutor:
         async with ClaudeSDKClient(options=options) as client:
             batch = render_batch(events)
             prompt = f"{preamble}\n\n{batch}" if preamble else batch
-            if chosen:
+            extra: list[str] = []
+            if describe:
+                described = ""
+                try:
+                    async with asyncio.timeout(30):
+                        described = await self._describe(describe)
+                except Exception:
+                    described = ""
+                if described and self._cost is not None:
+                    await self._cost.add("multimodal", chat_id=str(events[-1].chat))
+                if described:
+                    extra.append(f"[媒体描述] {described}")
+                else:
+                    placeholder.extend(describe)
+            for m in placeholder:
+                extra.append(f"[{m.kind}] {m.url or '（无地址）'}")
+            for m in native:
+                if m.kind != "image":
+                    extra.append(f"[{m.kind}] {m.url or '（无地址）'}")
+            if extra:
+                prompt = prompt + "\n\n" + "\n".join(extra)
+            if native:
 
                 async def stream():
                     yield {
@@ -683,6 +749,48 @@ class SdkRoundExecutor:
             await tx.degrade("wall_clock")
         if dirty:
             await tx.degrade("no_commit")
+
+    async def _describe(self, media: list) -> str:
+        """兜底模型旁路：只描述媒体，不驱动对话。"""
+        items: list[dict[str, Any]] = [
+            {"type": "text", "text": "客观描述下面这些媒体内容，一两句中文，不要寒暄。"}
+        ]
+        for m in media:
+            if m.url:
+                source = {"type": "url", "url": m.url}
+            elif m.data_base64:
+                source = {
+                    "type": "base64",
+                    "media_type": m.mime_type,
+                    "data": m.data_base64,
+                }
+            else:
+                continue
+            items.append({"type": "image", "source": source})
+        options = ClaudeAgentOptions(
+            cli_path=self._cc_bin,
+            setting_sources=[],
+            system_prompt="你是媒体描述器，只输出描述文本。",
+            tools=[],
+            permission_mode="auto",
+            model=self._fallback_model,
+            max_turns=1,
+            extra_args={"permission-prompts": "none"},
+            sandbox=self._sandbox,
+        )
+        async with ClaudeSDKClient(options=options) as client:
+
+            async def stream():
+                yield {"type": "user", "message": {"role": "user", "content": items}}
+
+            await client.query(stream())
+            parts: list[str] = []
+            async for message in client.receive_response():
+                for block in getattr(message, "content", None) or []:
+                    text = getattr(block, "text", None)
+                    if text:
+                        parts.append(text)
+        return "".join(parts).strip()
 
     @staticmethod
     async def _drain(stream: Any) -> None:

@@ -72,6 +72,7 @@ class Delegator:
         self._sem = asyncio.Semaphore(concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._ids: dict[str, str] = {}
+        self._preemptible: dict[str, bool] = {}
         self._result_chars = result_chars
         self._cost = cost
         self._cap = cap
@@ -80,7 +81,9 @@ class Delegator:
         task = self._tasks.get(chat_id)
         return task is not None and not task.done()
 
-    async def start(self, chat_id: str, prompt: str) -> str | None:
+    async def start(
+        self, chat_id: str, prompt: str, *, preemptible: bool = False
+    ) -> str | None:
         if self.busy(chat_id):
             return None
         if self._cost is not None and await self._cost.over("delegate", self._cap):
@@ -91,12 +94,19 @@ class Delegator:
         task = asyncio.create_task(self._work(chat_id, task_id, prompt))
         self._tasks[chat_id] = task
         self._ids[chat_id] = task_id
+        self._preemptible[chat_id] = preemptible
         task.add_done_callback(lambda _t: self._tasks.pop(chat_id, None))
         return task_id
+
+    async def preempt(self, chat_id: str) -> bool:
+        if not self._preemptible.get(chat_id):
+            return False
+        return await self.cancel(chat_id)
 
     async def cancel(self, chat_id: str) -> bool:
         task = self._tasks.pop(chat_id, None)
         task_id = self._ids.pop(chat_id, None)
+        self._preemptible.pop(chat_id, None)
         if task is None:
             return False
         task.cancel()

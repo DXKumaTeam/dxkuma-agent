@@ -11,9 +11,9 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 （最近一次决策快照与覆盖结果）、LLM 离线反思批量（弱反馈+命中率 → 教训 JSON）、独立判断的漂移
 否决闸（失败 fail-closed，conflict/judge_failed 留痕）、profile/skill/offset 三类候选写入与
 `reflected` 标记、深挖委托（ADR-0020）：后台带工具子智能体、隔离任务上下文、每 chat 单任务、
-全局并发闸、真中断取消、结果经 Callback 无门控再入全量上下文、贴纸学习（per-chat `/setsticker on|off`、去重、识别后
-独立漂移判断、失败静默）与 `search_stickers` 工具、媒体原生路由（`MediaRef` 结构化、模型媒体 kind 静态声明、主模型不支持
-时整轮改发兜底多模态模型、仍不支持的原生附带其余文本降级）、跨平台拉取（per-user
+全局并发闸、真中断取消、结果经 Callback 无门控再入全量上下文、drive 发起委托的新消息抢占、贴纸学习（per-chat `/setsticker on|off`、去重、识别后
+独立漂移判断、失败静默）与 `search_stickers`/`send_sticker` 工具、媒体按 kind 独立路由（`MediaRef` 结构化、模型媒体 kind 静态声明、
+主模型原生不支持的 kind 交兜底模型旁路描述、连描述也没有则文本占位）、跨平台拉取（per-user
 `/consent on|off`、平台线索候选、隔离后台任务、drift 后写画像、起点活跃/执行中可抢占）。
 
 ## 证据
@@ -40,11 +40,12 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   非 pass 结局带理由写 `drift_veto` 快照；offset 候选额外夹回 `[floor, ceiling]`。
 - 委托工具 `delegate_task`/`cancel_delegate_task` 在 `delegator` 可用时注册；同 chat 重复请求
   回"还在弄"，取消是 asyncio 真中断（未启动的任务也落 cancelled）；失败也会送回一条说明。
-- 贴纸：默认关闭，仅私聊可开关；按 `chat_id+sticker_ref` 精确去重；识别与 judge 各一次独立调用，
-  冲突/异常都静默丢弃；`search_stickers` 只有开关打开时注册，query 为空则列最近。
-- 媒体：适配器把图片/语音/视频归一成 `MediaRef`（URL 或 base64）；路由逐 kind 判断——主模型覆盖
-  则原生 content block，全部落在兜底模型覆盖内则整轮切兜底模型，其余原生附带可覆盖项、剩余仍以
-  声明性行文本降级；不下载、不阻塞、不报错。
+- 贴纸：默认关闭；私聊任何人、群内监护人可开关；平台未声明 `sticker` 能力时拒绝开启且不写库。
+  按 `chat_id+sticker_ref` 精确去重；识别与 judge 各一次独立调用，冲突/异常都静默丢弃；
+  `search_stickers`/`send_sticker` 只在开关打开时注册。
+- 媒体：适配器把图片/语音/视频归一成 `MediaRef`（URL 或 base64）；逐 kind 路由——主模型支持的
+  原生 content block，仅兜底模型支持的逐条走无工具旁路描述（计 multimodal 池），都不支持的用
+  声明性文本占位；旁路失败退回占位，不中断整轮。
 - 媒体 kind 声明走静态 config `DXKUMA_MODEL_MEDIA_KINDS` / `DXKUMA_MULTIMODAL_MODEL` /
   `DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS`，不做运行时探测。
 - 跨平台：同意按 user 不做清库，`last_pulled_at` 撤回也保留；线索来自画像中的平台名/`@handle`；
@@ -61,9 +62,10 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 - 反思冷却与灰度开关（当前固定间隔，无暂停/回放）；技能只写 PG `skill` 表，未进 Qdrant 查重合并。
 - `delegate` 成本池只建了 config 上限，尚未记账/熔断；子智能体按触发源抢占无优先级。
 - 委托运行句柄只在内存，重启会丢取消能力；`callback` 送达失败无重试计数。
-- 原生多模态按 ADR 最初粗粒度（整轮切一个模型）落地，未实现 2026-07-09 更新的“逐条 kind + 描述
-  旁路”；无契约用例验证真实视觉模型；语音/视频是否存在 provider 原生块未验证。
-- 贴纸学习无速率限制/后台并发闸；漂移否决不落 `drift_veto` 快照；能力位未建模，未知平台也能开。
+- 原生多模态无契约用例验证真实视觉模型；语音/视频是否存在 provider 原生块未验证；描述旁路走
+  兜底模型但未做逐模型声明顺序。
+- 贴纸学习无速率限制/后台并发闸；识别仍把 URL 作为文本交给无视觉块调用、未计 multimodal 池；
+  漂移否决不落 `drift_veto` 快照。
 - 跨平台拉取未接主模型轮内决策（当前由 drive 循环直接起任务）；无工具港，抓取靠子智能体 Bash/WebFetch；
   无关卡/频控上限，无 persona_id 维度；失败不重试。
 - 反思写 profile 一律 chat scope，未按发言人归属；漂移否决只在 decision 快照可查，无独立审计表。

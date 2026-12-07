@@ -27,7 +27,7 @@ class FastRates:
             raise ValueError("负性偏差：k_valence_negative 须 ≤ k_valence_positive")
 
 
-OUTCOME_DELTA = {"landed": 0.12, "fell-flat": -0.05, "annoyed": -0.15}
+OUTCOME_DELTA = {"landed": 0.12, "fell_flat": -0.05, "annoyed": -0.15}
 
 
 def apply_bounded_delta(

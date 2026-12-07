@@ -64,6 +64,19 @@ class SqlSentLog:
             ).mappings()
             return [self._record(r) for r in rows]
 
+    async def latest_message(self, chat_id: str) -> str | None:
+        async with self._db.session() as s:
+            row = (
+                await s.execute(
+                    select(sent.c.message_id)
+                    .where(sent.c.chat_id == chat_id)
+                    .where(sent.c.message_id.is_not(None))
+                    .order_by(sent.c.created_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        return row
+
     async def by_message(self, message_id: str) -> SentRecord | None:
         async with self._db.session() as s:
             row = (

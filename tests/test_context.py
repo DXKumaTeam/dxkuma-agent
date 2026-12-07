@@ -37,7 +37,8 @@ def test_persona_override(tmp_path) -> None:
 
 
 def test_system_prompt_note() -> None:
-    assert build_system_prompt("p") == "p"
+    prompt = build_system_prompt("p")
+    assert prompt.startswith("【安全基线】") and prompt.endswith("p")
     assert "上回合异常" in build_system_prompt("p", failure_note="崩溃")
 
 

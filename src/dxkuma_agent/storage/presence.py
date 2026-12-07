@@ -193,7 +193,11 @@ class SqlPresence:
                 .mappings()
                 .all()
             )
-        return [r for r in rows if _aware(r["sent_at"]).timestamp() <= cutoff]
+        return [
+            {**r, "sent_at": _aware(r["sent_at"])}
+            for r in rows
+            if _aware(r["sent_at"]).timestamp() <= cutoff
+        ]
 
     async def advance_unanswered(self, row_id: str, stage: int) -> None:
         async with self._db.session() as s:

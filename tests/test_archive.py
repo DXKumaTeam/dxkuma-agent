@@ -21,6 +21,9 @@ from dxkuma_agent.storage.tables import (
     audit as audit_t,
 )
 from dxkuma_agent.storage.tables import (
+    callback as callback_t,
+)
+from dxkuma_agent.storage.tables import (
     round as round_t,
 )
 from dxkuma_agent.storage.tables import (
@@ -137,12 +140,23 @@ async def test_cleanup_old_only(db: Database) -> None:
                 kind="old", payload={}, ts=datetime.now(UTC) - timedelta(days=40)
             )
         )
+        await s.execute(
+            callback_t.insert().values(
+                id="cb-old",
+                kind="old",
+                payload={},
+                chat_id="p:1",
+                created_at=datetime.now(UTC) - timedelta(days=40),
+            )
+        )
         await s.execute(audit_t.insert().values(kind="new", payload={}))
     removed = await cleanup(db, Vecs(), days=30)
-    assert removed == 1
+    assert removed == 2
     async with db.session() as s:
         rows = (await s.execute(select(audit_t.c.kind))).all()
+        callbacks = (await s.execute(select(callback_t.c.id))).all()
     assert [r[0] for r in rows] == ["new"]
+    assert callbacks == []
 
 
 class BadEmb:

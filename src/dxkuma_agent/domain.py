@@ -29,6 +29,17 @@ class EnvironmentSignal:
     actor_id: str
     kind: str
     significant: bool = True
+    is_bot: bool = False
+    text: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class AmbientTelemetrySignal:
+    """per-user 常驻遥测（如视觉/设备活动），显著者同样进 tier-2。"""
+
+    user_id: str
+    kind: str
+    is_bot: bool = False
     text: str = ""
 
 

@@ -19,6 +19,7 @@ class SnapshotData:
     time_since: str | None = None
     period: str | None = None
     cold_start: bool = False
+    light: bool = False
     recent_events: list[EventRow] = field(default_factory=list)
     recent_sent: list[str] = field(default_factory=list)
     recalled: list[EventRow] = field(default_factory=list)
@@ -61,14 +62,6 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
     w = _Writer(max_chars)
     if data.failure_note:
         w.section(f"上回合异常：{data.failure_note}")
-    if data.affective:
-        w.section(data.affective)
-    if data.time_since:
-        w.section(data.time_since)
-    if data.period:
-        w.section(f"当前时段：{data.period}")
-    if data.cold_start:
-        w.section("这是一个新的部署环境，目前积累的互动与了解还很少。")
     if data.profiles and w.section("已知画像："):
         for f in data.profiles:
             suffix = "（待确认）" if f.status == "tentative" else ""
@@ -94,10 +87,28 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
                 f"- {e['user_a']} 与 {e['user_b']}：{e['label'] or '认识'}", 300
             ):
                 break
-    if data.intents and w.section("未结事项："):
-        for i in data.intents:
-            if not w.line(f"- {i['content']}", 300):
-                break
+    if data.affective:
+        w.section(data.affective)
+    if data.light:
+        if data.period:
+            w.section(f"当前时段：{data.period}")
+        if data.cold_start:
+            w.section("这是一个新的部署环境，目前积累的互动与了解还很少。")
+        if data.intents and w.section("未结事项："):
+            for i in data.intents:
+                if not w.line(f"- {i['content']}", 300):
+                    break
+        if data.time_since:
+            w.section(data.time_since)
+    else:
+        if data.time_since:
+            w.section(data.time_since)
+        if data.cold_start:
+            w.section("这是一个新的部署环境，目前积累的互动与了解还很少。")
+        if data.intents and w.section("未结事项："):
+            for i in data.intents:
+                if not w.line(f"- {i['content']}", 300):
+                    break
     if data.recent_events and w.section("近期事件："):
         for e in data.recent_events:
             if not w.line(

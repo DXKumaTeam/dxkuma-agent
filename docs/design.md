@@ -116,7 +116,7 @@ flowchart TD
 
 ## 10. 存储
 
-- **Postgres 表**：`chat`、`event`、`fact`、`relation`、`alias`、`affect_fast`、`affect_slow`、`knowledge`、`skill`、`callback`、`intent`、`sent`、`round`、`decision`、`audit`、`ingest_job`、`cost`、`scheduled_job`。
+- **Postgres 表**：`chat`、`event`、`event_participants`、`fact`、`relation`、`relationship_axes`、`alias`、`affect_fast`、`affect_slow`、`knowledge`、`skill`、`action`、`archive`、`archive_failure`、`callback`、`intent`、`sent`、`round`、`decision`、`audit`、`ingest_job`、`cost`、`scheduled_job`、`silence_budget`、`chat_unlock`、`chat_activity`、`recall_state`、`ambient_rate`、`pull_consent`、`sticker_learning`、`learned_sticker`、`delegate_task`、`reflection_state`、`proactivity_offset`、`proactive_attempt`、`unanswered`。
 - **Qdrant**：episodic 与 checkpoint 两 collection；维度建库冻结，换 embedding＝全量 re-index。
 - **迁移**：Alembic；schema 变更必须带 down。
 - **清理作业**：30 天非必要清理、审计同 30 天；embedding 补批量扫描。

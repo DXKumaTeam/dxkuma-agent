@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -10,10 +12,10 @@ from nonebot import get_driver, on_command, on_message, on_notice
 from nonebot.adapters import Event
 from nonebot.adapters.onebot.v11 import Bot
 
-from dxkuma_agent.adapters.onebot11 import OneBot11Sender
+from dxkuma_agent.adapters.onebot11 import CAPABILITIES, OneBot11Sender
 from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
 from dxkuma_agent.config import SETTINGS
-from dxkuma_agent.domain import Scope
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.gating.minimal import MinimalGate
 from dxkuma_agent.memory.embedding import HttpEmbedder
 from dxkuma_agent.memory.media import sticker_refs
@@ -57,6 +59,7 @@ from dxkuma_agent.storage.skills import SqlSkills
 from dxkuma_agent.storage.stickers import SqlStickers
 
 driver = get_driver()
+logger = logging.getLogger(__name__)
 _service: RoundService | None = None
 _db: Database | None = None
 _vectors: QdrantStore | None = None
@@ -68,6 +71,7 @@ _linger_task: asyncio.Task | None = None
 _schedule: SqlSchedule | None = None
 _drive_task: asyncio.Task | None = None
 _drive: SqlDrive | None = None
+_delegator: Delegator | None = None
 
 
 @driver.on_startup
@@ -76,6 +80,7 @@ async def _start() -> None:
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
     global _puller, _cost, _memory, _weights, _audit, _ambient, _affect
+    global _delegator
     enforce_sandbox(SETTINGS.sandbox)
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
@@ -115,7 +120,9 @@ async def _start() -> None:
     _stickers = SqlStickers(_db)
     _drive = SqlDrive(_db)
     _offsets = SqlOffset(_db)
-    _decisions = SqlDecisions(_db)
+    _decisions = SqlDecisions(
+        _db, retain_per_chat=SETTINGS.decision_snapshot_retain_per_chat
+    )
     _learner = StickerLearner(
         _stickers,
         SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model),
@@ -138,20 +145,29 @@ async def _start() -> None:
         preemptible=SETTINGS.cross_pull_preemptible,
         cost=_cost,
         cap=SETTINGS.cost_cap_delegate,
-    )
-    delegator = Delegator(
-        SqlDelegate(_db),
-        _callbacks,
-        sdk_runner(
-            cc_bin=SETTINGS.cc_bin,
-            model=SETTINGS.model,
-            sandbox=SETTINGS.sandbox,
+        busy=lambda chat_id: (
+            _service is not None and _service._dispatcher.busy(chat_id)
         ),
-        concurrency=SETTINGS.delegate_concurrency,
-        result_chars=SETTINGS.delegate_result_chars,
-        cost=_cost,
-        cap=SETTINGS.cost_cap_delegate,
     )
+    delegator = (
+        Delegator(
+            SqlDelegate(_db),
+            _callbacks,
+            sdk_runner(
+                cc_bin=SETTINGS.cc_bin,
+                model=SETTINGS.model,
+                sandbox=SETTINGS.sandbox,
+                max_turns=SETTINGS.delegate_max_rounds,
+            ),
+            concurrency=SETTINGS.delegate_concurrency,
+            result_chars=SETTINGS.delegate_result_chars,
+            cost=_cost,
+            cap=SETTINGS.cost_cap_delegate,
+        )
+        if SETTINGS.delegate_enabled
+        else None
+    )
+    _delegator = delegator
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
         cc_bin=SETTINGS.cc_bin,
@@ -179,6 +195,7 @@ async def _start() -> None:
             for k in SETTINGS.multimodal_model_media_kinds.split(",")
             if k.strip()
         },
+        cost=_cost,
     )
     _weights = weights
     _service = RoundService(
@@ -221,7 +238,7 @@ async def _start() -> None:
         recent_event_days=SETTINGS.recent_event_days,
         archive_threshold=SETTINGS.archive_failure_threshold,
         schedule=_schedule,
-        decisions=SqlDecisions(_db),
+        decisions=_decisions,
         linger_base=SETTINGS.linger_base_seconds,
         linger_span=SETTINGS.linger_span_seconds,
         drive=_drive,
@@ -250,7 +267,7 @@ async def _start() -> None:
             try:
                 await cleanup(_db, _vectors, SETTINGS.retention_days)
             except Exception:
-                pass
+                logger.debug("cleanup failed", exc_info=True)
             await asyncio.sleep(86400)
 
     _cleanup_task = asyncio.create_task(_cleanup_loop())
@@ -269,7 +286,7 @@ async def _start() -> None:
                         await affect.apply_escalation(row["chat_id"], dv=dv, de=de)
                         await presence.advance_unanswered(row["id"], stage)
             except Exception:
-                pass
+                logger.debug("escalation scan failed", exc_info=True)
             await asyncio.sleep(SETTINGS.unanswered_interval_seconds)
 
     _escalation_task = asyncio.create_task(_escalation_loop())
@@ -282,7 +299,7 @@ async def _start() -> None:
                 for job in await _schedule.due(datetime.now(UTC)):
                     await _service.linger_tick(dict(job))
             except Exception:
-                pass
+                logger.debug("linger tick failed", exc_info=True)
             await asyncio.sleep(SETTINGS.linger_tick_interval_seconds)
 
     _linger_task = asyncio.create_task(_linger_loop())
@@ -302,6 +319,7 @@ async def _start() -> None:
                     now, window_seconds=SETTINGS.drive_override_seconds
                 ):
                     await _drive.mark(attempt["id"], "fell_flat")
+                    await affect.apply_outcome(attempt["chat_id"], "fell_flat")
                     await affect.apply_escalation(
                         attempt["chat_id"], dv=-0.05, de=-0.05
                     )
@@ -350,9 +368,15 @@ async def _start() -> None:
                         if state["override_until"] and state["override_until"] <= now
                         else TriggerPath.DRIVE_TICK
                     )
+                    if (
+                        scope == Scope.GROUP.value
+                        and not intents
+                        and path is TriggerPath.DRIVE_TICK
+                    ):
+                        continue
                     await _service.drive_tick(chat, actor, path, intents)
             except Exception:
-                pass
+                logger.debug("drive tick failed", exc_info=True)
             await asyncio.sleep(SETTINGS.drive_interval_seconds)
 
     _drive_task = asyncio.create_task(_drive_loop())
@@ -386,7 +410,7 @@ async def _start() -> None:
             try:
                 await loop.run_once()
             except Exception:
-                pass
+                logger.debug("reflection run failed", exc_info=True)
 
     _reflection_task = asyncio.create_task(_reflection_loop())
 
@@ -403,10 +427,10 @@ async def _start() -> None:
                         continue
                     platform, scope, native = row["chat_id"].split(":", 2)
                     chat = ChatKey(platform, Scope(scope), native)
-                    await _service.callback_tick(chat, row["payload"]["content"])
-                    await _callbacks.done(row["id"])
+                    if await _service.callback_tick(chat, row["payload"]["content"]):
+                        await _callbacks.done(row["id"])
             except Exception:
-                pass
+                logger.debug("callback scan failed", exc_info=True)
             await asyncio.sleep(SETTINGS.callback_scan_interval_seconds)
 
     _callback_task = asyncio.create_task(_callback_loop())
@@ -445,6 +469,7 @@ consent_cmd = on_command("consent", priority=5)
 cost_cmd = on_command("cost", priority=5)
 why_query_cmd = on_command("why_query", priority=5)
 audit_cmd = on_command("audit", priority=5)
+revoke_cmd = on_command("revoke", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -452,6 +477,24 @@ def to_onebot12(event: Event) -> dict[str, Any]:
     detail = "group" if raw.get("group_id") else "private"
     raw.setdefault("detail_type", detail)
     return raw
+
+
+def _is_admin(user_id: str) -> bool:
+    ids = {x.strip() for x in SETTINGS.admin_ids.split(",") if x.strip()}
+    return not ids or user_id in ids
+
+
+async def _ambient_beat(chat_id: str) -> None:
+    if _ambient is None or _affect is None:
+        return
+    nudge = await _ambient.beat(
+        chat_id,
+        alpha=SETTINGS.ambient_alpha,
+        baseline=SETTINGS.ambient_baseline,
+        gain=SETTINGS.ambient_gain,
+        limit=SETTINGS.ambient_limit,
+    )
+    await _affect.apply_ambient(chat_id, delta=nudge)
 
 
 def _ensure_gate(self_id: str) -> MinimalGate:
@@ -491,19 +534,42 @@ async def _on_why(bot: Bot, event: Event) -> None:
     await why_cmd.finish(explain(row))
 
 
+@revoke_cmd.handle()
+async def _on_revoke(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE and not _is_admin(inbound.sender_id):
+        await revoke_cmd.finish("群里只有监护人能撤回。")
+    if _service is None:
+        await revoke_cmd.finish("还没准备好。")
+    message_id = inbound.reply_to or await _service.sent_log.latest_message(
+        str(inbound.chat)
+    )
+    if not message_id:
+        await revoke_cmd.finish("没有可撤回的消息。")
+    try:
+        await bot.call_api("delete_msg", message_id=message_id)
+    except Exception:
+        await revoke_cmd.finish("撤回失败（可能超时或平台不支持）。")
+    await revoke_cmd.finish("已撤回。")
+
+
 @setsticker_cmd.handle()
 async def _on_setsticker(bot: Bot, event: Event) -> None:
     inbound = normalize(to_onebot12(event))
     if inbound is None:
         return
-    if inbound.chat.scope is not Scope.PRIVATE:
-        await setsticker_cmd.finish("私聊里发 /setsticker on|off 才有效。")
+    if inbound.chat.scope is not Scope.PRIVATE and not _is_admin(inbound.sender_id):
+        await setsticker_cmd.finish("群里只有监护人能开关贴纸学习。")
     if _stickers is None:
         await setsticker_cmd.finish("还没准备好。")
     arg = event.get_plaintext().strip().split(maxsplit=1)
     value = arg[1].strip().lower() if len(arg) > 1 else ""
     if value not in {"on", "off"}:
         await setsticker_cmd.finish("用法：/setsticker on|off")
+    if value == "on" and not CAPABILITIES.sticker:
+        await setsticker_cmd.finish("当前平台没声明贴纸能力，先不开。")
     await _stickers.set_enabled(str(inbound.chat), value == "on")
     if value == "on":
         await setsticker_cmd.finish(
@@ -552,7 +618,13 @@ async def _on_cost(bot: Bot, event: Event) -> None:
         "embedding": SETTINGS.cost_cap_embedding,
         "delegate": SETTINGS.cost_cap_delegate,
     }
-    await cost_cmd.finish(render_cost(await _cost.summary(), caps))
+    await cost_cmd.finish(
+        render_cost(
+            await _cost.summary(),
+            caps,
+            month=await _cost.summary(days=30),
+        )
+    )
 
 
 @why_query_cmd.handle()
@@ -606,6 +678,8 @@ async def _on_audit(bot: Bot, event: Event) -> None:
         return
     if inbound.chat.scope is not Scope.PRIVATE:
         await audit_cmd.finish("私聊里发 /audit 才有效。")
+    if not _is_admin(inbound.sender_id):
+        await audit_cmd.finish("只有监护人能看审计。")
     if _audit is None:
         await audit_cmd.finish("还没准备好。")
     tail = event.get_plaintext().strip().split(maxsplit=1)
@@ -621,9 +695,36 @@ async def _on_audit(bot: Bot, event: Event) -> None:
 async def _on_notice(bot: Bot, event: Event) -> None:
     if _service is None:
         return
-    signal = environment_signal(event.model_dump(), bot.self_id)
+    raw = event.model_dump()
+    data = raw.get("data") or raw
+    actor = str(raw.get("user_id") or "")
+    self_poke = (
+        raw.get("notice_type") == "notify"
+        and data.get("sub_type") == "poke"
+        and str(data.get("target_id")) == str(bot.self_id)
+        and actor
+    )
+    if self_poke:
+        native = raw.get("group_id") or actor
+        scope = Scope.GROUP if raw.get("group_id") else Scope.PRIVATE
+        chat = ChatKey("onebot12", scope, str(native))
+        if scope is Scope.GROUP:
+            await _ambient_beat(str(chat))
+        await _service.submit(
+            InboundEvent(
+                message_id=f"poke:{uuid.uuid4().hex}",
+                chat=chat,
+                sender_id=actor,
+                sender_name=str((raw.get("sender") or {}).get("nickname", "")),
+                text="[戳一戳]",
+            )
+        )
+        return
+    signal = environment_signal(raw, bot.self_id)
     if signal is None or not signal.significant:
         return
+    if signal.chat.scope is Scope.GROUP:
+        await _ambient_beat(str(signal.chat))
     await _service.environment_tick(signal.chat, signal.actor_id, signal.text)
 
 
@@ -636,19 +737,8 @@ async def _on_message(bot: Bot, event: Event) -> None:
     inbound = normalize(to_onebot12(event))
     if inbound is None:
         return
-    if (
-        _ambient is not None
-        and _affect is not None
-        and inbound.chat.scope is Scope.GROUP
-    ):
-        nudge = await _ambient.beat(
-            str(inbound.chat),
-            alpha=SETTINGS.ambient_alpha,
-            baseline=SETTINGS.ambient_baseline,
-            gain=SETTINGS.ambient_gain,
-            limit=SETTINGS.ambient_limit,
-        )
-        await _affect.apply_ambient(str(inbound.chat), delta=nudge)
+    if inbound.chat.scope is Scope.GROUP:
+        await _ambient_beat(str(inbound.chat))
     gate = _ensure_gate(bot.self_id)
     decision = await gate.check(inbound, _service.sent_log)
     if not decision.passed:
@@ -656,6 +746,8 @@ async def _on_message(bot: Bot, event: Event) -> None:
     inbound.transport = bot
     if _puller and inbound.chat.scope is Scope.PRIVATE:
         await _puller.preempt(inbound.sender_id)
+    if _delegator:
+        await _delegator.preempt(str(inbound.chat))
     if _learner:
         _learner.submit(str(inbound.chat), sticker_refs(inbound.segments))
     if _schedule:
@@ -665,6 +757,8 @@ async def _on_message(bot: Bot, event: Event) -> None:
         from datetime import datetime as _dt
 
         landed = await _drive.land_latest(str(inbound.chat))
+        if landed and _affect:
+            await _affect.apply_outcome(str(inbound.chat), "landed")
         if landed and _offsets:
             current = await _offsets.get(str(inbound.chat))
             await _offsets.set(

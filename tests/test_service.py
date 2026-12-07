@@ -497,15 +497,40 @@ async def test_callback_tick_injects_result_and_full_context() -> None:
 
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
+    from dxkuma_agent.storage.decision import SqlDecisions
+
+    decisions = SqlDecisions(db)
     try:
-        svc, _ = service(C(), db=db)
-        await svc.callback_tick(event().chat, "分析完成：胜率 62%")
+        svc, _ = service(C(), db=db, decisions=decisions)
+        proceeded = await svc.callback_tick(event().chat, "分析完成：胜率 62%")
+        snap = await decisions.latest(str(event().chat))
     finally:
         await db.dispose()
-    assert seen
+    assert seen and proceeded
+    assert snap is not None and snap["payload"].get("gate") is None, snap
     trigger, preamble = seen[0]
     assert str(trigger) == "callback"
     assert "后台任务结果" in preamble and "62%" in preamble
+
+
+async def test_decision_snapshot_prunes_per_chat() -> None:
+    from dxkuma_agent.storage.decision import SqlDecisions
+    from dxkuma_agent.storage.tables import decision as decision_t
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    decisions = SqlDecisions(db, retain_per_chat=2)
+    try:
+        for i in range(4):
+            await decisions.write("chat:a", kind="proceed", payload={"i": i})
+        await decisions.write("chat:b", kind="proceed")
+        async with db.session() as s:
+            by_chat: dict[str, int] = {}
+            for row in await s.execute(select(decision_t.c.chat_id)):
+                by_chat[row[0]] = by_chat.get(row[0], 0) + 1
+    finally:
+        await db.dispose()
+    assert by_chat == {"chat:a": 2, "chat:b": 1}
 
 
 async def test_environment_tick_uses_environment_gate() -> None:

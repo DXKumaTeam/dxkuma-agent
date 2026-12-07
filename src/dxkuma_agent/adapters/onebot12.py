@@ -100,7 +100,7 @@ def normalize(raw: dict[str, Any]) -> InboundEvent | None:
 
 
 def environment_signal(raw: dict[str, Any], self_id: str) -> EnvironmentSignal | None:
-    """notice → 环境信号：poke 命中本人、或给本人消息点了反应。"""
+    """notice → 旁观环境信号；戳本人走 reactive，不在此返回。"""
     group_id = raw.get("group_id")
     actor = raw.get("user_id")
     if not actor:
@@ -112,7 +112,7 @@ def environment_signal(raw: dict[str, Any], self_id: str) -> EnvironmentSignal |
     notice = raw.get("notice_type")
     data = raw.get("data") or raw
     if notice == "notify" and data.get("sub_type") == "poke":
-        if str(data.get("target_id")) != self_id:
+        if str(data.get("target_id")) == self_id:
             return None
         return EnvironmentSignal(chat, str(actor), "poke", text="[戳一戳]")
     if notice == "group_msg_emoji_like":

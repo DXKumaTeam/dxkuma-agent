@@ -95,8 +95,8 @@ def test_route_media() -> None:
 
     img = MediaRef("image", "image/png", url="http://x")
     vid = MediaRef("video", "video/mp4", url="http://y")
-    assert route([img], {"image"}, None, set()) == ([img], False, True)
-    assert route([img], set(), "vm", {"image"}) == ([img], True, True)
-    chosen, fb, ok = route([img, vid], {"image"}, "vm", {"image"})
-    assert chosen == [img] and fb is False and ok is True
-    assert route([vid], set(), None, set()) == ([], False, False)
+    assert route([img], {"image"}, None, set()) == ([img], [], [])
+    assert route([img], set(), "vm", {"image"}) == ([], [img], [])
+    native, described, placeholder = route([img, vid], {"image"}, "vm", {"image"})
+    assert native == [img] and described == [] and placeholder == [vid]
+    assert route([vid], set(), None, set()) == ([], [], [vid])

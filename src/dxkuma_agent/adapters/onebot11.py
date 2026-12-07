@@ -4,7 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from dxkuma_agent.adapters.capabilities import CapabilitySet
 from dxkuma_agent.domain import ChatKey, Outbound, Scope
+
+CAPABILITIES = CapabilitySet(
+    typing=True,
+    recall=True,
+    self_recall=True,
+    sticker=True,
+    quote=True,
+    profile_like=True,
+)
 
 
 def _id(value: str) -> int | str:
@@ -41,3 +51,12 @@ class OneBot11Sender:
         self, chat: ChatKey, text: str, *, reply_to: str | None = None
     ) -> str:
         return await send(self._bot, Outbound(chat, text, reply_to))
+
+    async def send_sticker(self, chat: ChatKey, ref: str) -> str:
+        message = [{"type": "image", "data": {"file": ref}}]
+        if chat.scope is Scope.GROUP:
+            action, params = "send_group_msg", {"group_id": _id(chat.native_id)}
+        else:
+            action, params = "send_private_msg", {"user_id": _id(chat.native_id)}
+        result = await self._bot.call_api(action, message=message, **params)
+        return str(result["message_id"])

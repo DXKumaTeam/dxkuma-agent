@@ -160,6 +160,9 @@ class Settings:
     ambient_baseline: float = _float("DXKUMA_AMBIENT_BASELINE", 0.05)
     ambient_gain: float = _float("DXKUMA_AMBIENT_GAIN", 0.3)
     ambient_limit: float = _float("DXKUMA_AMBIENT_NUDGE_LIMIT", 0.02)
+    decision_snapshot_retain_per_chat: int = _int(
+        "DXKUMA_DECISION_SNAPSHOT_RETAIN_PER_CHAT", 50
+    )
     model_media_kinds: str = os.environ.get("DXKUMA_MODEL_MEDIA_KINDS", "")
     multimodal_model: str | None = os.environ.get("DXKUMA_MULTIMODAL_MODEL") or None
     multimodal_model_media_kinds: str = os.environ.get(
@@ -169,6 +172,9 @@ class Settings:
         os.environ.get("DXKUMA_CROSS_PLATFORM_PULL_PREEMPTIBLE", "1") != "0"
     )
     personality: str = os.environ.get("DXKUMA_PERSONALITY", "default")
+    admin_ids: str = os.environ.get("DXKUMA_ADMIN_IDS", "")
+    delegate_enabled: bool = os.environ.get("DXKUMA_DELEGATE_ENABLED", "1") != "0"
+    delegate_max_rounds: int = _int("DXKUMA_DELEGATE_MAX_ROUNDS", 10)
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)

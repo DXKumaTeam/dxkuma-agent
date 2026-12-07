@@ -24,17 +24,19 @@ def route(
     main_kinds: set[str],
     fallback_model: str | None,
     fallback_kinds: set[str],
-) -> tuple[list, bool, bool]:
-    """返回 (原生附带媒体, 是否改用兜底模型, 是否有原生能力)。"""
-    needed = {m.kind for m in media}
-    if not media:
-        return [], False, True
-    if needed <= main_kinds:
-        return list(media), False, True
-    if fallback_model and needed <= fallback_kinds:
-        return list(media), True, True
-    chosen = [m for m in media if m.kind in main_kinds]
-    return chosen, False, bool(chosen)
+) -> tuple[list, list, list]:
+    """逐条 kind 路由：返回 (原生附带, 需兜底描述, 只能文本占位)。"""
+    native: list = []
+    describe: list = []
+    placeholder: list = []
+    for m in media:
+        if m.kind in main_kinds:
+            native.append(m)
+        elif fallback_model and m.kind in fallback_kinds:
+            describe.append(m)
+        else:
+            placeholder.append(m)
+    return native, describe, placeholder
 
 
 def media_lines(segments: list[dict[str, Any]]) -> list[str]:

@@ -11,10 +11,16 @@ from dxkuma_agent.storage.tables import (
     action as action_t,
 )
 from dxkuma_agent.storage.tables import (
+    ambient_rate as ambient_t,
+)
+from dxkuma_agent.storage.tables import (
     archive as archive_t,
 )
 from dxkuma_agent.storage.tables import (
     audit as audit_t,
+)
+from dxkuma_agent.storage.tables import (
+    callback as callback_t,
 )
 from dxkuma_agent.storage.tables import (
     cost as cost_t,
@@ -23,7 +29,19 @@ from dxkuma_agent.storage.tables import (
     decision as decision_t,
 )
 from dxkuma_agent.storage.tables import (
+    delegate_task as delegate_t,
+)
+from dxkuma_agent.storage.tables import (
     ingest_job as ingest_t,
+)
+from dxkuma_agent.storage.tables import (
+    learned_sticker as sticker_t,
+)
+from dxkuma_agent.storage.tables import (
+    proactive_attempt as attempt_t,
+)
+from dxkuma_agent.storage.tables import (
+    proactivity_offset as offset_t,
 )
 from dxkuma_agent.storage.tables import (
     round as round_t,
@@ -31,9 +49,40 @@ from dxkuma_agent.storage.tables import (
 from dxkuma_agent.storage.tables import (
     sent as sent_t,
 )
+from dxkuma_agent.storage.tables import (
+    sticker_learning as learning_t,
+)
+from dxkuma_agent.storage.tables import (
+    unanswered as unanswered_t,
+)
 
-SHORT_TABLES = (sent_t, action_t, round_t, decision_t, ingest_t, audit_t, cost_t)
-CLEAN_TABLES = (sent_t, action_t, decision_t, cost_t)
+SHORT_TABLES = (
+    sent_t,
+    action_t,
+    round_t,
+    decision_t,
+    ingest_t,
+    audit_t,
+    cost_t,
+    callback_t,
+    sticker_t,
+    delegate_t,
+    attempt_t,
+    unanswered_t,
+)
+CLEAN_TABLES = (
+    sent_t,
+    action_t,
+    decision_t,
+    cost_t,
+    callback_t,
+    sticker_t,
+    delegate_t,
+    attempt_t,
+    unanswered_t,
+)
+# per-chat 状态没有 created_at，只在 /forget 时按 chat 清。
+FORGET_STATE_TABLES = (ambient_t, offset_t, learning_t)
 
 
 async def forget_chat(db: Database, vectors, chat_id: str) -> dict[str, int]:
@@ -47,7 +96,7 @@ async def forget_chat(db: Database, vectors, chat_id: str) -> dict[str, int]:
             ).all()
         ]
         counts: dict[str, int] = {}
-        for table in (*SHORT_TABLES, archive_t):
+        for table in (*SHORT_TABLES, *FORGET_STATE_TABLES, archive_t):
             result = await s.execute(delete(table).where(table.c.chat_id == chat_id))
             counts[table.name] = result.rowcount or 0
     for point in ids:
@@ -71,10 +120,7 @@ async def cleanup(db: Database, vectors, days: int = 30) -> int:
             result = await s.execute(delete(table).where(table.c.created_at < cutoff))
             removed += result.rowcount or 0
         result = await s.execute(delete(audit_t).where(audit_t.c.ts < cutoff))
-        cost_result = await s.execute(
-            delete(cost_t).where(cost_t.c.created_at < cutoff)
-        )
-        removed += (result.rowcount or 0) + (cost_result.rowcount or 0)
+        removed += result.rowcount or 0
         result = await s.execute(
             delete(archive_t).where(archive_t.c.created_at < cutoff)
         )

@@ -213,6 +213,13 @@ class SqlAffect:
             )
             await self._write_fast(s, chat_id, updated)
 
+    async def apply_outcome(self, chat_id: str, outcome: str) -> None:
+        """结局只动快层 dominance（gate 3 口径）。"""
+        async with self._db.session() as s:
+            fast, _, _ = await self._fast(s, chat_id)
+            updated = update_fast(fast, slow=AffectState(), outcome=outcome)
+            await self._write_fast(s, chat_id, updated)
+
     async def apply_ambient(self, chat_id: str, *, delta: float) -> None:
         if delta == 0:
             return
@@ -226,7 +233,7 @@ class SqlAffect:
             updated = update_fast(
                 fast,
                 slow=slow,
-                valence_delta=delta,
+                valence_delta=0.0,
                 energy_delta=delta,
             )
             await self._write_fast(s, chat_id, updated)

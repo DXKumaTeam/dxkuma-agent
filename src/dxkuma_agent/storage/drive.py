@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import intent as intent_t
@@ -186,6 +186,14 @@ class SqlDrive:
                 .values(state="fired")
             )
 
+    async def prune_attempts(self, cutoff: datetime) -> None:
+        async with self._db.session() as s:
+            await s.execute(
+                delete(att_t)
+                .where(att_t.c.outcome.is_not(None))
+                .where(att_t.c.sent_at < cutoff)
+            )
+
     async def unreflected(self, limit: int = 200) -> list:
         async with self._db.session() as s:
             return (
@@ -206,9 +214,7 @@ class SqlDrive:
         if not ids:
             return
         async with self._db.session() as s:
-            await s.execute(
-                att_t.update().where(att_t.c.id.in_(ids)).values(reflected=True)
-            )
+            await s.execute(delete(att_t).where(att_t.c.id.in_(ids)))
 
     async def last_run(self) -> datetime | None:
         async with self._db.session() as s:

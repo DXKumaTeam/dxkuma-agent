@@ -36,6 +36,7 @@ class Puller:
         preemptible: bool = True,
         cost=None,
         cap: int = 0,
+        busy=None,
     ) -> None:
         self._db = db
         self._store = store
@@ -48,6 +49,7 @@ class Puller:
         self._tasks: dict[str, asyncio.Task] = {}
         self._cost = cost
         self._cap = cap
+        self._is_busy = busy
 
     def busy(self, user_id: str) -> bool:
         task = self._tasks.get(user_id)
@@ -66,6 +68,8 @@ class Puller:
 
     async def maybe_start(self, chat: ChatKey, user_id: str) -> bool:
         if not await self._store.enabled(user_id) or self.busy(user_id):
+            return False
+        if self._is_busy is not None and self._is_busy(str(chat)):
             return False
         if self._cost is not None and await self._cost.over("delegate", self._cap):
             return False
@@ -109,6 +113,9 @@ class Puller:
             raise
         except Exception:
             return
+        await asyncio.shield(self._persist(chat, user_id, facts))
+
+    async def _persist(self, chat: ChatKey, user_id: str, facts: list) -> None:
         for fact in facts[:5]:
             key = str(fact.get("key", "")).strip()
             value = str(fact.get("value", "")).strip()

@@ -27,6 +27,7 @@ class RoundTransaction:
         self.max_sends = max_sends
         self._index = 0
         self._degraded = False
+        self.payload: CommitPayload | None = None
 
     async def ack(self) -> None:
         await self.audit.write(
@@ -64,6 +65,7 @@ class RoundTransaction:
         }
         payload.validate(ids)
         self.round.committed = True
+        self.payload = payload
         await self.audit.write(
             "commit",
             round_id=self.round.id,
@@ -75,6 +77,7 @@ class RoundTransaction:
 
     async def degrade(self, reason: str) -> None:
         self._degraded = True
+        self.round.degraded = True
         await self.audit.write("ingest_degraded", round_id=self.round.id, reason=reason)
 
     async def close(self, *, braked: bool = False) -> RoundState:

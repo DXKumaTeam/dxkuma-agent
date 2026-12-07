@@ -25,6 +25,8 @@ uv run ruff check .
 - 外置 Postgres／Qdrant
 - `DXKUMA_CC_BIN` 指向可执行文件（默认 `claude`）
 - 运行时 `ANTHROPIC_BASE_URL`／`apiKeyHelper`
+- embedding：`DXKUMA_EMBEDDING_URL`（OpenAI 兼容 `/embeddings`；未设则 embed 阶段空过）、
+  `DXKUMA_EMBEDDING_MODEL`、`DXKUMA_EMBEDDING_API_KEY`、`DXKUMA_EMBEDDING_DIM`（建库冻结）
 
 ## 许可
 

@@ -1,0 +1,100 @@
+from datetime import UTC, datetime
+
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+from dxkuma_agent.memory.commit import Sensitivity
+from dxkuma_agent.memory.commit_parse import parse_payload
+from dxkuma_agent.runner.context import (
+    DEFAULT_PERSONA,
+    build_system_prompt,
+    load_persona,
+    render_batch,
+)
+
+CHAT = ChatKey("onebot11", Scope.GROUP, "1")
+
+
+def ev(mid: str, text: str, **kw) -> InboundEvent:
+    return InboundEvent(
+        message_id=mid,
+        chat=CHAT,
+        sender_id="u1",
+        sender_name="甲",
+        text=text,
+        **kw,
+    )
+
+
+def test_default_persona_exists() -> None:
+    text = load_persona()
+    assert text.strip()
+    assert DEFAULT_PERSONA.name == "default.md"
+
+
+def test_persona_override(tmp_path) -> None:
+    p = tmp_path / "p.md"
+    p.write_text("角色", encoding="utf-8")
+    assert load_persona(p) == "角色"
+
+
+def test_system_prompt_note() -> None:
+    assert build_system_prompt("p") == "p"
+    assert "上回合异常" in build_system_prompt("p", failure_note="崩溃")
+
+
+def test_render_batch_ordered_and_annotated() -> None:
+    out = render_batch(
+        [
+            ev("m1", "先", segments=[{"type": "text", "data": {"text": "先"}}]),
+            ev(
+                "m2",
+                "",
+                reply_to="m0",
+                segments=[
+                    {"type": "mention", "data": {"id": "bot", "name": "bot"}},
+                    {"type": "image", "data": {}},
+                    {"type": "voice", "data": {}},
+                    {"type": "file", "data": {"name": "a.txt"}},
+                ],
+            ),
+        ]
+    )
+    assert out.index("先") < out.index("引用")
+    assert "@bot[图片][语音][文件 a.txt]" in out
+    assert "引用 m0" in out
+
+
+def test_parse_payload_defaults_and_sent_content() -> None:
+    p = parse_payload(
+        {
+            "sent": [{"message_id": "m1"}],
+            "events": [{"participants": ["u1"], "description": "d", "mood": [1, 2]}],
+            "facts": [{"user_id": "u1", "key": "k", "value": "v"}],
+        },
+        chat_id=str(CHAT),
+        sent_ids={"m1": "你好"},
+    )
+    assert p.sent[0].content == "你好"
+    assert p.events[0].mood == (1.0, 2.0)
+    assert p.events[0].importance == 5
+    assert p.events[0].sensitivity is Sensitivity.NORMAL
+    assert isinstance(p.events[0].occurred_at, datetime)
+
+
+def test_parse_payload_sensitive_and_bad_time() -> None:
+    p = parse_payload(
+        {
+            "events": [
+                {
+                    "participants": ["u1"],
+                    "description": "d",
+                    "sensitivity": "sensitive",
+                    "occurred_at": "x",
+                }
+            ]
+        },
+        chat_id="c",
+        sent_ids={},
+    )
+    assert p.events[0].sensitivity is Sensitivity.SENSITIVE
+    assert p.events[0].occurred_at.tzinfo is not None
+    assert datetime.fromisoformat("2026-01-02T00:00:00+00:00").tzinfo is UTC

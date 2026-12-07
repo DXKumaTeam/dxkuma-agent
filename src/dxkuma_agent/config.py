@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 
 def _int(name: str, default: int) -> int:
@@ -12,6 +14,19 @@ def _int(name: str, default: int) -> int:
 
 def _float(name: str, default: float) -> float:
     return float(os.environ.get(name, default))
+
+
+def _json(name: str, default: dict[str, Any]) -> dict[str, Any]:
+    raw = os.environ.get(name)
+    return json.loads(raw) if raw else default
+
+
+DEFAULT_SANDBOX: dict[str, Any] = {
+    "enabled": True,
+    "failIfUnavailable": True,
+    "autoAllowBashIfSandboxed": True,
+    "enableWeakerNestedSandbox": True,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +55,17 @@ class Settings:
     checkpoint_collection: str = os.environ.get(
         "DXKUMA_CHECKPOINT_COLLECTION", "checkpoint"
     )
-    embedding_dim: int = _int("DXKUMA_EMBEDDING_DIM", 1024)
+    embedding_dim: int = _int("DXKUMA_EMBEDDING_DIM", 1536)
+    embedding_url: str | None = os.environ.get("DXKUMA_EMBEDDING_URL") or None
+    embedding_model: str = os.environ.get(
+        "DXKUMA_EMBEDDING_MODEL", "text-embedding-3-small"
+    )
+    embedding_api_key: str | None = os.environ.get("DXKUMA_EMBEDDING_API_KEY") or None
+    embedding_timeout: float = _float("DXKUMA_EMBEDDING_TIMEOUT", 20.0)
+    persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
+    sandbox: dict[str, Any] = field(
+        default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)
+    )
 
 
 SETTINGS = Settings()

@@ -86,6 +86,7 @@ class Round:
     sends: int = 0
     committed: bool = False
     braked: bool = False
+    degraded: bool = False
     created_at: float = field(default_factory=time.time)
     deadline: float | None = None
 

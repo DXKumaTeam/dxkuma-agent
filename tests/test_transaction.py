@@ -67,3 +67,25 @@ async def test_full_flow() -> None:
     )
     assert (await tx.close()).value == "archived"
     assert r.committed
+
+
+async def test_degrade_marks_round() -> None:
+    tx, r = make()
+    await tx.degrade("boom")
+    assert r.degraded
+    key = await tx.send("a")
+    await tx.sent(key, "m1")
+    await tx.commit(
+        CommitPayload(
+            sent=[
+                SentEntry(
+                    message_id="m1",
+                    content="a",
+                    chat_id="g:1",
+                    sent_at=datetime.now(),
+                )
+            ]
+        )
+    )
+    assert (await tx.close()).value == "archived"
+    assert r.degraded

@@ -1,0 +1,36 @@
+"""OneBot 11 出站：原生 Bot API 发送。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from dxkuma_agent.domain import ChatKey, Outbound, Scope
+
+
+def _id(value: str) -> int | str:
+    return int(value) if value.isdigit() else value
+
+
+async def send(bot: Any, out: Outbound) -> str:
+    message: list[dict[str, Any]] = []
+    if out.reply_to:
+        message.append({"type": "reply", "data": {"id": out.reply_to}})
+    message.append({"type": "text", "data": {"text": out.text}})
+    if out.chat.scope is Scope.GROUP:
+        action = "send_group_msg"
+        params: dict[str, Any] = {"group_id": _id(out.chat.native_id)}
+    else:
+        action = "send_private_msg"
+        params = {"user_id": _id(out.chat.native_id)}
+    result = await bot.call_api(action, message=message, **params)
+    return str(result["message_id"])
+
+
+class OneBot11Sender:
+    def __init__(self, bot: Any) -> None:
+        self._bot = bot
+
+    async def send(
+        self, chat: ChatKey, text: str, *, reply_to: str | None = None
+    ) -> str:
+        return await send(self._bot, Outbound(chat, text, reply_to))

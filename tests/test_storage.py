@@ -45,3 +45,44 @@ async def test_audit_persists(db: Database) -> None:
         rows = (await s.execute(select(audit))).mappings().all()
     assert rows[0]["kind"] == "round_ack"
     assert rows[0]["payload"] == {"round_id": "r1"}
+
+
+async def test_round_store_roundtrip(db: Database) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from dxkuma_agent.runner.state import Round, RoundState, TriggerKind
+    from dxkuma_agent.storage.rounds import SqlRoundStore
+    from dxkuma_agent.storage.tables import round as round_t
+
+    store = SqlRoundStore(db)
+    r = Round(chat_id="g:1", trigger=TriggerKind.MESSAGE)
+    await store.create(r)
+    assert await store.stale(10) == []
+    r.start(5)
+    r.committed = True
+    await store.close(r)
+    async with db.session() as s:
+        await s.execute(
+            round_t.update()
+            .where(round_t.c.id == r.id)
+            .values(
+                state=RoundState.RUNNING,
+                created_at=datetime.now(UTC) - timedelta(minutes=20),
+            )
+        )
+    assert await store.stale(10) == [(r.id, "g:1")]
+
+    from dxkuma_agent.ops.audit import MemoryAudit
+    from dxkuma_agent.runner.recovery import recover_stale
+    from dxkuma_agent.storage.ingest import SqlIngestJobs
+
+    count = await recover_stale(db, MemoryAudit())
+    assert count == 1
+    async with db.session() as s:
+        row = (
+            await s.execute(select(round_t.c.state).where(round_t.c.id == r.id))
+        ).scalar_one()
+    assert row == "failed"
+    jobs = SqlIngestJobs(db)
+    assert await jobs.take_note("g:1") == "上回合异常中断，部分记忆可能缺失"
+    assert await jobs.take_note("g:1") is None

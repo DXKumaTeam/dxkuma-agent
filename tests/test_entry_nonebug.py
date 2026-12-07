@@ -29,6 +29,8 @@ async def test_matcher_receives(app: App, monkeypatch) -> None:
     got = []
 
     class Service:
+        sent_log = None
+
         async def submit(self, inbound) -> None:
             got.append(inbound)
 

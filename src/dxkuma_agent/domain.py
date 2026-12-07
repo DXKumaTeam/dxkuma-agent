@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any
 
 
 class Scope(StrEnum):
@@ -31,6 +32,7 @@ class InboundEvent:
     text: str
     segments: list[dict] = field(default_factory=list)
     reply_to: str | None = None
+    transport: Any = None
     at: float = field(default_factory=time.time)
 
 

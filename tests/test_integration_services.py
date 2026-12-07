@@ -1,4 +1,4 @@
-"""门 0 服务验收：真实 Postgres 迁移与 Qdrant collection。
+"""门 0/1 服务验收：真实 Postgres 迁移与 Qdrant collection/写入。
 
 本地：DXKUMA_TEST_PG_DSN / DXKUMA_TEST_QDRANT_URL 覆盖默认值。
 """
@@ -9,10 +9,13 @@ import os
 import subprocess
 import sys
 import uuid
+from datetime import UTC, datetime
 
 import asyncpg
 import pytest
 
+from dxkuma_agent.memory.commit import CommitPayload, EventEntry
+from dxkuma_agent.memory.ingest import embed_commit
 from dxkuma_agent.memory.vectors import QdrantStore
 
 pytestmark = pytest.mark.integration
@@ -65,6 +68,45 @@ async def test_qdrant_collections() -> None:
         assert hits and hits[0].id == "p1"
         await store.delete(episodic, "p1")
         assert await store.search(episodic, [1.0, 0.0, 0.0, 0.0]) == []
+    finally:
+        for name in (episodic, f"test_ckpt_{suffix}"):
+            await store._client.delete_collection(name)
+        await store.close()
+
+
+async def test_embed_commit_into_qdrant() -> None:
+    suffix = uuid.uuid4().hex[:8]
+    episodic = f"test_epi_{suffix}"
+    store = QdrantStore(
+        QDRANT_URL, episodic=episodic, checkpoint=f"test_ckpt_{suffix}", dim=4
+    )
+
+    class Emb:
+        async def embed(self, texts: list[str]) -> list[list[float]]:
+            return [[1.0, 0.0, 0.0, 0.0] for _ in texts]
+
+    try:
+        await store.ensure_collections()
+        n = await embed_commit(
+            CommitPayload(
+                events=[
+                    EventEntry(
+                        participants=["u1"],
+                        description="聊了天",
+                        occurred_at=datetime.now(UTC),
+                    )
+                ]
+            ),
+            round_id="r1",
+            chat_id="c1",
+            vectors=store,
+            embedder=Emb(),
+            collection=episodic,
+        )
+        assert n == 1
+        hits = await store.search(episodic, [1.0, 0.0, 0.0, 0.0])
+        assert hits and hits[0].id == "r1:event:0"
+        assert hits[0].payload["chat_id"] == "c1"
     finally:
         for name in (episodic, f"test_ckpt_{suffix}"):
             await store._client.delete_collection(name)

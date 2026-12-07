@@ -1,0 +1,90 @@
+"""执行器实链：真 claude 走 reply→commit 并归档（-m contract）。"""
+
+from __future__ import annotations
+
+import os
+import shutil
+
+import pytest
+
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+from dxkuma_agent.memory.sent_log import InMemorySentLog
+from dxkuma_agent.ops.audit import MemoryAudit
+from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
+from dxkuma_agent.runner.state import Round, RoundState, TriggerKind
+from dxkuma_agent.runner.transaction import RoundTransaction
+
+BIN = os.environ.get("DXKUMA_CC_BIN") or shutil.which("claude")
+AUTH = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
+
+pytestmark = [
+    pytest.mark.contract,
+    pytest.mark.skipif(not BIN, reason="无可执行文件"),
+    pytest.mark.skipif(not AUTH, reason="无鉴权"),
+]
+
+CHAT = ChatKey("onebot11", Scope.PRIVATE, "42")
+
+
+class FakeSender:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str | None]] = []
+
+    async def send(
+        self, chat: ChatKey, text: str, *, reply_to: str | None = None
+    ) -> str:
+        self.sent.append((text, reply_to))
+        return f"m{len(self.sent)}"
+
+
+async def test_reply_then_commit_archives() -> None:
+    sender = FakeSender()
+    log = InMemorySentLog()
+    audit = MemoryAudit()
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, log, audit)
+    executor = SdkRoundExecutor(
+        lambda _t: sender,
+        cc_bin=BIN,
+        model=os.environ.get("DXKUMA_MODEL") or None,
+        wall_seconds=120,
+        max_turns=12,
+    )
+    event = InboundEvent(
+        message_id="in1",
+        chat=CHAT,
+        sender_id="u1",
+        sender_name="甲",
+        text="只回一句“在呢”，然后立刻 commit_memory。",
+        transport=object(),
+    )
+    await executor.execute(r, [event], tx, None)
+    assert sender.sent, "模型没有发送"
+    assert r.committed, "模型没有 commit"
+    assert (await tx.close()) is RoundState.ARCHIVED
+    assert not r.degraded
+    records = await log.by_round(r.id)
+    assert records and all(rec.message_id for rec in records)
+
+
+async def test_wall_clock_degrades() -> None:
+    sender = FakeSender()
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    executor = SdkRoundExecutor(
+        lambda _t: sender,
+        cc_bin=BIN,
+        model=os.environ.get("DXKUMA_MODEL") or None,
+        wall_seconds=2,
+        max_turns=12,
+    )
+    event = InboundEvent(
+        message_id="in2",
+        chat=CHAT,
+        sender_id="u1",
+        sender_name="甲",
+        text="先用 reply 回一句在呢，再写三段长分析，最后 commit。",
+        transport=object(),
+    )
+    await executor.execute(r, [event], tx, None)
+    assert r.degraded

@@ -1,0 +1,30 @@
+# 门 1 验收：反应式回合
+
+日期：2026-12-07。范围与结果记录；未完成项列出。
+
+## 范围
+
+入口归一化 → 防抖 → 最小闸（零 LLM）→ 回合 → 进程内 `reply`/`commit_memory` →
+commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop commit 闸、崩溃恢复。
+
+## 证据
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 单测 | `uv run pytest -m "not contract and not integration"` | 58 passed |
+| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 3 passed（含 embed→Qdrant 检索） |
+| 契约（真 claude） | `uv run pytest -m contract` | 11 passed（含真执行器 reply→commit→归档、墙钟降级） |
+| 静态 | `uv run ruff check .` | 通过 |
+
+## 已定行为
+
+- 最小闸：自身/重复/空批；私聊直过；群聊仅 @ 或引用已发消息。
+- 发送前预留（at-most-once），失败释放；commit 必须覆盖本轮全部 `message_id`。
+- Stop 钩子在脏状态时最多拦两次，仍未 commit 则降级；墙钟到点 interrupt 并降级。
+- crash 后启动恢复：悬挂回合标 failed、写 `ingest_job` 注记，下回合注入失败提示。
+- embed 失败只降级不阻塞归档；未配置 `DXKUMA_EMBEDDING_URL` 时空过。
+
+## 未完成
+
+- 真实 QQ 冒烟（与门 0 同一开放项）。
+- 真实 embedding 服务未接入验证（OpenAI 兼容 HTTP 实现已就绪，本机无可用 embedding 模型）。

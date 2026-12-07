@@ -7,6 +7,10 @@ nonebot.init(driver="~none")
 from dxkuma_agent.entry_reactive import _on_message, to_onebot12  # noqa: E402
 
 
+class FakeBot:
+    self_id = "10000"
+
+
 class FakeEvent:
     def __init__(self, raw: dict[str, Any]) -> None:
         self._raw = raw
@@ -21,7 +25,10 @@ def event() -> dict[str, Any]:
         "user_id": "u1",
         "group_id": "g1",
         "sender": {"nickname": "阿一"},
-        "message": [{"type": "text", "data": {"text": "hi"}}],
+        "message": [
+            {"type": "mention", "data": {"id": "10000", "name": "bot"}},
+            {"type": "text", "data": {"text": "hi"}},
+        ],
     }
 
 
@@ -36,10 +43,12 @@ async def test_handler_submits(monkeypatch) -> None:
     got = []
 
     class Service:
+        sent_log = None
+
         async def submit(self, inbound) -> None:
             got.append(inbound)
 
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
-    await _on_message(FakeEvent(event()))
-    assert got and got[0].text == "hi"
+    await _on_message(FakeBot(), FakeEvent(event()))
+    assert got and got[0].text.endswith("hi")
     assert got[0].chat.scope.value == "group"

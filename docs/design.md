@@ -75,7 +75,7 @@ flowchart TD
 - **已读延迟**（ADR-0017）：批次就绪后、起回合前的 `f(energy)` 窗；倒计时不重置；覆盖判定由 `quote_message_id` 推导并在快照记 addressed/skipped。
 - **打字节奏**：base＋每字符＋情绪抖动；发送工具内执行，长回复前 typing（能力门控）。
 - **追问/状态/插句嘴**：`expects_reply` 短窗（0025）；私聊在线状态缩短冷场计时（0026）；群内插句嘴 per-chat opt-in＋能量窗（0032）。
-- **环境**（ADR-0014；本仓不做 nonebot 平行感知，2026-12-08 裁）：`EnvironmentSignal` 与 `AmbientTelemetrySignal` 分型；tier-1 速率 EMA 恒开；tier-2 显著候选进 drive tick；易逝不入库；智能体源熔断。
+- **环境**（ADR-0014；不做 nonebot 平行感知，平台自送事件仍按环境信号分型）：`EnvironmentSignal` 与 `AmbientTelemetrySignal` 分型；tier-1 速率 EMA 恒开；tier-2 显著候选进 drive tick；易逝不入库；智能体源熔断。
 - **时间感**（ADR-0018）：距上次交互挂快照（per-user、低阈值不注入）；时段只进 drive tick light。
 - **冷启动**（ADR-0007）：单轴单调解锁；门控收紧→逐步放开；同时是灰度轴。
 
@@ -138,7 +138,7 @@ flowchart TD
 1. 反应式：入口→防抖→最小闸→回合→reply→commit→embed→归档；崩溃恢复
 2. 记忆全量：四因子/画像/事件/关系/别名/敏感/遗忘/archive/search_memory
 3. 存在感：情感/沉默/已读延迟/打字/linger/门控/冷启动
-4. 能动性：drive tick/自发目标/追问/状态/插句嘴（环境感知不做）
+4. 能动性：drive tick/自发目标/追问/状态/插句嘴（平台信号入口未接）
 5. 反思/漂移/委托/跨平台/贴纸/多模态
 6. 运营加固：成本/why/压测/审计/reef 移植
 

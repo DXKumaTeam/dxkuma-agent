@@ -251,13 +251,19 @@ grill 时核实：本条与 [issue #180](https://code.srcz.one/ProjectKuma/arise
 
 ## 更新（2026-12-08）：nonebot 平行感知不做（范围裁定）
 
-本仓**不实现**本 ADR 的 nonebot 平行感知：不写 `@event_postprocessor` 采集面，不产出
-`EnvironmentSignal`/`AmbientTelemetrySignal`，tier-1 速率 EMA、tier-2 显著候选、智能体源熔断
-一并搁置。原因是没有真实事件源时这套采集只有空转成本；`ClaudeSDKClient` 回合与现有消息入口已能
-支撑已交付的能动性能力。ADR 保留全文作为将来恢复时的参考；门 4 验收把本项移出范围，不算遗留。
+本仓**不实现**本 ADR 的 nonebot 平行感知——即不写 `@event_postprocessor` 这层额外的平行采集面。
+
+**不做平行感知 ≠ 平台进来的感知不算环境信号**：平台本来就会送到入口的事件（如 poke/reaction、
+其他插件/命令事件）只要经现有事件入口进来，仍按本 ADR 的 `EnvironmentSignal`/`AmbientTelemetrySignal`
+**分型**处理，tier-1/tier-2 的语义与消费规则照旧适用，不因为少了 postprocessor 就降格成普通消息。
+区别只在采集通道：走既有入口，不再另起一条 postprocessor 平行通道。
+
+本仓暂不实现的是这些信号的**采集接线与消费**（当前还没有这类平台事件入口接入）；没有真实事件源时
+先建采集面只有空转成本。ADR 保留全文作为接入与将来恢复的参考；门 4 验收从“环境信号未接”细化成
+“平台信号入口未接”，不再把平行感知算作遗留。
 
 ## 底物差异（本仓）
-- ~~`EnvironmentSignal`/`AmbientTelemetrySignal` 由适配器 postprocessor 产出；tier-1 速率 EMA、tier-2 候选不变。~~（2026-12-08 裁：不做，见上。）
+- *`EnvironmentSignal`/`AmbientTelemetrySignal` 的分型与 tier-1/tier-2 语义不变*；产出通道改为既有事件入口，不写 postprocessor 平行感知（2026-12-08 裁，见上）。
 - 易逝不入库、智能体源熔断、隐私分型全部保留。
 
 ## 落点

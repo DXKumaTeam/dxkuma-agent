@@ -61,3 +61,25 @@ jobs:
           ANTHROPIC_AUTH_TOKEN: ${{ secrets.ANTHROPIC_AUTH_TOKEN }}
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
           DXKUMA_MODEL: ${{ vars.DXKUMA_MODEL }}
+
+  contract-reef:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.15
+      - run: uv sync --frozen
+      - name: run reef contract (skip if binary absent)
+        run: |
+          if ! command -v "$REEF_BIN" >/dev/null 2>&1; then
+            echo "::notice::reef binary '$REEF_BIN' not found; contract skipped"
+            exit 0
+          fi
+          DXKUMA_CC_BIN="$REEF_BIN" uv run pytest -m contract
+        env:
+          REEF_BIN: ${{ vars.REEF_CC_BIN || 'reef' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_AUTH_TOKEN: ${{ secrets.ANTHROPIC_AUTH_TOKEN }}
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
+          DXKUMA_MODEL: ${{ vars.DXKUMA_MODEL }}

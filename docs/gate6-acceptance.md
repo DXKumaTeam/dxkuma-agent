@@ -1,6 +1,6 @@
 # 门 6 验收（进行中）：运营加固
 
-日期：2026-12-08。已交付切片与未完成项记录；本门剩余 reef 移植尚未开始。
+日期：2026-12-08。已交付切片与未完成项记录。
 
 ## 范围
 
@@ -8,7 +8,9 @@
 计数、30 天与 `/forget` 清理。计数按次（接入真实 usage 前的代理指标）。`/why_query` 假设性
 检索：给定 query 与可选模拟情感坐标，召回候选并展示 recency/importance/relevance/mood 分维度
 得分（不产生回合）。沙盒配置 fail-closed：启动前校验，`enabled+failIfUnavailable` 下缺网络
-白名单/未开 strict 直接拒绝启动，非致命问题按列表返回。`/audit` 私聊只读最近审计摘要（默认 50，夹 1–200），不进上下文。
+白名单/未开 strict 直接拒绝启动，非致命问题按列表返回。reef 契约入口：套件本身已按
+`DXKUMA_CC_BIN` 可切换，新增 `scripts/contract_both.py` 双跑与 CI 条件 reef job（二进制缺失
+如实跳过）。`/audit` 私聊只读最近审计摘要（默认 50，夹 1–200），不进上下文。
 
 ## 证据
 
@@ -35,7 +37,8 @@
 
 
 - 无监护人名单，私聊即视为监护人；审计无 chat 过滤/导出文件。
+- reef 本地环境无二进制，双跑脚本本次实际只跑了 claude；CI reef job 依赖 `vars.REEF_CC_BIN`。
 - 沙盒只在配置层 fail-closed，未在 Linux 目标机实测；Windows 无能力位，已知会在回合内报错。
-- reef 契约移植与 CI 双跑。
+- reef 未实测：缺二进制；CI job 只在 workflow_dispatch 且找不到二进制时静默跳过。
 - 成本只有次数没有 token 用量；reply/proactive 计数在预算拒绝后的事故路径未单独标记。
 - `/why_query` 无 embedding 时不可用，未给离线回退；不展示候选 id。

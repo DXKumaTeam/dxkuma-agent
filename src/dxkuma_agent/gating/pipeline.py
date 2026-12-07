@@ -14,6 +14,7 @@ from dxkuma_agent.storage.presence import SqlPresence
 
 class TriggerKind(StrEnum):
     EVENT = "event"
+    ENVIRONMENT = "environment"
     PERIODIC = "periodic"
 
 
@@ -51,6 +52,8 @@ class GateInput:
 def level1_score(g: GateInput) -> float:
     if g.trigger_kind is TriggerKind.EVENT:
         return math.inf
+    if g.trigger_kind is TriggerKind.ENVIRONMENT:
+        return g.level1_base + 0.2
     return (
         g.level1_base
         + (

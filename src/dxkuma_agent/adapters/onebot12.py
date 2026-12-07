@@ -5,7 +5,13 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from dxkuma_agent.domain import ChatKey, InboundEvent, MediaRef, Scope
+from dxkuma_agent.domain import (
+    ChatKey,
+    EnvironmentSignal,
+    InboundEvent,
+    MediaRef,
+    Scope,
+)
 
 PLATFORM = "onebot12"
 
@@ -91,3 +97,24 @@ def normalize(raw: dict[str, Any]) -> InboundEvent | None:
         reply_to=reply_to,
         at=float(raw.get("time") or time.time()),
     )
+
+
+def environment_signal(raw: dict[str, Any], self_id: str) -> EnvironmentSignal | None:
+    """notice → 环境信号：poke 命中本人、或给本人消息点了反应。"""
+    group_id = raw.get("group_id")
+    actor = raw.get("user_id")
+    if not actor:
+        return None
+    if group_id:
+        chat = ChatKey(PLATFORM, Scope.GROUP, str(group_id))
+    else:
+        chat = ChatKey(PLATFORM, Scope.PRIVATE, str(actor))
+    notice = raw.get("notice_type")
+    data = raw.get("data") or raw
+    if notice == "notify" and data.get("sub_type") == "poke":
+        if str(data.get("target_id")) != self_id:
+            return None
+        return EnvironmentSignal(chat, str(actor), "poke", text="[戳一戳]")
+    if notice == "group_msg_emoji_like":
+        return EnvironmentSignal(chat, str(actor), "reaction", text="[表情回应]")
+    return None

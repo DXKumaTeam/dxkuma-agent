@@ -81,3 +81,9 @@ async def test_cold_floor_event(pres) -> None:
         refill=0,
     )
     assert v2 is Verdict.SILENT_BUDGET
+
+
+def test_environment_score_passes_default() -> None:
+    s = level1_score(g(TriggerKind.ENVIRONMENT))
+    assert s == pytest.approx(0.8)
+    assert s >= threshold(g(TriggerKind.ENVIRONMENT))

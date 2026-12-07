@@ -506,3 +506,21 @@ async def test_callback_tick_injects_result_and_full_context() -> None:
     trigger, preamble = seen[0]
     assert str(trigger) == "callback"
     assert "后台任务结果" in preamble and "62%" in preamble
+
+
+async def test_environment_tick_uses_environment_gate() -> None:
+    seen = []
+
+    class C(Committer):
+        async def execute(self, round, *a, **kw) -> None:
+            seen.append(round.trigger)
+            await super().execute(round, *a, **kw)
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    try:
+        svc, _ = service(C(), db=db)
+        await svc.environment_tick(event().chat, "u1", "[戳一戳]")
+    finally:
+        await db.dispose()
+    assert [str(t) for t in seen] == ["environment"]

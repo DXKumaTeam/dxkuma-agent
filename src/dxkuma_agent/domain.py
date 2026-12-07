@@ -24,6 +24,15 @@ class ChatKey:
 
 
 @dataclass(frozen=True, slots=True)
+class EnvironmentSignal:
+    chat: ChatKey
+    actor_id: str
+    kind: str
+    significant: bool = True
+    text: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class MediaRef:
     kind: str
     mime_type: str

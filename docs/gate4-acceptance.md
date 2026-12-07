@@ -12,7 +12,7 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 159 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 201 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（迁移 0004 往返、50 并发回合此前项保留） |
 | 契约（真 claude） | `uv run pytest -m contract` | 11 passed |
 | 迁移 0004 往返 | upgrade head → downgrade base | 通过 |
@@ -31,11 +31,13 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 - light context 组装顺序：情感态 → 时段 → 冷启动提示 → 未决意图 → 距上次交互 → 近 1 天事件
   摘要；不注入画像/关系/召回/近期 sent/触发知识。
 - 时段与距上次交互是纯声明性文本，不驱动任何公式；距上次交互低于 30 分钟不提。
+- 环境信号：poke 命中本人、群消息表情回应 → `EnvironmentSignal` 分型；级一固定 0.8 显著分，仍吃
+  共享预算、走全上下文事件回合；戳别人/普通 notice 丢弃；不产生记忆（易逝）。
 - 决策快照记录 `drive_tick`/`immediate_followup` 的 trigger_path 与预算裁决结果。
 
 ## 未完成
 
-- 平台信号入口（poke/reaction/其他插件事件）未接；**平行感知已裁定不做**（2026-12-08），但平台自送事件仍按环境信号分型与 tier 规则处理。
+- 平台信号入口：poke 命中本人与群消息表情回应已接（`EnvironmentSignal`，级一 0.8 显著分，走统一门与全上下文）；其他插件事件与 tier-1 氛围速率 EMA 未接。**平行感知已裁定不做**（2026-12-08）。
 - 交互原语（ADR-0023 poke/reaction）与实时在线/输入状态（ADR-0026）未接。
 - 群内插句嘴 opt-in、能量窗与 `/setslowinterrupt` 未接（ADR-0032，依赖群消息非 @ 评估开关）。
 - 自发目标候选仅由 intent 到点驱动；“熟人久未联系”启发式候选与主模型轮内拟目标未接。

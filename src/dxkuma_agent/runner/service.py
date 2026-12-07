@@ -392,6 +392,26 @@ class RoundService:
             extra="后台任务结果：\n" + content,
         )
 
+    async def environment_tick(self, chat: ChatKey, actor: str, text: str) -> None:
+        """平台显著信号（poke/reaction）：全上下文、过统一门。"""
+        event = InboundEvent(
+            message_id=f"env:{uuid.uuid4().hex}",
+            chat=chat,
+            sender_id=actor,
+            sender_name="",
+            text=text,
+        )
+        batch = Batch(str(chat), [event])
+        await self._run(
+            batch,
+            chat,
+            actor,
+            GateKind.ENVIRONMENT,
+            TriggerPath.ENVIRONMENT_SIGNAL,
+            round_trigger=TriggerKind.ENVIRONMENT,
+            skip_delay=True,
+        )
+
     async def _handle(self, batch: Batch) -> None:
         chat = batch.events[0].chat
         actor = batch.events[-1].sender_id

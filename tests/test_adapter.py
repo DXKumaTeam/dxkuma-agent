@@ -65,3 +65,27 @@ def test_media_refs_extracted() -> None:
         ("audio", "http://x/a.amr"),
         ("video", "http://x/a.mp4"),
     ]
+
+
+def test_environment_signal_poke_and_reaction() -> None:
+    from dxkuma_agent.adapters.onebot12 import environment_signal
+
+    poke = {
+        "notice_type": "notify",
+        "group_id": "g",
+        "user_id": "u",
+        "data": {"sub_type": "poke", "target_id": "bot"},
+    }
+    sig = environment_signal(poke, "bot")
+    assert (
+        sig is not None and sig.kind == "poke" and str(sig.chat) == "onebot12:group:g"
+    )
+    assert (
+        environment_signal(
+            {**poke, "data": {"sub_type": "poke", "target_id": "x"}}, "bot"
+        )
+        is None
+    )
+    reaction = {"notice_type": "group_msg_emoji_like", "group_id": "g", "user_id": "u"}
+    sig2 = environment_signal(reaction, "bot")
+    assert sig2 is not None and sig2.kind == "reaction"

@@ -6,12 +6,12 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from nonebot import get_driver, on_command, on_message
+from nonebot import get_driver, on_command, on_message, on_notice
 from nonebot.adapters import Event
 from nonebot.adapters.onebot.v11 import Bot
 
 from dxkuma_agent.adapters.onebot11 import OneBot11Sender
-from dxkuma_agent.adapters.onebot12 import normalize
+from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
 from dxkuma_agent.config import SETTINGS
 from dxkuma_agent.domain import Scope
 from dxkuma_agent.gating.minimal import MinimalGate
@@ -434,6 +434,7 @@ async def _stop() -> None:
 
 
 matcher = on_message(priority=10)
+notice = on_notice(priority=10)
 forget_cmd = on_command("forget", priority=5)
 why_cmd = on_command("why", priority=5)
 setsticker_cmd = on_command("setsticker", priority=5)
@@ -611,6 +612,16 @@ async def _on_audit(bot: Bot, event: Event) -> None:
         limit = 50
     limit = max(1, min(200, limit))
     await audit_cmd.finish(render_audit(await _audit.recent(limit)))
+
+
+@notice.handle()
+async def _on_notice(bot: Bot, event: Event) -> None:
+    if _service is None:
+        return
+    signal = environment_signal(event.model_dump(), bot.self_id)
+    if signal is None or not signal.significant:
+        return
+    await _service.environment_tick(signal.chat, signal.actor_id, signal.text)
 
 
 @matcher.handle()

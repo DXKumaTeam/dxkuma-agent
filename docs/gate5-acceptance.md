@@ -10,16 +10,17 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 （真人回复 = landed，跟进窗无回应 = fell_flat）、决策快照记录 offset、`/why` 私聊人话渲染
 （最近一次决策快照与覆盖结果）、LLM 离线反思批量（弱反馈+命中率 → 教训 JSON）、独立判断的漂移
 否决闸（失败 fail-closed，conflict/judge_failed 留痕）、profile/skill/offset 三类候选写入与
-`reflected` 标记。
+`reflected` 标记、深挖委托（ADR-0020）：后台带工具子智能体、隔离任务上下文、每 chat 单任务、
+全局并发闸、真中断取消、结果经 Callback 无门控再入全量上下文。
 
 ## 证据
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 172 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 176 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（含迁移 0005 往返） |
 | 契约（真 claude） | `uv run pytest -m contract` | 13 passed（含反思器 JSON 产出与 judge 二元判断） |
-| 迁移 0005／0006 往返 | upgrade head → downgrade base | 通过 |
+| 迁移 0005–0007 往返 | upgrade head → downgrade base | 通过 |
 | 静态 | `uv run ruff check .` | 通过 |
 
 ## 已定行为
@@ -34,12 +35,19 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   最多 8 条教训；解析失败/模型失败保留 `reflected=false` 下轮重试并记 `reflection_error`。
 - 漂移守卫是独立第二次调用（不承接反思推理链）：逐候选判断，conflict 或判断异常都不落库；
   非 pass 结局带理由写 `drift_veto` 快照；offset 候选额外夹回 `[floor, ceiling]`。
+- 委托工具 `delegate_task`/`cancel_delegate_task` 在 `delegator` 可用时注册；同 chat 重复请求
+  回"还在弄"，取消是 asyncio 真中断（未启动的任务也落 cancelled）；失败也会送回一条说明。
+- 子智能体只带任务描述+原生读写/Bash 工具集、不带人设；结果截断 4000 字，经 callback 表由
+  30 秒扫描器再入，忙 chat 顺延不丢；再入回合用全量上下文并把结果附在批次之后，由主模型按
+  人设组织发送（子智能体不直接说话）。
 - `/why` 只读最近一条快照：静默/通过渲染 trigger_path、得分/阈值/offset、情感态；outcome 渲染
   发出数与 addressed/skipped；群聊不发（私聊专属），无记录如实说明。
 
 ## 未完成
 
 - 反思冷却与灰度开关（当前固定间隔，无暂停/回放）；技能只写 PG `skill` 表，未进 Qdrant 查重合并。
+- `delegate` 成本池只建了 config 上限，尚未记账/熔断；子智能体按触发源抢占无优先级。
+- 委托运行句柄只在内存，重启会丢取消能力；`callback` 送达失败无重试计数。
 - 反思写 profile 一律 chat scope，未按发言人归属；漂移否决只在 decision 快照可查，无独立审计表。
 - hit-rate 尚未参与除逐次 offset 外的聚合裁决（如把 rate 直接折算为批量步长）。
 - 漂移守护、深挖委托、跨平台拉取、贴纸、多模态、`/cost`、`/why_query`。

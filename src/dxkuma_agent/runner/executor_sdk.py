@@ -55,6 +55,7 @@ class SdkRoundExecutor:
         db: Any = None,
         recall_unlock_threshold: float = 0.25,
         relations_unlock_threshold: float = 0.4,
+        delegator: Any = None,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -71,6 +72,7 @@ class SdkRoundExecutor:
         self._db = db
         self._recall_unlock = recall_unlock_threshold
         self._relations_unlock = relations_unlock_threshold
+        self._delegator = delegator
 
     async def execute(
         self,
@@ -458,6 +460,38 @@ class SdkRoundExecutor:
             ]
             return ok(json.dumps({"edges": visible}, ensure_ascii=False))
 
+        @tool(
+            "delegate_task",
+            "把需要长时间钻研的深挖任务丢到后台；先用 reply 应一声再结束本轮。",
+            {
+                "type": "object",
+                "properties": {"prompt": {"type": "string"}},
+                "required": ["prompt"],
+            },
+        )
+        async def delegate_task(args: dict[str, Any]) -> dict[str, Any]:
+            if self._delegator is None:
+                return fail("委托暂时不可用")
+            prompt = str(args.get("prompt", "")).strip()
+            if not prompt:
+                return fail("prompt 为空")
+            chat_id = str(events[-1].chat)
+            if self._delegator.busy(chat_id):
+                return fail("之前那个还在弄，先等它跑完")
+            task_id = await self._delegator.start(chat_id, prompt)
+            return ok(f"已在后台开始（{task_id[:8]}），可以先用 reply 应一声")
+
+        @tool(
+            "cancel_delegate_task",
+            "用户明确说算了/不用查了时取消后台深挖。",
+            {"type": "object", "properties": {}},
+        )
+        async def cancel_delegate_task(args: dict[str, Any]) -> dict[str, Any]:
+            if self._delegator is None:
+                return fail("委托暂时不可用")
+            cancelled = await self._delegator.cancel(str(events[-1].chat))
+            return ok("已取消" if cancelled else "没有正在跑的后台任务")
+
         tools = [reply, commit_memory]
         allowed = [
             f"mcp__{MCP_SERVER}__reply",
@@ -469,6 +503,11 @@ class SdkRoundExecutor:
         if self._db is not None:
             tools.append(update_profile)
             allowed.append(f"mcp__{MCP_SERVER}__update_profile")
+        if self._delegator is not None:
+            tools.append(delegate_task)
+            tools.append(cancel_delegate_task)
+            allowed.append(f"mcp__{MCP_SERVER}__delegate_task")
+            allowed.append(f"mcp__{MCP_SERVER}__cancel_delegate_task")
         if (
             self._memory is not None
             and self._embedder is not None

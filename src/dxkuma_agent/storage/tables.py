@@ -410,6 +410,18 @@ recall_state = Table(
     _updated(),
 )
 
+delegate_task = Table(
+    "delegate_task",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("prompt", Text, nullable=False),
+    Column("state", String(16), nullable=False, default="running"),
+    Column("result", Text),
+    _created(),
+    _updated(),
+)
+
 reflection_state = Table(
     "reflection_state",
     metadata,

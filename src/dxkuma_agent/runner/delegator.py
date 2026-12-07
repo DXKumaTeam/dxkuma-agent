@@ -1,0 +1,116 @@
+"""深挖委托：后台带工具子智能体，隔离上下文，结果经 Callback 再入。"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
+
+from dxkuma_agent.storage.callbacks import SqlCallbacks
+from dxkuma_agent.storage.delegate import SqlDelegate
+
+Runner = Callable[[str], Awaitable[str]]
+
+SUBAGENT_PROMPT = """你是后台深挖子智能体。只钻研任务并产出蒸馏结果，
+不带人设、不对用户说话。可用工具：Bash/Read/Write/Glob/Grep。结论用简洁中文给出，重要数据附出处。"""
+
+
+def sdk_runner(
+    *,
+    cc_bin: str,
+    model: str | None,
+    sandbox: dict[str, Any] | None,
+    max_turns: int = 30,
+) -> Runner:
+    async def run(prompt: str) -> str:
+        options = ClaudeAgentOptions(
+            cli_path=cc_bin,
+            setting_sources=[],
+            system_prompt=SUBAGENT_PROMPT,
+            allowed_tools=["Bash", "Read", "Write", "Glob", "Grep"],
+            permission_mode="auto",
+            model=model,
+            max_turns=max_turns,
+            extra_args={"permission-prompts": "none"},
+            sandbox=sandbox,
+        )
+        parts: list[str] = []
+        async with ClaudeSDKClient(options=options) as client:
+            await client.query(prompt)
+            async for message in client.receive_response():
+                content = getattr(message, "content", None)
+                if content is None:
+                    continue
+                for block in content:
+                    text = getattr(block, "text", None)
+                    if text:
+                        parts.append(text)
+        return "".join(parts)
+
+    return run
+
+
+class Delegator:
+    def __init__(
+        self,
+        db: SqlDelegate,
+        callbacks: SqlCallbacks,
+        run: Runner,
+        *,
+        concurrency: int = 8,
+        result_chars: int = 4000,
+    ) -> None:
+        self._db = db
+        self._callbacks = callbacks
+        self._run = run
+        self._sem = asyncio.Semaphore(concurrency)
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._ids: dict[str, str] = {}
+        self._result_chars = result_chars
+
+    def busy(self, chat_id: str) -> bool:
+        task = self._tasks.get(chat_id)
+        return task is not None and not task.done()
+
+    async def start(self, chat_id: str, prompt: str) -> str | None:
+        if self.busy(chat_id):
+            return None
+        task_id = await self._db.create(chat_id, prompt)
+        task = asyncio.create_task(self._work(chat_id, task_id, prompt))
+        self._tasks[chat_id] = task
+        self._ids[chat_id] = task_id
+        task.add_done_callback(lambda _t: self._tasks.pop(chat_id, None))
+        return task_id
+
+    async def cancel(self, chat_id: str) -> bool:
+        task = self._tasks.pop(chat_id, None)
+        task_id = self._ids.pop(chat_id, None)
+        if task is None:
+            return False
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        if task_id:
+            await self._db.finish(task_id, state="cancelled", result=None)
+        return True
+
+    async def _work(self, chat_id: str, task_id: str, prompt: str) -> None:
+        async with self._sem:
+            try:
+                result = await self._run(prompt)
+            except asyncio.CancelledError:
+                await self._db.finish(task_id, state="cancelled", result=None)
+                raise
+            except Exception as exc:
+                await self._db.finish(task_id, state="failed", result=None)
+                await self._callbacks.add(
+                    chat_id, content=f"（深挖失败：{type(exc).__name__}）"
+                )
+                return
+            text = result.strip()[: self._result_chars] or "（没有产出结果）"
+            await self._db.finish(task_id, state="done", result=text)
+            await self._callbacks.add(chat_id, content=text)

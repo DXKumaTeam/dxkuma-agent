@@ -483,3 +483,26 @@ async def test_gate_applies_reflection_offset() -> None:
     finally:
         await db.dispose()
     assert verdict.value == "silent_level1"
+
+
+async def test_callback_tick_injects_result_and_full_context() -> None:
+    seen = []
+
+    class C(Committer):
+        async def execute(
+            self, round, events, tx, note=None, preamble="", energy=0.0, unlock=1.0
+        ) -> None:
+            seen.append((round.trigger, preamble))
+            await super().execute(round, events, tx, note, preamble, energy, unlock)
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    try:
+        svc, _ = service(C(), db=db)
+        await svc.callback_tick(event().chat, "分析完成：胜率 62%")
+    finally:
+        await db.dispose()
+    assert seen
+    trigger, preamble = seen[0]
+    assert str(trigger) == "callback"
+    assert "后台任务结果" in preamble and "62%" in preamble

@@ -21,6 +21,7 @@ from dxkuma_agent.memory.vectors import QdrantStore
 from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
+from dxkuma_agent.runner.delegator import Delegator, sdk_runner
 from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
 from dxkuma_agent.runner.recovery import recover_stale
 from dxkuma_agent.runner.reflection import ReflectionLoop
@@ -28,8 +29,10 @@ from dxkuma_agent.runner.reflector_sdk import SdkReflector
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.audit import SqlAudit
+from dxkuma_agent.storage.callbacks import SqlCallbacks
 from dxkuma_agent.storage.cleanup import cleanup, forget_chat
 from dxkuma_agent.storage.decision import SqlDecisions
+from dxkuma_agent.storage.delegate import SqlDelegate
 from dxkuma_agent.storage.drive import SqlDrive
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.ingest import SqlIngestJobs
@@ -59,7 +62,7 @@ _drive: SqlDrive | None = None
 async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
-    global _reflection_task
+    global _reflection_task, _callback_task, _callbacks
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -89,9 +92,21 @@ async def _start() -> None:
         profile_half_life_seconds=SETTINGS.profile_retention_half_life_seconds,
     )
     _schedule = SqlSchedule(_db)
+    _callbacks = SqlCallbacks(_db)
     _drive = SqlDrive(_db)
     _offsets = SqlOffset(_db)
     _decisions = SqlDecisions(_db)
+    delegator = Delegator(
+        SqlDelegate(_db),
+        _callbacks,
+        sdk_runner(
+            cc_bin=SETTINGS.cc_bin,
+            model=SETTINGS.model,
+            sandbox=SETTINGS.sandbox,
+        ),
+        concurrency=SETTINGS.delegate_concurrency,
+        result_chars=SETTINGS.delegate_result_chars,
+    )
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
         cc_bin=SETTINGS.cc_bin,
@@ -108,6 +123,7 @@ async def _start() -> None:
         db=_db,
         recall_unlock_threshold=SETTINGS.recall_unlock_threshold,
         relations_unlock_threshold=SETTINGS.relations_unlock_threshold,
+        delegator=delegator,
     )
     _service = RoundService(
         executor,
@@ -308,6 +324,27 @@ async def _start() -> None:
 
     _reflection_task = asyncio.create_task(_reflection_loop())
 
+    async def _callback_loop() -> None:
+        from datetime import UTC, datetime
+
+        from dxkuma_agent.domain import ChatKey, Scope
+
+        while True:
+            try:
+                now = datetime.now(UTC)
+                for row in await _callbacks.due(now):
+                    if _service._dispatcher.busy(row["chat_id"]):
+                        continue
+                    platform, scope, native = row["chat_id"].split(":", 2)
+                    chat = ChatKey(platform, Scope(scope), native)
+                    await _service.callback_tick(chat, row["payload"]["content"])
+                    await _callbacks.done(row["id"])
+            except Exception:
+                pass
+            await asyncio.sleep(SETTINGS.callback_scan_interval_seconds)
+
+    _callback_task = asyncio.create_task(_callback_loop())
+
 
 @driver.on_shutdown
 async def _stop() -> None:
@@ -321,6 +358,8 @@ async def _stop() -> None:
         _drive_task.cancel()
     if _reflection_task:
         _reflection_task.cancel()
+    if _callback_task:
+        _callback_task.cancel()
     if _service:
         await _service.close()
     if _vectors:

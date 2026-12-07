@@ -368,6 +368,28 @@ class RoundService:
                 str(chat), now=now, seconds=max(1.0, self._reconnect_base / 2)
             )
 
+    async def callback_tick(self, chat: ChatKey, content: str) -> None:
+        """委托完成：无门控（履约）再入一次全量上下文回合。"""
+        actor = chat.native_id if chat.scope is Scope.PRIVATE else ""
+        event = InboundEvent(
+            message_id=f"callback:{uuid.uuid4().hex}",
+            chat=chat,
+            sender_id=actor,
+            sender_name="",
+            text="",
+        )
+        batch = Batch(str(chat), [event])
+        await self._run(
+            batch,
+            chat,
+            actor,
+            GateKind.EVENT,
+            TriggerPath.CALLBACK,
+            round_trigger=TriggerKind.CALLBACK,
+            skip_delay=True,
+            extra="后台任务结果：\n" + content,
+        )
+
     async def _handle(self, batch: Batch) -> None:
         chat = batch.events[0].chat
         actor = batch.events[-1].sender_id
@@ -478,6 +500,7 @@ class RoundService:
         skip_delay: bool,
         light: bool = False,
         intents: list | None = None,
+        extra: str | None = None,
     ) -> bool:
         pipeline = Pipeline()
         pipeline.enter(Phase.GATE)
@@ -534,6 +557,8 @@ class RoundService:
             if light
             else await self._assemble(batch, chat, actor, unlock=unlock, affect=affect)
         )
+        if extra:
+            preamble = preamble + "\n\n" + extra if preamble else extra
         pipeline.enter(Phase.SDK)
         try:
             async with asyncio.timeout(self._wall_seconds):

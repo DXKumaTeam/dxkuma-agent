@@ -115,6 +115,15 @@ class Settings:
     )
     linger_base_seconds: float = _float("DXKUMA_LINGER_BASE_SECONDS", 8.0)
     linger_span_seconds: float = _float("DXKUMA_LINGER_SPAN_SECONDS", 16.0)
+    drive_interval_seconds: float = _float("DXKUMA_DRIVE_INTERVAL_SECONDS", 5.0)
+    drive_reconnect_base_seconds: float = _float(
+        "DXKUMA_DRIVE_RECONNECT_BASE_SECONDS", 900.0
+    )
+    drive_partial_ratio: float = _float("DXKUMA_DRIVE_PARTIAL_RATIO", 0.5)
+    drive_override_seconds: float = _float("DXKUMA_DRIVE_OVERRIDE_SECONDS", 120.0)
+    drive_time_since_min_seconds: float = _float(
+        "DXKUMA_DRIVE_TIME_SINCE_MIN_SECONDS", 1800.0
+    )
     personality: str = os.environ.get("DXKUMA_PERSONALITY", "default")
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(

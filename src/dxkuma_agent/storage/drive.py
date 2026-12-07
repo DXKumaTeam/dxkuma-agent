@@ -1,0 +1,184 @@
+"""Drive Tick 状态：冷却、时机覆盖、主动尝试结局。"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select, update
+
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import intent as intent_t
+from dxkuma_agent.storage.tables import proactive_attempt as att_t
+from dxkuma_agent.storage.tables import recall_state as st_t
+
+
+class SqlDrive:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    async def _state(self, s, chat_id: str):
+        return (
+            (await s.execute(select(st_t).where(st_t.c.chat_id == chat_id)))
+            .mappings()
+            .first()
+        )
+
+    async def _set(self, s, chat_id: str, values: dict) -> None:
+        values["updated_at"] = datetime.now(UTC)
+        if await self._state(s, chat_id):
+            await s.execute(
+                st_t.update().where(st_t.c.chat_id == chat_id).values(**values)
+            )
+        else:
+            await s.execute(st_t.insert().values(chat_id=chat_id, **values))
+
+    async def reset(self, chat_id: str, *, now: datetime, base_seconds: float) -> None:
+        async with self._db.session() as s:
+            await self._set(
+                s,
+                chat_id,
+                {
+                    "next_due_at": now + timedelta(seconds=base_seconds),
+                    "override_until": None,
+                },
+            )
+
+    async def partial(
+        self, chat_id: str, *, now: datetime, base_seconds: float, ratio: float
+    ) -> None:
+        async with self._db.session() as s:
+            await self._set(
+                s,
+                chat_id,
+                {"next_due_at": now + timedelta(seconds=base_seconds * ratio)},
+            )
+
+    async def defer(self, chat_id: str, *, now: datetime, seconds: float) -> None:
+        async with self._db.session() as s:
+            await self._set(
+                s, chat_id, {"next_due_at": now + timedelta(seconds=seconds)}
+            )
+
+    async def arm_override(
+        self, chat_id: str, *, now: datetime, seconds: float
+    ) -> None:
+        async with self._db.session() as s:
+            await self._set(
+                s,
+                chat_id,
+                {
+                    "override_until": now + timedelta(seconds=seconds),
+                    "next_due_at": now + timedelta(seconds=seconds),
+                },
+            )
+
+    async def clear_override(self, chat_id: str) -> None:
+        async with self._db.session() as s:
+            if await self._state(s, chat_id):
+                await s.execute(
+                    st_t.update()
+                    .where(st_t.c.chat_id == chat_id)
+                    .values(override_until=None, updated_at=datetime.now(UTC))
+                )
+
+    async def due(self, now: datetime) -> list:
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(st_t)
+                        .where(st_t.c.next_due_at <= now)
+                        .order_by(st_t.c.next_due_at)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+
+    async def add_attempt(
+        self, chat_id: str, round_id: str, *, now: datetime | None = None
+    ) -> str:
+        attempt_id = uuid.uuid4().hex
+        async with self._db.session() as s:
+            await s.execute(
+                att_t.insert().values(
+                    id=attempt_id,
+                    chat_id=chat_id,
+                    round_id=round_id,
+                    sent_at=now or datetime.now(UTC),
+                )
+            )
+        return attempt_id
+
+    async def land_latest(self, chat_id: str, *, now: datetime | None = None) -> None:
+        now = now or datetime.now(UTC)
+        async with self._db.session() as s:
+            row = (
+                (
+                    await s.execute(
+                        select(att_t.c.id)
+                        .where(att_t.c.chat_id == chat_id)
+                        .where(att_t.c.outcome.is_(None))
+                        .order_by(att_t.c.sent_at.desc())
+                        .limit(1)
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if row:
+                await s.execute(
+                    att_t.update()
+                    .where(att_t.c.id == row["id"])
+                    .values(outcome="landed", outcome_at=now)
+                )
+
+    async def due_attempts(self, now: datetime, *, window_seconds: float) -> list:
+        cutoff = now - timedelta(seconds=window_seconds)
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(att_t)
+                        .where(att_t.c.outcome.is_(None))
+                        .where(att_t.c.sent_at <= cutoff)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+
+    async def mark(self, attempt_id: str, outcome: str) -> None:
+        async with self._db.session() as s:
+            await s.execute(
+                update(att_t)
+                .where(att_t.c.id == attempt_id)
+                .values(outcome=outcome, outcome_at=datetime.now(UTC))
+            )
+
+    async def due_intents(self, chat_id: str, now: datetime) -> list:
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(intent_t)
+                        .where(intent_t.c.chat_id == chat_id)
+                        .where(intent_t.c.state == "pending")
+                        .where(
+                            (intent_t.c.fire_at.is_(None)) | (intent_t.c.fire_at <= now)
+                        )
+                        .order_by(intent_t.c.created_at)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+
+    async def take_intent(self, intent_id: str) -> None:
+        async with self._db.session() as s:
+            await s.execute(
+                intent_t.update()
+                .where(intent_t.c.id == intent_id)
+                .values(state="fired")
+            )

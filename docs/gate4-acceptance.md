@@ -1,0 +1,45 @@
+# 门 4 验收：能动性（Drive Tick 骨架）
+
+日期：2026-12-07。范围与结果记录；未完成项列出。
+
+## 范围
+
+Drive Tick 调度循环、冷却与时机覆盖（私聊追问短窗）、未决 intent 到点消费、零 API 本地跳过、
+light context（人格+情感态+未决意图+近期摘要+距上次交互/时段）、周期触发走统一门与沉默预算、
+不与真人抢 lane（busy 顺延）、主动尝试记录与 landed/fell-flat 结局、部分缓解/全量重置两段式冷却。
+
+## 证据
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 单测 | `uv run pytest -m "not contract and not integration"` | 159 passed |
+| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（迁移 0004 往返、50 并发回合此前项保留） |
+| 契约（真 claude） | `uv run pytest -m contract` | 11 passed |
+| 迁移 0004 往返 | upgrade head → downgrade base | 通过 |
+| 静态 | `uv run ruff check .` | 通过 |
+
+## 已定行为
+
+- 任何真人消息落地 `recall_state`：最近一次未结主动尝试记 `landed`，冷却全量重置为基准间隔，
+  清时机覆盖；发送主动消息但无人回应时冷却只做半程缓解（部分缓解；对方真实回复才全量重置）。
+- Drive 循环按固定间隔扫到期 chat：无到期意图且无到期冷却不产生回合（零 API）；`dispatcher` 忙时
+  顺延，不与真人抢 lane；周期触发走同一两级门（`periodic` 分数、情感调制阈值、共享沉默预算）；
+  被门压回/预算不足时顺延半程，不让候选饥饿抖振。
+- 时机覆盖：主动消息带 `expects_reply` 时排短窗（默认 120s）；到点仍无人发言则作为
+  `immediate_followup`（级一 +0.1）再评估一次，且已结尝试记 `fell_flat` 并施加 −0.05 快态 delta。
+- 未决 intent 在回合过门后消费（`pending → fired`），被门压回则留待下轮，不丢。
+- light context 组装顺序：情感态 → 时段 → 冷启动提示 → 未决意图 → 距上次交互 → 近 1 天事件
+  摘要；不注入画像/关系/召回/近期 sent/触发知识。
+- 时段与距上次交互是纯声明性文本，不驱动任何公式；距上次交互低于 30 分钟不提。
+- 决策快照记录 `drive_tick`/`immediate_followup` 的 trigger_path 与预算裁决结果。
+
+## 未完成
+
+- 环境信号（ADR-0014 tier-1 速率 EMA／tier-2 显著候选）未接，缺适配器/插件事件源。
+- 交互原语（ADR-0023 poke/reaction）与实时在线/输入状态（ADR-0026）未接。
+- 群内插句嘴 opt-in、能量窗与 `/setslowinterrupt` 未接（ADR-0032，依赖群消息非 @ 评估开关）。
+- 自发目标候选仅由 intent 到点驱动；“熟人久未联系”启发式候选与主模型轮内拟目标未接。
+- 反思 hit-rate 与 proactivity offset（含衰减/不对称步长）属门 5，未接；周期路径已留
+  `reflection_offset` 入参。
+- 跨平台拉取（ADR-0027）、委托（ADR-0020）属门 5。
+- 真实 QQ 冒烟。

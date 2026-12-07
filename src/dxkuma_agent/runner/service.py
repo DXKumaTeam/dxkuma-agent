@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -37,6 +38,8 @@ from dxkuma_agent.presence.cold_start import (
 from dxkuma_agent.presence.linger import linger_delay_seconds, linger_probability
 from dxkuma_agent.presence.read_delay import read_delay as delay_seconds
 from dxkuma_agent.presence.render import render_affective_state
+from dxkuma_agent.presence.temporal import period as day_period
+from dxkuma_agent.presence.temporal import time_since
 from dxkuma_agent.runner.dispatcher import Batch, Dispatcher
 from dxkuma_agent.runner.pipeline import Phase, Pipeline
 from dxkuma_agent.runner.state import Round, TriggerKind
@@ -44,6 +47,7 @@ from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.archive import ArchiveEntry, write_archive
 from dxkuma_agent.storage.decision import SqlDecisions
+from dxkuma_agent.storage.drive import SqlDrive
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.memory_read import SqlMemory
 from dxkuma_agent.storage.presence import SqlPresence
@@ -118,6 +122,11 @@ class RoundService:
         linger_base: float = 8.0,
         linger_span: float = 16.0,
         rng: Callable[[], float] | None = None,
+        drive: SqlDrive | None = None,
+        reconnect_base: float = 900.0,
+        reconnect_partial_ratio: float = 0.5,
+        override_seconds: float = 120.0,
+        time_since_min: float = 1800.0,
     ) -> None:
         self._executor = executor
         self._sent_log = sent_log
@@ -160,6 +169,11 @@ class RoundService:
         self._linger_base = linger_base
         self._linger_span = linger_span
         self._rng = rng or random.random
+        self._drive = drive
+        self._reconnect_base = reconnect_base
+        self._partial_ratio = reconnect_partial_ratio
+        self._override_seconds = override_seconds
+        self._time_since_min = time_since_min
         self._dispatcher = Dispatcher(
             self._handle,
             concurrency=concurrency,
@@ -192,8 +206,16 @@ class RoundService:
             return ""
         senders = list(dict.fromkeys(e.sender_id for e in batch.events))
         show_relations = unlock >= self._relations_unlock
+        now = datetime.now(UTC)
+        since = time_since(
+            now,
+            await memory.last_interaction(actor_id),
+            min_seconds=self._time_since_min,
+        )
         data = SnapshotData(
             affective=render_affective_state(affect),
+            time_since=since or None,
+            period=day_period(now.hour),
             cold_start=is_cold_start(unlock, self._recall_unlock),
             profiles=await memory.profiles(
                 senders,
@@ -253,6 +275,90 @@ class RoundService:
                     "recall_failed", chat_id=str(chat), error=type(exc).__name__
                 )
         return render_snapshot(data, self._snapshot_chars)
+
+    async def _assemble_light(
+        self,
+        chat: ChatKey,
+        actor: str,
+        *,
+        unlock: float,
+        affect: AffectState,
+        intents: list | None = None,
+    ) -> str:
+        """Drive Tick 的 isolated/light context：不背全量历史。"""
+        memory = self._memory
+        now = datetime.now(UTC)
+        data = SnapshotData(
+            affective=render_affective_state(affect),
+            period=day_period(now.hour),
+            cold_start=is_cold_start(unlock, self._recall_unlock),
+            intents=intents if intents is not None else [],
+        )
+        if memory:
+            if intents is None:
+                data.intents = await memory.pending_intents(str(chat))[:5]
+            data.time_since = (
+                time_since(
+                    now,
+                    await memory.last_interaction(actor),
+                    min_seconds=self._time_since_min,
+                )
+                or None
+            )
+            data.recent_events = await memory.recent_events(
+                chat, actor, days=1, limit=3
+            )
+        return render_snapshot(data, self._snapshot_chars)
+
+    async def drive_tick(
+        self,
+        chat: ChatKey,
+        actor: str,
+        path: TriggerPath,
+        intents: list,
+    ) -> None:
+        """Drive Tick：冷场/时机覆盖/未决意图到点后的周期评估。"""
+        now = datetime.now(UTC)
+        if self._dispatcher.busy(str(chat)):
+            if self._drive:
+                await self._drive.defer(
+                    str(chat), now=now, seconds=max(1.0, self._reconnect_base / 60)
+                )
+            return
+        event = InboundEvent(
+            message_id=f"drive:{uuid.uuid4().hex}",
+            chat=chat,
+            sender_id=actor,
+            sender_name="",
+            text="",
+        )
+        batch = Batch(str(chat), [event])
+        trigger = (
+            TriggerKind.FOLLOWUP
+            if path is TriggerPath.IMMEDIATE_FOLLOWUP
+            else TriggerKind.DRIVE
+        )
+        proceeded = await self._run(
+            batch,
+            chat,
+            actor,
+            GateKind.PERIODIC,
+            path,
+            round_trigger=trigger,
+            skip_delay=True,
+            light=True,
+            intents=intents,
+        )
+        if not self._drive:
+            return
+        if proceeded:
+            for intent in intents:
+                await self._drive.take_intent(intent["id"])
+            await self._drive.clear_override(str(chat))
+        else:
+            await self._drive.defer(
+                str(chat), now=now, seconds=max(1.0, self._reconnect_base / 2)
+            )
 
     async def _handle(self, batch: Batch) -> None:
         chat = batch.events[0].chat
@@ -354,7 +460,9 @@ class RoundService:
         *,
         round_trigger: TriggerKind,
         skip_delay: bool,
-    ) -> None:
+        light: bool = False,
+        intents: list | None = None,
+    ) -> bool:
         pipeline = Pipeline()
         pipeline.enter(Phase.GATE)
         unlock = await self._presence.unlock(str(chat)) if self._presence else 1.0
@@ -376,7 +484,7 @@ class RoundService:
                 await self._audit.write(
                     "gate_silent", chat_id=str(chat), verdict=verdict.value
                 )
-                return
+                return False
             await self._presence.touch(str(chat))
             await self._presence.clear_unanswered(str(chat))
         if not skip_delay:
@@ -403,8 +511,12 @@ class RoundService:
         await tx.ack()
         round.start(self._wall_seconds)
         note = await self._note_for(batch.chat_id) if self._note_for else None
-        preamble = await self._assemble(
-            batch, chat, actor, unlock=unlock, affect=affect
+        preamble = (
+            await self._assemble_light(
+                chat, actor, unlock=unlock, affect=affect, intents=intents
+            )
+            if light
+            else await self._assemble(batch, chat, actor, unlock=unlock, affect=affect)
         )
         pipeline.enter(Phase.SDK)
         try:
@@ -525,6 +637,21 @@ class RoundService:
                 )
             except Exception as exc:
                 await tx.degrade(f"archive:{type(exc).__name__}")
+        if self._drive and kind is GateKind.PERIODIC and records:
+            await self._drive.add_attempt(str(chat), round.id)
+            if any(r.expects_reply for r in records):
+                await self._drive.arm_override(
+                    str(chat),
+                    now=datetime.now(UTC),
+                    seconds=self._override_seconds,
+                )
+            else:
+                await self._drive.partial(
+                    str(chat),
+                    now=datetime.now(UTC),
+                    base_seconds=self._reconnect_base,
+                    ratio=self._partial_ratio,
+                )
         if self._decisions:
             await self._decisions.write(
                 str(chat),
@@ -541,6 +668,7 @@ class RoundService:
         await tx.close(braked=round.braked)
         if self._round_store:
             await self._round_store.close(round)
+        return True
 
     async def _maybe_schedule_linger(
         self, chat: ChatKey, actor: str, affect: AffectState, records: list

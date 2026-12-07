@@ -401,6 +401,28 @@ chat_activity = Table(
     _updated(),
 )
 
+recall_state = Table(
+    "recall_state",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("next_due_at", DateTime(timezone=True)),
+    Column("override_until", DateTime(timezone=True)),
+    _updated(),
+)
+
+proactive_attempt = Table(
+    "proactive_attempt",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("round_id", String(32), index=True),
+    Column("sent_at", DateTime(timezone=True), nullable=False),
+    Column("outcome", String(16)),
+    Column("outcome_at", DateTime(timezone=True)),
+    _created(),
+    Index("ix_attempt_chat_sent", "chat_id", "sent_at"),
+)
+
 unanswered = Table(
     "unanswered",
     metadata,

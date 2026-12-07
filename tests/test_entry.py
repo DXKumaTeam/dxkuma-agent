@@ -60,3 +60,31 @@ async def test_handler_submits(monkeypatch) -> None:
     await _on_message(FakeBot(), FakeEvent(event()))
     assert got and got[0].text.endswith("hi")
     assert got[0].chat.scope.value == "group"
+
+
+async def test_handler_resets_drive_state() -> None:
+    import dxkuma_agent.entry_reactive as er
+
+    if er._drive is None:
+        return
+
+    class Service:
+        sent_log = None
+        presence = None
+
+        async def submit(self, inbound) -> None:
+            return None
+
+    import pytest
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    try:
+        await _on_message(FakeBot(), FakeEvent(event()))
+        from datetime import UTC, datetime, timedelta
+
+        day_later = datetime.now(UTC) + timedelta(days=1)
+        rows = await er._drive.due(day_later)
+    finally:
+        monkeypatch.undo()
+    assert any(r["chat_id"] == "onebot12:group:g1" for r in rows)

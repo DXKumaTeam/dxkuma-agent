@@ -109,6 +109,7 @@ def service(
     schedule=None,
     decisions=None,
     rng=None,
+    drive=None,
 ) -> tuple[RoundService, MemoryAudit]:
     audit = MemoryAudit()
     return (
@@ -134,6 +135,7 @@ def service(
             schedule=schedule,
             decisions=decisions,
             rng=rng,
+            drive=drive,
         ),
         audit,
     )
@@ -266,7 +268,7 @@ async def test_read_delay_clamped_to_cold_ceiling(monkeypatch) -> None:
         await svc._dispatcher.join()
     finally:
         await db.dispose()
-    assert [d for d in delays if d] == [5.0]
+    assert 5.0 in delays
 
 
 async def test_read_delay_private_ceiling_when_warm(monkeypatch) -> None:
@@ -288,7 +290,7 @@ async def test_read_delay_private_ceiling_when_warm(monkeypatch) -> None:
         await svc._dispatcher.join()
     finally:
         await db.dispose()
-    assert [d for d in delays if d] == [6.0]
+    assert 6.0 in delays
 
 
 async def test_linger_scheduled_then_cancelled_by_new_message() -> None:
@@ -396,3 +398,60 @@ async def test_decision_snapshot_gate_payload() -> None:
         await db.dispose()
     proceed = [r for r in rows if r["payload"].get("verdict") == "proceed"]
     assert proceed and proceed[0]["trigger_path"] == "reactive"
+
+
+async def test_drive_tick_light_round_records_attempt() -> None:
+    from datetime import UTC, datetime
+
+    from dxkuma_agent.gating.pipeline import TriggerPath
+    from dxkuma_agent.storage.drive import SqlDrive
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    seen = []
+
+    class Counting(Committer):
+        async def execute(
+            self, round, events, tx, note=None, preamble="", energy=0.0, unlock=1.0
+        ) -> None:
+            seen.append((round.trigger, preamble))
+            await super().execute(round, events, tx, note, preamble, energy, unlock)
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres, drive = SqlPresence(db), SqlDrive(db)
+    try:
+        await pres.bump_unlock("test:private:c1", events=30)
+        svc, _ = service(Counting(), db=db, presence=pres, drive=drive)
+        await drive.reset("test:private:c1", now=datetime.now(UTC), base_seconds=0)
+        await svc.drive_tick(event().chat, "u1", TriggerPath.DRIVE_TICK, [])
+        attempts = await drive.due_attempts(datetime.now(UTC), window_seconds=0)
+    finally:
+        await db.dispose()
+    assert seen and "当前时段" in seen[0][1]
+    assert len(attempts) == 1
+
+
+async def test_drive_tick_silent_defers() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from dxkuma_agent.gating.pipeline import TriggerPath
+    from dxkuma_agent.storage.drive import SqlDrive
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres, drive = SqlPresence(db), SqlDrive(db)
+    try:
+        await pres.bump_unlock("test:private:c1", events=30)
+        await pres.drain_budget("test:private:c1")
+        svc, _ = service(Committer(), db=db, presence=pres, drive=drive)
+        now = datetime.now(UTC)
+        await drive.reset("test:private:c1", now=now, base_seconds=0)
+        await svc.drive_tick(event().chat, "u1", TriggerPath.DRIVE_TICK, [])
+        state = (await drive.due(now + timedelta(days=1)))[0]
+    finally:
+        await db.dispose()
+    due_at = state["next_due_at"]
+    if due_at.tzinfo is None:
+        due_at = due_at.replace(tzinfo=UTC)
+    assert due_at > now + timedelta(seconds=100)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.recall import (
@@ -22,6 +22,9 @@ from dxkuma_agent.storage.tables import (
 )
 from dxkuma_agent.storage.tables import (
     event as event_t,
+)
+from dxkuma_agent.storage.tables import (
+    event_participants as participants_t,
 )
 from dxkuma_agent.storage.tables import (
     fact as fact_t,
@@ -273,6 +276,22 @@ class SqlMemory:
                 )
             ).first()
         return (row[0], row[1]) if row else None
+
+    async def last_interaction(self, user_id: str) -> datetime | None:
+        async with self._db.session() as s:
+            value = (
+                await s.execute(
+                    select(func.max(event_t.c.occurred_at))
+                    .select_from(
+                        event_t.join(
+                            participants_t,
+                            participants_t.c.event_id == event_t.c.id,
+                        )
+                    )
+                    .where(participants_t.c.user_id == user_id)
+                )
+            ).scalar_one_or_none()
+        return value
 
     async def pending_intents(self, chat_id: str) -> list:
         async with self._db.session() as s:

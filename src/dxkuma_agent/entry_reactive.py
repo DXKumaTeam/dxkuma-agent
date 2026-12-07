@@ -26,6 +26,7 @@ from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.audit import SqlAudit
 from dxkuma_agent.storage.cleanup import cleanup, forget_chat
 from dxkuma_agent.storage.decision import SqlDecisions
+from dxkuma_agent.storage.drive import SqlDrive
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.ingest import SqlIngestJobs
 from dxkuma_agent.storage.memory_read import SqlMemory
@@ -44,12 +45,14 @@ _cleanup_task: asyncio.Task | None = None
 _escalation_task: asyncio.Task | None = None
 _linger_task: asyncio.Task | None = None
 _schedule: SqlSchedule | None = None
+_drive_task: asyncio.Task | None = None
+_drive: SqlDrive | None = None
 
 
 @driver.on_startup
 async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
-    global _linger_task, _schedule
+    global _linger_task, _schedule, _drive_task, _drive
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -79,6 +82,7 @@ async def _start() -> None:
         profile_half_life_seconds=SETTINGS.profile_retention_half_life_seconds,
     )
     _schedule = SqlSchedule(_db)
+    _drive = SqlDrive(_db)
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
         cc_bin=SETTINGS.cc_bin,
@@ -139,6 +143,11 @@ async def _start() -> None:
         decisions=SqlDecisions(_db),
         linger_base=SETTINGS.linger_base_seconds,
         linger_span=SETTINGS.linger_span_seconds,
+        drive=_drive,
+        reconnect_base=SETTINGS.drive_reconnect_base_seconds,
+        reconnect_partial_ratio=SETTINGS.drive_partial_ratio,
+        override_seconds=SETTINGS.drive_override_seconds,
+        time_since_min=SETTINGS.drive_time_since_min_seconds,
         lore=[
             (
                 int(item.get("priority", 8)),
@@ -192,6 +201,41 @@ async def _start() -> None:
 
     _linger_task = asyncio.create_task(_linger_loop())
 
+    async def _drive_loop() -> None:
+        from datetime import UTC, datetime
+
+        from dxkuma_agent.domain import ChatKey, Scope
+        from dxkuma_agent.gating.pipeline import TriggerPath
+
+        affect = SqlAffect(_db)
+        while True:
+            try:
+                now = datetime.now(UTC)
+                for attempt in await _drive.due_attempts(
+                    now, window_seconds=SETTINGS.drive_override_seconds
+                ):
+                    await _drive.mark(attempt["id"], "fell_flat")
+                    await affect.apply_escalation(
+                        attempt["chat_id"], dv=-0.05, de=-0.05
+                    )
+                for state in await _drive.due(now):
+                    chat_id = state["chat_id"]
+                    platform, scope, native = chat_id.split(":", 2)
+                    chat = ChatKey(platform, Scope(scope), native)
+                    actor = native if scope == Scope.PRIVATE.value else ""
+                    intents = await _drive.due_intents(chat_id, now)
+                    path = (
+                        TriggerPath.IMMEDIATE_FOLLOWUP
+                        if state["override_until"] and state["override_until"] <= now
+                        else TriggerPath.DRIVE_TICK
+                    )
+                    await _service.drive_tick(chat, actor, path, intents)
+            except Exception:
+                pass
+            await asyncio.sleep(SETTINGS.drive_interval_seconds)
+
+    _drive_task = asyncio.create_task(_drive_loop())
+
 
 @driver.on_shutdown
 async def _stop() -> None:
@@ -201,6 +245,8 @@ async def _stop() -> None:
         _escalation_task.cancel()
     if _linger_task:
         _linger_task.cancel()
+    if _drive_task:
+        _drive_task.cancel()
     if _service:
         await _service.close()
     if _vectors:
@@ -260,6 +306,16 @@ async def _on_message(bot: Bot, event: Event) -> None:
     inbound.transport = bot
     if _schedule:
         await _schedule.cancel(str(inbound.chat))
+    if _drive:
+        from datetime import UTC as _UTC
+        from datetime import datetime as _dt
+
+        await _drive.land_latest(str(inbound.chat))
+        await _drive.reset(
+            str(inbound.chat),
+            now=_dt.now(_UTC),
+            base_seconds=SETTINGS.drive_reconnect_base_seconds,
+        )
     if _service.presence:
         await _service.presence.touch(str(inbound.chat))
         await _service.presence.clear_unanswered(str(inbound.chat))

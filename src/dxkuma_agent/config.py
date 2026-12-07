@@ -149,6 +149,12 @@ class Settings:
     cross_pull_interval_seconds: float = _float(
         "DXKUMA_CROSS_PLATFORM_PULL_INTERVAL_SECONDS", 86400.0
     )
+    cost_cap_reply: int = _int("DXKUMA_COST_CAP_REPLY", 0)
+    cost_cap_proactive: int = _int("DXKUMA_COST_CAP_PROACTIVE", 0)
+    cost_cap_reflection: int = _int("DXKUMA_COST_CAP_REFLECTION", 0)
+    cost_cap_multimodal: int = _int("DXKUMA_COST_CAP_MULTIMODAL", 0)
+    cost_cap_embedding: int = _int("DXKUMA_COST_CAP_EMBEDDING", 0)
+    cost_cap_delegate: int = _int("DXKUMA_COST_CAP_DELEGATE", 0)
     model_media_kinds: str = os.environ.get("DXKUMA_MODEL_MEDIA_KINDS", "")
     multimodal_model: str | None = os.environ.get("DXKUMA_MULTIMODAL_MODEL") or None
     multimodal_model_media_kinds: str = os.environ.get(

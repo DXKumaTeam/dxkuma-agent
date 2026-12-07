@@ -488,6 +488,8 @@ class SdkRoundExecutor:
             if self._delegator.busy(chat_id):
                 return fail("之前那个还在弄，先等它跑完")
             task_id = await self._delegator.start(chat_id, prompt)
+            if task_id == "over_budget":
+                return fail("委托池今日到上限了")
             return ok(f"已在后台开始（{task_id[:8]}），可以先用 reply 应一声")
 
         @tool(

@@ -45,6 +45,7 @@ class ReflectionLoop:
         batch_limit: int = 200,
         offset_floor: float = -0.2,
         offset_ceiling: float = 0.3,
+        cost=None,
     ) -> None:
         self._db = db
         self._drive = drive
@@ -58,6 +59,7 @@ class ReflectionLoop:
         self._limit = batch_limit
         self._floor = offset_floor
         self._ceiling = offset_ceiling
+        self._cost = cost
 
     async def _judge(self, lesson: Lesson) -> tuple[bool, str, bool]:
         """返回 (放行, 理由, 判断调用是否失败)。"""
@@ -111,6 +113,8 @@ class ReflectionLoop:
                 f"{p.key}: {p.value}"
                 for p in (await self._memory.profiles_for_chat(chat_id))[:20]
             ]
+            if self._cost is not None:
+                await self._cost.add("reflection", chat_id=chat_id)
             try:
                 prompt = batch_prompt(
                     self._persona,

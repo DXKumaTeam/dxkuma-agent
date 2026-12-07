@@ -133,6 +133,7 @@ class RoundService:
         offset_ceiling: float = 0.3,
         offset_up: float = 0.04,
         offset_down: float = 0.02,
+        cost=None,
     ) -> None:
         self._executor = executor
         self._sent_log = sent_log
@@ -182,6 +183,7 @@ class RoundService:
         self._time_since_min = time_since_min
         self._offsets = offsets
         self._offset_bounds = (offset_floor, offset_ceiling, offset_up, offset_down)
+        self._cost = cost
         self._dispatcher = Dispatcher(
             self._handle,
             concurrency=concurrency,
@@ -524,6 +526,11 @@ class RoundService:
                     "gate_silent", chat_id=str(chat), verdict=verdict.value
                 )
                 return False
+            if self._cost is not None:
+                await self._cost.add(
+                    "proactive" if kind is GateKind.PERIODIC else "reply",
+                    chat_id=str(chat),
+                )
             await self._presence.touch(str(chat))
             await self._presence.clear_unanswered(str(chat))
         if not skip_delay:

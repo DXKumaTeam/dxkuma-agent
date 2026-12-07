@@ -19,6 +19,7 @@ from dxkuma_agent.memory.embedding import HttpEmbedder
 from dxkuma_agent.memory.media import sticker_refs
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.vectors import QdrantStore
+from dxkuma_agent.ops.cost import render as render_cost
 from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
@@ -35,6 +36,7 @@ from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.audit import SqlAudit
 from dxkuma_agent.storage.callbacks import SqlCallbacks
 from dxkuma_agent.storage.cleanup import cleanup, forget_chat
+from dxkuma_agent.storage.cost import SqlCost
 from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.delegate import SqlDelegate
 from dxkuma_agent.storage.drive import SqlDrive
@@ -69,7 +71,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
-    global _puller
+    global _puller, _cost
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -100,6 +102,7 @@ async def _start() -> None:
     )
     _schedule = SqlSchedule(_db)
     _callbacks = SqlCallbacks(_db)
+    _cost = SqlCost(_db)
     _stickers = SqlStickers(_db)
     _drive = SqlDrive(_db)
     _offsets = SqlOffset(_db)
@@ -124,6 +127,8 @@ async def _start() -> None:
         load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
         interval_seconds=SETTINGS.cross_pull_interval_seconds,
         preemptible=SETTINGS.cross_pull_preemptible,
+        cost=_cost,
+        cap=SETTINGS.cost_cap_delegate,
     )
     delegator = Delegator(
         SqlDelegate(_db),
@@ -135,6 +140,8 @@ async def _start() -> None:
         ),
         concurrency=SETTINGS.delegate_concurrency,
         result_chars=SETTINGS.delegate_result_chars,
+        cost=_cost,
+        cap=SETTINGS.cost_cap_delegate,
     )
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
@@ -362,6 +369,7 @@ async def _start() -> None:
             window_seconds=SETTINGS.reflection_window_seconds,
             offset_floor=SETTINGS.proactivity_offset_floor,
             offset_ceiling=SETTINGS.proactivity_offset_ceiling,
+            cost=_cost,
         )
         while True:
             await asyncio.sleep(SETTINGS.reflection_interval_seconds)
@@ -423,6 +431,7 @@ forget_cmd = on_command("forget", priority=5)
 why_cmd = on_command("why", priority=5)
 setsticker_cmd = on_command("setsticker", priority=5)
 consent_cmd = on_command("consent", priority=5)
+cost_cmd = on_command("cost", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -511,6 +520,26 @@ async def _on_consent(bot: Bot, event: Event) -> None:
             "同意后我会偶尔拉取你其他平台的公开资料写进画像；发 /consent off 随时撤回。"
         )
     await consent_cmd.finish("已撤回跨平台拉取同意（已写入的画像保留）。")
+
+
+@cost_cmd.handle()
+async def _on_cost(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE:
+        await cost_cmd.finish("私聊里发 /cost 才有效。")
+    if _cost is None:
+        await cost_cmd.finish("还没准备好。")
+    caps = {
+        "reply": SETTINGS.cost_cap_reply,
+        "proactive": SETTINGS.cost_cap_proactive,
+        "reflection": SETTINGS.cost_cap_reflection,
+        "multimodal": SETTINGS.cost_cap_multimodal,
+        "embedding": SETTINGS.cost_cap_embedding,
+        "delegate": SETTINGS.cost_cap_delegate,
+    }
+    await cost_cmd.finish(render_cost(await _cost.summary(), caps))
 
 
 @matcher.handle()

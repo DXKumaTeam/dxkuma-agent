@@ -1,0 +1,51 @@
+"""成本池记账（按次计数，日/月窗口）。"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
+
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import cost as cost_t
+
+POOLS = (
+    "reply",
+    "proactive",
+    "reflection",
+    "multimodal",
+    "embedding",
+    "delegate",
+)
+
+
+class SqlCost:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    async def add(self, pool: str, *, amount: float = 1.0, chat_id: str = "") -> None:
+        async with self._db.session() as s:
+            await s.execute(
+                cost_t.insert().values(
+                    id=uuid.uuid4().hex, pool=pool, amount=amount, chat_id=chat_id
+                )
+            )
+
+    async def used(self, pool: str, *, days: float = 1.0) -> float:
+        since = datetime.now(UTC) - timedelta(days=days)
+        async with self._db.session() as s:
+            value = (
+                await s.execute(
+                    select(func.coalesce(func.sum(cost_t.c.amount), 0.0))
+                    .where(cost_t.c.pool == pool)
+                    .where(cost_t.c.created_at >= since)
+                )
+            ).scalar_one()
+        return float(value)
+
+    async def summary(self, *, days: float = 1.0) -> dict[str, float]:
+        return {pool: await self.used(pool, days=days) for pool in POOLS}
+
+    async def over(self, pool: str, cap: int) -> bool:
+        return cap > 0 and await self.used(pool) >= cap

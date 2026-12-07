@@ -63,6 +63,8 @@ class Delegator:
         *,
         concurrency: int = 8,
         result_chars: int = 4000,
+        cost=None,
+        cap: int = 0,
     ) -> None:
         self._db = db
         self._callbacks = callbacks
@@ -71,6 +73,8 @@ class Delegator:
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._ids: dict[str, str] = {}
         self._result_chars = result_chars
+        self._cost = cost
+        self._cap = cap
 
     def busy(self, chat_id: str) -> bool:
         task = self._tasks.get(chat_id)
@@ -79,7 +83,11 @@ class Delegator:
     async def start(self, chat_id: str, prompt: str) -> str | None:
         if self.busy(chat_id):
             return None
+        if self._cost is not None and await self._cost.over("delegate", self._cap):
+            return "over_budget"
         task_id = await self._db.create(chat_id, prompt)
+        if self._cost is not None:
+            await self._cost.add("delegate", chat_id=chat_id)
         task = asyncio.create_task(self._work(chat_id, task_id, prompt))
         self._tasks[chat_id] = task
         self._ids[chat_id] = task_id

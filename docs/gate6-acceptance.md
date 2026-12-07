@@ -1,0 +1,33 @@
+# 门 6 验收（进行中）：运营加固
+
+日期：2026-12-08。已交付切片与未完成项记录；本门其余能力（/why_query、审计留存核对、Linux
+沙盒 fail-closed、reef 移植）尚未开始。
+
+## 范围
+
+六池成本记账与查询：`/cost` 私聊只读汇总、`delegate` 池超限拒绝、`reflection`/`reply`/`proactive`
+计数、30 天与 `/forget` 清理。计数按次（接入真实 usage 前的代理指标）。
+
+## 证据
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 单测 | `uv run pytest -m "not contract and not integration"` | 190 passed |
+| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed |
+| 契约（真 claude） | `uv run pytest -m contract` | 13 passed |
+| 静态 | `uv run ruff check .` | 通过 |
+
+## 已定行为
+
+- 六池常量 reply/proactive/reflection/multimodal/embedding/delegate；上限走静态 config，0 为无限。
+- `/cost` 只私聊、只读、不回显历史明细；每池带“上限/无上限”。
+- 委托与跨平台拉取在 `delegate` 池到上限时拒绝起任务；委托工具返回明确文案。
+- 成本行带 `chat_id`，进 30 天清理与 `/forget` 短表。
+
+## 未完成
+
+- `/why_query`、候选分维度打分。
+- 审计留存核对与导出；决策/审计尚无独立审计表。
+- Linux 沙盒 fail-closed 仅在配置层，未在目标平台验证；Windows 沙盒能力位缺失。
+- reef 契约移植与 CI 双跑。
+- 成本只有次数没有 token 用量；reply/proactive 计数在预算拒绝后的事故路径未单独标记。

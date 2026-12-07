@@ -34,6 +34,8 @@ class Puller:
         *,
         interval_seconds: float = 86400.0,
         preemptible: bool = True,
+        cost=None,
+        cap: int = 0,
     ) -> None:
         self._db = db
         self._store = store
@@ -44,6 +46,8 @@ class Puller:
         self._interval = interval_seconds
         self.preemptible = preemptible
         self._tasks: dict[str, asyncio.Task] = {}
+        self._cost = cost
+        self._cap = cap
 
     def busy(self, user_id: str) -> bool:
         task = self._tasks.get(user_id)
@@ -62,6 +66,8 @@ class Puller:
 
     async def maybe_start(self, chat: ChatKey, user_id: str) -> bool:
         if not await self._store.enabled(user_id) or self.busy(user_id):
+            return False
+        if self._cost is not None and await self._cost.over("delegate", self._cap):
             return False
         last = await self._store.last(user_id)
         now = datetime.now(UTC)

@@ -32,7 +32,7 @@ from dxkuma_agent.storage.tables import (
     sent as sent_t,
 )
 
-SHORT_TABLES = (sent_t, action_t, round_t, decision_t, ingest_t, audit_t)
+SHORT_TABLES = (sent_t, action_t, round_t, decision_t, ingest_t, audit_t, cost_t)
 CLEAN_TABLES = (sent_t, action_t, decision_t, cost_t)
 
 
@@ -71,7 +71,10 @@ async def cleanup(db: Database, vectors, days: int = 30) -> int:
             result = await s.execute(delete(table).where(table.c.created_at < cutoff))
             removed += result.rowcount or 0
         result = await s.execute(delete(audit_t).where(audit_t.c.ts < cutoff))
-        removed += result.rowcount or 0
+        cost_result = await s.execute(
+            delete(cost_t).where(cost_t.c.created_at < cutoff)
+        )
+        removed += (result.rowcount or 0) + (cost_result.rowcount or 0)
         result = await s.execute(
             delete(archive_t).where(archive_t.c.created_at < cutoff)
         )

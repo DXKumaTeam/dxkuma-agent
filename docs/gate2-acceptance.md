@@ -12,7 +12,7 @@ commit 事务落库（事件/画像/关系/知识/别名/intent/action、回指 
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 104 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 105 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 6 passed（含 commit→向量→召回、敏感过滤、archive 落点） |
 | 契约（真 claude） | `uv run pytest -m contract` | 11 passed |
 | 迁移 0002 往返 | upgrade head → downgrade base | 通过（含旧库补列/回填） |

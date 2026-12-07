@@ -143,3 +143,25 @@ async def test_cleanup_old_only(db: Database) -> None:
     async with db.session() as s:
         rows = (await s.execute(select(audit_t.c.kind))).all()
     assert [r[0] for r in rows] == ["new"]
+
+
+class BadEmb:
+    async def embed(self, texts):
+        raise RuntimeError("down")
+
+
+async def test_archive_failure_threshold(db: Database) -> None:
+    import pytest
+    from sqlalchemy import select as sel
+
+    from dxkuma_agent.storage.tables import archive_failure as fail_t
+
+    with pytest.raises(RuntimeError):
+        await write_archive(db, [entry("a")], vectors=Vecs(), embedder=BadEmb(), threshold=3)
+    with pytest.raises(RuntimeError):
+        await write_archive(db, [entry("b")], vectors=Vecs(), embedder=BadEmb(), threshold=3)
+    assert await write_archive(db, [entry("c")], vectors=Vecs(), embedder=BadEmb(), threshold=3) == 1
+    async with db.session() as s:
+        assert (await s.execute(sel(fail_t))).mappings().one()["failed"] is True
+    async with db.session() as s:
+        assert len((await s.execute(sel(archive_t))).all()) == 3

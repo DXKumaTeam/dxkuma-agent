@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -15,10 +16,15 @@ from claude_agent_sdk import (
 )
 
 from dxkuma_agent.domain import ChatKey, InboundEvent
+from dxkuma_agent.memory.commit import Sensitivity
 from dxkuma_agent.memory.commit_parse import parse_payload
+from dxkuma_agent.memory.recall import RecallWeights
+from dxkuma_agent.memory.trigger import sanitize_query
+from dxkuma_agent.memory.write import write_profile
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round
 from dxkuma_agent.runner.transaction import RoundTransaction
+from dxkuma_agent.storage.memory_read import SqlMemory
 
 MCP_SERVER = "agent"
 
@@ -40,6 +46,12 @@ class SdkRoundExecutor:
         max_turns: int,
         persona_path: Path | None = None,
         sandbox: dict[str, Any] | None = None,
+        memory: SqlMemory | None = None,
+        embedder: Any = None,
+        recall_weights: RecallWeights | None = None,
+        search_pool: int = 20,
+        search_chars: int = 200,
+        db: Any = None,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -48,6 +60,12 @@ class SdkRoundExecutor:
         self._max_turns = max_turns
         self._persona = load_persona(persona_path)
         self._sandbox = sandbox
+        self._memory = memory
+        self._embedder = embedder
+        self._weights = recall_weights or RecallWeights()
+        self._search_pool = search_pool
+        self._search_chars = search_chars
+        self._db = db
 
     async def execute(
         self,
@@ -55,6 +73,7 @@ class SdkRoundExecutor:
         events: list[InboundEvent],
         tx: RoundTransaction,
         note: str | None = None,
+        preamble: str = "",
     ) -> None:
         sender: ReplySender = self._sender_for(events[0].transport)
         sent_ids: dict[str, str] = {}
@@ -111,10 +130,131 @@ class SdkRoundExecutor:
             {
                 "type": "object",
                 "properties": {
-                    "events": {"type": "array", "items": {"type": "object"}},
-                    "facts": {"type": "array", "items": {"type": "object"}},
-                    "relations": {"type": "array", "items": {"type": "object"}},
-                    "knowledge": {"type": "array", "items": {"type": "object"}},
+                    "events": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "participants": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": "消息里明确点名者的 user_id",
+                                },
+                                "resolved_subject": {
+                                    "type": ["string", "null"],
+                                    "description": "代词可确定时填 user_id，否则 null",
+                                },
+                                "description": {"type": "string"},
+                                "occurred_at": {
+                                    "type": "string",
+                                    "description": "ISO 8601，真实发生时间",
+                                },
+                                "quotes": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
+                                "importance": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 10,
+                                },
+                                "sensitivity": {
+                                    "type": "string",
+                                    "enum": ["normal", "sensitive"],
+                                    "description": "不确定是否敏感时填 sensitive",
+                                },
+                                "mood": {
+                                    "type": "array",
+                                    "items": {"type": "number"},
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                },
+                            },
+                            "required": ["description"],
+                        },
+                    },
+                    "facts": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "user_id": {"type": ["string", "null"]},
+                                "resolved_subject": {
+                                    "type": ["string", "null"],
+                                    "description": "user_id 只为 null 时才用",
+                                },
+                                "key": {"type": "string"},
+                                "value": {"type": "string"},
+                                "confidence": {"type": "number"},
+                                "importance": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 10,
+                                },
+                                "sensitivity": {
+                                    "type": "string",
+                                    "enum": ["normal", "sensitive"],
+                                },
+                            },
+                            "required": ["key", "value"],
+                        },
+                    },
+                    "relations": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "label": {
+                                    "type": "string",
+                                    "description": "关系的简短标签，如 同事/邻居",
+                                },
+                                "user_a_id": {"type": ["string", "null"]},
+                                "resolved_subject_a": {"type": ["string", "null"]},
+                                "user_b_id": {"type": ["string", "null"]},
+                                "resolved_subject_b": {"type": ["string", "null"]},
+                                "familiarity": {"type": "number"},
+                                "trust": {"type": "number"},
+                                "affinity": {"type": "number"},
+                                "tension": {"type": "number"},
+                                "knowing": {"type": "boolean"},
+                                "evidence": {"type": "string"},
+                            },
+                        },
+                    },
+                    "knowledge": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "trigger_keywords": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
+                                "content": {"type": "string"},
+                                "importance": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 10,
+                                },
+                                "sensitivity": {
+                                    "type": "string",
+                                    "enum": ["normal", "sensitive"],
+                                },
+                            },
+                            "required": ["trigger_keywords", "content"],
+                        },
+                    },
+                    "aliases": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "alias": {"type": "string"},
+                                "user_id": {"type": "string"},
+                            },
+                            "required": ["alias", "user_id"],
+                        },
+                    },
                     "sent": {
                         "type": "array",
                         "items": {
@@ -127,9 +267,62 @@ class SdkRoundExecutor:
                             "required": ["message_id"],
                         },
                     },
-                    "actions": {"type": "array", "items": {"type": "object"}},
-                    "intents": {"type": "array", "items": {"type": "object"}},
-                    "resolved_subject": {"type": ["string", "null"]},
+                    "actions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "tool_name": {"type": "string"},
+                                "args_digest": {"type": "string"},
+                                "result_digest": {"type": "string"},
+                            },
+                            "required": ["tool_name"],
+                        },
+                    },
+                    "interaction_polarity": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1,
+                        "description": "本批整体对情绪的极性，寻常为 0",
+                    },
+                    "speaker_polarity": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "user_id": {"type": "string"},
+                                "value": {"type": "number"},
+                            },
+                            "required": ["user_id", "value"],
+                        },
+                    },
+                    "speaker_conflict": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "user_id": {"type": "string"},
+                                "value": {"type": "number"},
+                            },
+                            "required": ["user_id", "value"],
+                        },
+                    },
+                    "intents": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "content": {"type": "string"},
+                                "fire_at": {"type": ["string", "null"]},
+                                "context_mode": {"type": "boolean"},
+                            },
+                            "required": ["content"],
+                        },
+                    },
+                    "resolved_subject": {
+                        "type": ["string", "null"],
+                        "description": "可选的整批兜底；逐条字段优先",
+                    },
                 },
             },
         )
@@ -142,6 +335,127 @@ class SdkRoundExecutor:
                 return fail(str(exc))
             dirty = False
             return ok("commit 成功")
+
+        @tool(
+            "search_memory",
+            f"按语义搜索过去事件。query 是一句简短意图，≤{self._search_chars} 字。",
+            {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        )
+        async def search_memory(args: dict[str, Any]) -> dict[str, Any]:
+            if self._memory is None or self._embedder is None:
+                return fail("记忆检索暂时不可用")
+            query = sanitize_query(str(args.get("query", "")), self._search_chars)
+            if not query:
+                return fail("query 不能为空")
+            try:
+                vector = (await self._embedder.embed([query]))[0]
+                hits = await self._memory.recall(
+                    events[-1].chat,
+                    events[-1].sender_id,
+                    vector,
+                    limit=self._search_pool,
+                    pool=self._search_pool,
+                    weights=self._weights,
+                )
+            except Exception:
+                return fail("记忆检索暂时不可用")
+            return ok(
+                json.dumps(
+                    {
+                        "hits": [
+                            {
+                                "content": h.description,
+                                "time": h.occurred_at.isoformat(),
+                                "importance": h.importance,
+                            }
+                            for h in hits
+                        ]
+                    },
+                    ensure_ascii=False,
+                )
+            )
+
+        @tool(
+            "update_profile",
+            "用户明确纠正/陈述画像时调用；直接生效为权威事实。",
+            {
+                "type": "object",
+                "properties": {
+                    "key": {"type": "string"},
+                    "value": {"type": "string"},
+                    "user_id": {"type": "string"},
+                    "sensitive": {"type": "boolean"},
+                    "category": {"type": "string"},
+                },
+                "required": ["key", "value"],
+            },
+        )
+        async def update_profile(args: dict[str, Any]) -> dict[str, Any]:
+            if self._db is None:
+                return fail("画像暂时不可用")
+            try:
+                await write_profile(
+                    self._db,
+                    user_id=str(args.get("user_id") or events[-1].sender_id),
+                    key=str(args.get("key", "")),
+                    value=str(args.get("value", "")),
+                    chat_id=str(events[-1].chat),
+                    round_id=round.id,
+                    sensitivity=(
+                        Sensitivity.SENSITIVE
+                        if args.get("sensitive")
+                        else Sensitivity.NORMAL
+                    ),
+                    category=args.get("category"),
+                )
+            except ValueError as exc:
+                return fail(str(exc))
+            return ok("已更新画像")
+
+        @tool(
+            "lookup_relation",
+            "查某人的关系标签；不确定是否认识时用。",
+            {
+                "type": "object",
+                "properties": {"user_id": {"type": "string"}},
+                "required": ["user_id"],
+            },
+        )
+        async def lookup_relation(args: dict[str, Any]) -> dict[str, Any]:
+            if self._memory is None:
+                return fail("关系暂时不可用")
+            user_id = str(args.get("user_id", ""))
+            if not user_id:
+                return fail("user_id 为空")
+            if user_id == events[-1].sender_id:
+                return fail("不能查聊天对象自己")
+            edges = await self._memory.edges_for(user_id)
+            visible = [
+                {"label": e["label"] or "认识", "knowing": e["knowing"]}
+                for e in edges
+                if e["sensitivity"] != "sensitive"
+                or e["source_ctx"] == str(events[-1].chat)
+            ]
+            return ok(json.dumps({"edges": visible}, ensure_ascii=False))
+
+        tools = [reply, commit_memory]
+        allowed = [
+            f"mcp__{MCP_SERVER}__reply",
+            f"mcp__{MCP_SERVER}__commit_memory",
+        ]
+        if self._memory is not None:
+            tools.append(lookup_relation)
+            allowed.append(f"mcp__{MCP_SERVER}__lookup_relation")
+        if self._db is not None:
+            tools.append(update_profile)
+            allowed.append(f"mcp__{MCP_SERVER}__update_profile")
+        if self._memory is not None and self._embedder is not None:
+            tools.append(search_memory)
+            allowed.append(f"mcp__{MCP_SERVER}__search_memory")
 
         counter = round.counter
         brake_layer2 = {"denied": 0}
@@ -181,16 +495,13 @@ class SdkRoundExecutor:
                 await tx.degrade("no_commit")
             return {}
 
-        server = create_sdk_mcp_server(MCP_SERVER, tools=[reply, commit_memory])
+        server = create_sdk_mcp_server(MCP_SERVER, tools=tools)
         options = ClaudeAgentOptions(
             cli_path=self._cc_bin,
             setting_sources=[],
             system_prompt=build_system_prompt(self._persona, failure_note=note),
             tools=[],
-            allowed_tools=[
-                f"mcp__{MCP_SERVER}__reply",
-                f"mcp__{MCP_SERVER}__commit_memory",
-            ],
+            allowed_tools=allowed,
             mcp_servers={MCP_SERVER: server},
             permission_mode="auto",
             model=self._model,
@@ -205,7 +516,9 @@ class SdkRoundExecutor:
 
         timed_out = False
         async with ClaudeSDKClient(options=options) as client:
-            await client.query(render_batch(events))
+            batch = render_batch(events)
+            prompt = f"{preamble}\n\n{batch}" if preamble else batch
+            await client.query(prompt)
             loop = asyncio.get_running_loop()
             deadline = loop.time() + self._wall
             stream = client.receive_response()

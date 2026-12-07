@@ -1,12 +1,16 @@
 from datetime import datetime
 
+from sqlalchemy import select
+
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
-from dxkuma_agent.memory.commit import CommitPayload, SentEntry
+from dxkuma_agent.memory.commit import CommitPayload, EventEntry, SentEntry
 from dxkuma_agent.memory.sent_log import InMemorySentLog
 from dxkuma_agent.ops.audit import MemoryAudit
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.runner.state import Round
 from dxkuma_agent.runner.transaction import RoundTransaction
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import event as event_t
 
 
 def event() -> InboundEvent:
@@ -26,11 +30,19 @@ class Committer:
         events: list[InboundEvent],
         tx: RoundTransaction,
         note: str | None = None,
+        preamble: str = "",
     ) -> None:
         key = await tx.send("hey")
         await tx.sent(key, "out1")
         await tx.commit(
             CommitPayload(
+                events=[
+                    EventEntry(
+                        participants=["u1"],
+                        description="hey",
+                        occurred_at=datetime.now(),
+                    )
+                ],
                 sent=[
                     SentEntry(
                         message_id="out1",
@@ -38,7 +50,7 @@ class Committer:
                         chat_id=round.chat_id,
                         sent_at=datetime.now(),
                     )
-                ]
+                ],
             )
         )
 
@@ -50,6 +62,7 @@ class Slow:
         events: list[InboundEvent],
         tx: RoundTransaction,
         note: str | None = None,
+        preamble: str = "",
     ) -> None:
         import asyncio
 
@@ -85,6 +98,7 @@ def service(
     wall: float = 5,
     embedder=None,
     vectors=None,
+    db=None,
 ) -> tuple[RoundService, MemoryAudit]:
     audit = MemoryAudit()
     return (
@@ -100,6 +114,7 @@ def service(
             embedder=embedder,
             vectors=vectors,
             embed_batch_limit=2,
+            db=db,
         ),
         audit,
     )
@@ -124,22 +139,37 @@ async def test_wall_clock_degrades() -> None:
 
 
 async def test_commit_embeds_then_archives() -> None:
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
     emb, vec = FakeEmbedder(), FakeVectors()
-    svc, audit = service(Committer(), embedder=emb, vectors=vec)
-    await svc.submit(event())
-    await svc._dispatcher.join()
-    assert emb.calls == [["hey"]]
-    assert vec.rows[0][1].endswith(":sent:0")
-    assert vec.rows[0][3]["kind"] == "sent"
+    svc, audit = service(Committer(), embedder=emb, vectors=vec, db=db)
+    try:
+        await svc.submit(event())
+        await svc._dispatcher.join()
+        async with db.session() as s:
+            embedded = (await s.execute(select(event_t.c.embedded))).scalar_one()
+    finally:
+        await db.dispose()
+    assert embedded is True
+    assert emb.calls[0] == ["hey"]
+    episodic = [r for r in vec.rows if r[0] == "episodic"]
+    assert episodic and episodic[0][1].endswith(":event:0")
+    assert episodic[0][3]["kind"] == "event"
+    assert any(r[0] == "checkpoint" for r in vec.rows)
     assert audit.rows[-1]["kind"] == "round_archived"
 
 
 async def test_embed_failure_degrades_but_archives() -> None:
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
     svc, audit = service(
-        Committer(), embedder=FakeEmbedder(fail=True), vectors=FakeVectors()
+        Committer(), embedder=FakeEmbedder(fail=True), vectors=FakeVectors(), db=db
     )
-    await svc.submit(event())
-    await svc._dispatcher.join()
+    try:
+        await svc.submit(event())
+        await svc._dispatcher.join()
+    finally:
+        await db.dispose()
     kinds = [r["kind"] for r in audit.rows]
     assert "ingest_degraded" in kinds
     assert kinds[-1] == "round_archived"

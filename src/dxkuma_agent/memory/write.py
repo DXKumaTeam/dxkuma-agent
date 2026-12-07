@@ -1,0 +1,599 @@
+"""commit 负载落库（单事务；fail-closed 回指与敏感）。"""
+
+from __future__ import annotations
+
+import unicodedata
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+from dxkuma_agent.memory.commit import CommitPayload, KnowledgeEntry, Sensitivity
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import (
+    action as action_t,
+)
+from dxkuma_agent.storage.tables import (
+    affect_fast as affect_t,
+)
+from dxkuma_agent.storage.tables import (
+    alias as alias_t,
+)
+from dxkuma_agent.storage.tables import (
+    event as event_t,
+)
+from dxkuma_agent.storage.tables import (
+    event_participants as part_t,
+)
+from dxkuma_agent.storage.tables import (
+    fact as fact_t,
+)
+from dxkuma_agent.storage.tables import (
+    intent as intent_t,
+)
+from dxkuma_agent.storage.tables import (
+    knowledge as knowledge_t,
+)
+from dxkuma_agent.storage.tables import (
+    relation as relation_t,
+)
+from dxkuma_agent.storage.tables import (
+    relationship_axes as axes_t,
+)
+
+ALIAS_KEYS = {"称呼", "名字", "昵称", "alias", "name", "nickname"}
+SENSITIVE_KEYS = {
+    "health",
+    "健康",
+    "address",
+    "住址",
+    "地址",
+    "financial",
+    "财务",
+    "relationship_status",
+    "感情",
+    "感情状态",
+}
+PRONOUNS = {
+    "他",
+    "她",
+    "它",
+    "他们",
+    "她们",
+    "那个人",
+    "这个人",
+    "对方",
+    "有人",
+    "某人",
+}
+PERSONA = "default"
+
+
+@dataclass(slots=True)
+class WriteReport:
+    events: int = 0
+    facts: int = 0
+    relations: int = 0
+    knowledge: int = 0
+    aliases: int = 0
+    intents: int = 0
+    actions: int = 0
+    dropped: int = 0
+
+
+def _norm(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).split())
+
+
+def _sensitive(flag: Sensitivity, category: str | None, key: str = "") -> str:
+    if category and category.strip():
+        return Sensitivity.SENSITIVE.value
+    if key and _norm(key).casefold() in SENSITIVE_KEYS:
+        return Sensitivity.SENSITIVE.value
+    return flag.value
+
+
+def _resolve(value: str | None) -> str | None:
+    if value is None:
+        return None
+    text = _norm(value)
+    if not text or text in PRONOUNS or len(text) > 128 or " " in text:
+        return None
+    return text
+
+
+def _subject(structural: str | None, resolved: str | None) -> str | None:
+    return _resolve(structural) or _resolve(resolved)
+
+
+def _insert(s, table):
+    """按当前 session 的方言造 insert。"""
+    factory = pg_insert if s.get_bind().dialect.name == "postgresql" else sqlite_insert
+    return factory(table)
+
+
+async def _alias(
+    s,
+    *,
+    scope: str,
+    scope_id: str,
+    alias: str,
+    user_id: str,
+    chat_id: str,
+    round_id: str,
+) -> bool:
+    alias = _norm(alias)
+    if not alias or alias == user_id or len(alias) > 128:
+        return False
+    await s.execute(
+        _insert(s, alias_t)
+        .values(
+            id=uuid_hex(alias, scope, scope_id),
+            chat_id=chat_id,
+            scope=scope,
+            scope_id=scope_id,
+            alias=alias,
+            user_id=user_id,
+            round_id=round_id,
+        )
+        .on_conflict_do_update(
+            index_elements=[alias_t.c.scope, alias_t.c.scope_id, alias_t.c.alias],
+            set_={"user_id": user_id, "round_id": round_id},
+        )
+    )
+    return True
+
+
+def uuid_hex(*parts: str) -> str:
+    import uuid
+
+    return uuid.uuid5(uuid.NAMESPACE_OID, "|".join(parts)).hex
+
+
+async def _merge_knowledge(s, chat_id: str, k: KnowledgeEntry, *, round_id: str) -> int:
+    rows = (
+        await s.execute(
+            select(
+                knowledge_t.c.id,
+                knowledge_t.c.trigger_keywords,
+                knowledge_t.c.sensitivity,
+                knowledge_t.c.sensitive_category,
+                knowledge_t.c.importance,
+                knowledge_t.c.canonical_meaning,
+            ).where(knowledge_t.c.chat_id == chat_id)
+        )
+    ).all()
+    want = {_norm(x) for x in k.trigger_keywords if _norm(x)}
+    best: tuple[int, str] | None = None
+    for row in rows:
+        overlap = len(want & {_norm(x) for x in row.trigger_keywords or []})
+        if overlap and (best is None or overlap > best[0]):
+            best = (overlap, row.id)
+    sensitive = _sensitive(k.sensitivity, None)
+    if best is None:
+        await s.execute(
+            knowledge_t.insert().values(
+                id=k.id,
+                chat_id=chat_id,
+                trigger_keywords=sorted(want),
+                canonical_meaning=k.content,
+                importance=k.importance,
+                sensitivity=sensitive,
+                source_ctx=chat_id,
+                round_id=round_id,
+            )
+        )
+        return 1
+    row = next(r for r in rows if r.id == best[1])
+    await s.execute(
+        knowledge_t.update()
+        .where(knowledge_t.c.id == best[1])
+        .values(
+            trigger_keywords=sorted(
+                {_norm(x) for x in row.trigger_keywords or [] if _norm(x)} | want
+            ),
+            canonical_meaning=k.content or row.canonical_meaning,
+            importance=max(row.importance or 0, k.importance),
+            sensitivity=(
+                Sensitivity.SENSITIVE.value
+                if Sensitivity.SENSITIVE.value in (row.sensitivity, sensitive)
+                else Sensitivity.NORMAL.value
+            ),
+            round_id=round_id,
+        )
+    )
+    return 1
+
+
+async def _axes(s, user_id: str, *, sensitive: bool) -> None:
+    ins = _insert(s, axes_t)
+    today = date.today()
+    await s.execute(
+        ins.values(
+            persona=PERSONA, user_id=user_id, updated_at=datetime.now(UTC)
+        ).on_conflict_do_nothing(index_elements=[axes_t.c.persona, axes_t.c.user_id])
+    )
+    row = (
+        (
+            await s.execute(
+                select(axes_t).where(
+                    axes_t.c.persona == PERSONA, axes_t.c.user_id == user_id
+                )
+            )
+        )
+        .mappings()
+        .one()
+    )
+    last = row["last_familiarity_date"]
+    count = row["familiarity_day_count"] if last == today else 0
+    delta = 0.05 * (0.5**count)
+    values: dict = {
+        "familiarity": min(1.0, row["familiarity"] + delta),
+        "last_familiarity_date": today,
+        "familiarity_day_count": count + 1,
+        "updated_at": datetime.now(UTC),
+    }
+    if sensitive:
+        values["trust"] = min(1.0, row["trust"] + 0.02)
+    await s.execute(
+        axes_t.update()
+        .where(axes_t.c.persona == PERSONA, axes_t.c.user_id == user_id)
+        .values(**values)
+    )
+
+
+async def write_commit(
+    db: Database,
+    payload: CommitPayload,
+    chat_id: str,
+    *,
+    round_id: str = "",
+    senders: list[tuple[str, str]] | None = None,
+) -> WriteReport:
+    report = WriteReport()
+    touched: set[str] = set()
+    async with db.session() as s:
+        for e in payload.events:
+            participants = list(
+                dict.fromkeys(x for x in (_resolve(p) for p in e.participants) if x)
+            )
+            resolved = _resolve(e.resolved_subject)
+            if resolved and resolved not in participants:
+                participants.append(resolved)
+            sens = _sensitive(e.sensitivity, None)
+            occurs = e.occurred_at
+            if occurs.tzinfo is None:
+                occurs = occurs.replace(tzinfo=UTC)
+            await s.execute(
+                event_t.insert().values(
+                    id=e.id,
+                    chat_id=chat_id,
+                    participants=participants,
+                    description=e.description,
+                    quotes=e.quotes,
+                    importance=e.importance,
+                    sensitivity=sens,
+                    source_ctx=chat_id,
+                    mood=list(e.mood) if e.mood else None,
+                    occurred_at=occurs,
+                    round_id=round_id,
+                    archived=False,
+                    embedded=False,
+                )
+            )
+            for user_id in participants:
+                await s.execute(
+                    _insert(s, part_t)
+                    .values(event_id=e.id, user_id=user_id)
+                    .on_conflict_do_nothing()
+                )
+            report.events += 1
+
+        for f in payload.facts:
+            user_id = _subject(f.user_id, f.resolved_subject)
+            if not user_id:
+                report.dropped += 1
+                continue
+            sens = _sensitive(f.sensitivity, None, f.key)
+            old = (
+                await s.execute(
+                    select(fact_t.c.sensitivity)
+                    .where(
+                        fact_t.c.scope == "user",
+                        fact_t.c.scope_id == user_id,
+                        fact_t.c.key == f.key,
+                        fact_t.c.status == "tentative",
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if old == Sensitivity.SENSITIVE.value:
+                sens = Sensitivity.SENSITIVE.value
+            stmt = _insert(s, fact_t).values(
+                id=f.id,
+                user_id=user_id,
+                scope="user",
+                scope_id=user_id,
+                key=f.key,
+                value=f.value,
+                confidence=f.confidence,
+                importance=f.importance,
+                status="tentative",
+                sensitivity=sens,
+                source_ctx=chat_id,
+                round_id=round_id,
+            )
+            await s.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[
+                        fact_t.c.scope,
+                        fact_t.c.scope_id,
+                        fact_t.c.key,
+                        fact_t.c.status,
+                    ],
+                    set_={
+                        "value": f.value,
+                        "confidence": f.confidence,
+                        "importance": f.importance,
+                        "sensitivity": sens,
+                        "source_ctx": chat_id,
+                        "round_id": round_id,
+                        "updated_at": datetime.now(UTC),
+                    },
+                )
+            )
+            # sensitive 粘性：已有 sensitive 不被洗白
+            await s.execute(
+                fact_t.update()
+                .where(
+                    fact_t.c.scope == "user",
+                    fact_t.c.scope_id == user_id,
+                    fact_t.c.key == f.key,
+                    fact_t.c.status == "tentative",
+                    fact_t.c.sensitivity == Sensitivity.SENSITIVE.value,
+                )
+                .values(sensitivity=Sensitivity.SENSITIVE.value)
+            )
+            report.facts += 1
+            touched.add(user_id)
+            if sens == Sensitivity.SENSITIVE.value:
+                await _axes(s, user_id, sensitive=True)
+            if _norm(f.key).casefold() in ALIAS_KEYS:
+                if await _alias(
+                    s,
+                    scope="user",
+                    scope_id=user_id,
+                    alias=f.value,
+                    user_id=user_id,
+                    chat_id=chat_id,
+                    round_id=round_id,
+                ):
+                    report.aliases += 1
+
+        for r in payload.relations:
+            a = _subject(r.user_a_id, r.resolved_subject_a)
+            b = _subject(r.user_b_id, r.resolved_subject_b)
+            if not a or not b or a == b:
+                report.dropped += 1
+                continue
+            a, b = sorted((a, b))
+            sens = _sensitive(Sensitivity.NORMAL, None)
+            values = {
+                "familiarity": r.familiarity,
+                "trust": r.trust,
+                "affinity": r.affinity,
+                "tension": r.tension,
+                "knowing": r.knowing,
+                "sensitivity": sens,
+                "source_ctx": chat_id,
+                "round_id": round_id,
+            }
+            stmt = _insert(s, relation_t).values(
+                id=r.id,
+                user_a=a,
+                user_b=b,
+                label=_norm(r.label) or _norm(r.evidence) or "未知",
+                **values,
+            )
+            await s.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[
+                        relation_t.c.user_a,
+                        relation_t.c.user_b,
+                        relation_t.c.label,
+                    ],
+                    set_={
+                        **values,
+                        "evidence": r.evidence or "",
+                    },
+                )
+            )
+            report.relations += 1
+
+        for k in payload.knowledge:
+            report.knowledge += await _merge_knowledge(s, chat_id, k, round_id=round_id)
+
+        for a in payload.aliases:
+            user_id = _resolve(a.user_id)
+            if not user_id:
+                report.dropped += 1
+                continue
+            if await _alias(
+                s,
+                scope="user",
+                scope_id=user_id,
+                alias=a.alias,
+                user_id=user_id,
+                chat_id=chat_id,
+                round_id=round_id,
+            ):
+                report.aliases += 1
+
+        for sender_id, sender_name in senders or []:
+            user_id = _resolve(sender_id)
+            if not user_id:
+                continue
+            scopes = [("chat", chat_id)]
+            if ":private:" in chat_id:
+                scopes.append(("user", user_id))
+            for scope, scope_id in scopes:
+                if await _alias(
+                    s,
+                    scope=scope,
+                    scope_id=scope_id,
+                    alias=sender_name,
+                    user_id=user_id,
+                    chat_id=chat_id,
+                    round_id=round_id,
+                ):
+                    report.aliases += 1
+            await _axes(s, user_id, sensitive=False)
+
+        for act in payload.actions:
+            await s.execute(
+                action_t.insert().values(
+                    id=act.id
+                    if hasattr(act, "id")
+                    else uuid_hex(round_id, act.tool_name),
+                    round_id=round_id,
+                    chat_id=chat_id,
+                    tool_name=act.tool_name,
+                    args_digest=act.args_digest,
+                    result_digest=act.result_digest,
+                )
+            )
+            report.actions += 1
+
+        for i in payload.intents:
+            await s.execute(
+                intent_t.insert().values(
+                    id=i.id,
+                    chat_id=chat_id,
+                    content=i.content,
+                    fire_at=i.fire_at,
+                    context_mode=i.context_mode,
+                )
+            )
+            report.intents += 1
+
+        # affect 最小写入（门 3 接管 energy/dominance/衰减）
+        if payload.interaction_polarity:
+            row = (
+                await s.execute(
+                    select(affect_t.c.valence).where(affect_t.c.chat_id == chat_id)
+                )
+            ).first()
+            current = row[0] if row else 0.0
+            value = max(-1.0, min(1.0, current + payload.interaction_polarity * 0.3))
+            ins = _insert(s, affect_t)
+            await s.execute(
+                ins.values(
+                    chat_id=chat_id, valence=value, energy=0.0, dominance=0.0
+                ).on_conflict_do_update(
+                    index_elements=[affect_t.c.chat_id], set_={"valence": value}
+                )
+            )
+
+        for sp in payload.speaker_polarity:
+            if not _resolve(sp.user_id):
+                continue
+            await _axes(s, sp.user_id, sensitive=False)
+            await s.execute(
+                axes_t.update()
+                .where(axes_t.c.persona == PERSONA, axes_t.c.user_id == sp.user_id)
+                .values(affinity=sa_clamp("affinity", sp.value * 0.05, -1.0, 1.0))
+            )
+
+        for sc in payload.speaker_conflict:
+            if not _resolve(sc.user_id):
+                continue
+            await _axes(s, sc.user_id, sensitive=False)
+            await s.execute(
+                axes_t.update()
+                .where(axes_t.c.persona == PERSONA, axes_t.c.user_id == sc.user_id)
+                .values(
+                    tension=sa_clamp("tension", sc.value * 0.3, 0.0, 1.0),
+                    tension_updated_at=(
+                        datetime.now(UTC) if sc.value else axes_t.c.tension_updated_at
+                    ),
+                )
+            )
+    return report
+
+
+def sa_clamp(column: str, delta: float, low: float, high: float):
+    from sqlalchemy import func
+
+    value = getattr(axes_t.c, column) + delta
+    return func.max(low, func.min(high, value))
+
+
+async def write_profile(
+    db: Database,
+    *,
+    user_id: str,
+    key: str,
+    value: str,
+    chat_id: str,
+    round_id: str,
+    sensitivity: Sensitivity = Sensitivity.NORMAL,
+    category: str | None = None,
+) -> None:
+    """用户显式纠正：直接写 confirmed，importance=10。"""
+    user = _resolve(user_id)
+    if not user:
+        raise ValueError("主体未解析")
+    sens = _sensitive(sensitivity, category, key)
+    async with db.session() as s:
+        old = (
+            await s.execute(
+                select(fact_t.c.sensitivity)
+                .where(
+                    fact_t.c.scope == "user",
+                    fact_t.c.scope_id == user,
+                    fact_t.c.key == key,
+                    fact_t.c.status == "confirmed",
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if old == Sensitivity.SENSITIVE.value:
+            sens = Sensitivity.SENSITIVE.value
+        await s.execute(
+            _insert(s, fact_t)
+            .values(
+                id=uuid_hex("profile", user, key, value),
+                user_id=user,
+                scope="user",
+                scope_id=user,
+                key=key,
+                value=value,
+                confidence=1.0,
+                importance=10,
+                status="confirmed",
+                source="user_confirmed",
+                sensitivity=sens,
+                sensitive_category=category,
+                source_ctx=chat_id,
+                round_id=round_id,
+            )
+            .on_conflict_do_update(
+                index_elements=[
+                    fact_t.c.scope,
+                    fact_t.c.scope_id,
+                    fact_t.c.key,
+                    fact_t.c.status,
+                ],
+                set_={
+                    "value": value,
+                    "importance": 10,
+                    "source": "user_confirmed",
+                    "sensitivity": sens,
+                    "source_ctx": chat_id,
+                    "round_id": round_id,
+                    "updated_at": datetime.now(UTC),
+                },
+            )
+        )

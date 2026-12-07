@@ -23,6 +23,10 @@ class Database:
         async with self._engine.begin() as conn:
             await conn.run_sync(metadata.drop_all)
 
+    @property
+    def dialect(self) -> str:
+        return self._engine.dialect.name
+
     async def dispose(self) -> None:
         await self._engine.dispose()
 

@@ -1,0 +1,153 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from dxkuma_agent.domain import ChatKey, Scope
+from dxkuma_agent.memory.commit import CommitPayload, EventEntry, FactEntry, Sensitivity
+from dxkuma_agent.memory.recall import RecallWeights
+from dxkuma_agent.memory.vectors import VectorHit
+from dxkuma_agent.memory.write import write_commit
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.memory_read import SqlMemory
+
+
+class Vecs:
+    def __init__(self) -> None:
+        self.hits: dict[str, list[VectorHit]] = {}
+
+    async def search(self, collection, vector, *, limit=10):
+        return self.hits.get("all", [])[:limit]
+
+
+@pytest.fixture
+async def db() -> Database:
+    database = Database("sqlite+aiosqlite://")
+    await database.create_all()
+    yield database
+    await database.dispose()
+
+
+def chat(scope: Scope = Scope.GROUP, native: str = "1") -> ChatKey:
+    return ChatKey("test", scope, native)
+
+
+async def add_event(
+    db,
+    desc: str,
+    *,
+    mid: str,
+    chat_id="test:group:1",
+    sens="normal",
+    days=0,
+    importance=5,
+    participants=("u1",),
+) -> str:
+    e = EventEntry(
+        participants=list(participants),
+        description=desc,
+        occurred_at=datetime.now(UTC) - timedelta(days=days),
+        sensitivity=Sensitivity.SENSITIVE
+        if sens == "sensitive"
+        else Sensitivity.NORMAL,
+        importance=importance,
+    )
+    await write_commit(db, CommitPayload(events=[e]), chat_id, round_id="r")
+    return e.id
+
+
+async def test_recall_orders_and_excludes(db: Database) -> None:
+    old = await add_event(db, "旧事", mid="m1", days=2, importance=9)
+    new = await add_event(db, "新事", mid="m2", importance=1)
+    vecs = Vecs()
+    vecs.hits["all"] = [
+        VectorHit(old, 0.9, {"id": old}),
+        VectorHit(new, 0.1, {"id": new}),
+    ]
+    mem = SqlMemory(db, vecs)
+    out = await mem.recall(
+        chat(), "u1", [1.0], limit=5, pool=10, weights=RecallWeights()
+    )
+    assert [e.description for e in out] == ["旧事", "新事"]
+    out = await mem.recall(
+        chat(),
+        "u1",
+        [1.0],
+        limit=5,
+        pool=10,
+        weights=RecallWeights(),
+        exclude={old},
+    )
+    assert [e.description for e in out] == ["新事"]
+
+
+async def test_recall_sensitive_visibility(db: Database) -> None:
+    e = await add_event(db, "秘密", mid="m1", sens="sensitive")
+    vecs = Vecs()
+    vecs.hits["all"] = [VectorHit(e, 0.5, {"id": e})]
+    mem = SqlMemory(db, vecs)
+    assert (
+        await mem.recall(
+            chat(Scope.GROUP, "2"),
+            "u9",
+            [1.0],
+            limit=5,
+            pool=5,
+            weights=RecallWeights(),
+        )
+        == []
+    )
+    assert await mem.recall(
+        chat(Scope.PRIVATE, "1"), "u1", [1.0], limit=5, pool=5, weights=RecallWeights()
+    )
+    assert await mem.recall(
+        chat(Scope.PRIVATE, "9"), "u1", [1.0], limit=5, pool=5, weights=RecallWeights()
+    )
+
+
+async def test_profiles_retention_and_visibility(db: Database) -> None:
+    await write_commit(
+        db,
+        CommitPayload(
+            facts=[
+                FactEntry(user_id="u1", key="可见", value="a"),
+                FactEntry(
+                    user_id="u1",
+                    key="秘密",
+                    value="b",
+                    sensitivity=Sensitivity.SENSITIVE,
+                ),
+            ]
+        ),
+        "test:group:1",
+        round_id="r",
+    )
+    mem = SqlMemory(db, Vecs())
+    rows = await mem.profiles(
+        ["u1"], chat(), "u1", threshold=0.0, half_life_seconds=100
+    )
+    assert [r.key for r in rows] == ["可见", "秘密"]
+    rows = await mem.profiles(
+        ["u1"], chat(Scope.GROUP, "2"), "u9", threshold=0.0, half_life_seconds=100
+    )
+    assert [r.key for r in rows] == ["可见"]
+
+
+async def test_profiles_threshold(db: Database) -> None:
+    await write_commit(
+        db,
+        CommitPayload(
+            facts=[FactEntry(user_id="u1", key="k", value="v", importance=1)]
+        ),
+        "test:group:1",
+        round_id="r",
+    )
+    mem = SqlMemory(db, Vecs())
+    rows = await mem.profiles(
+        ["u1"],
+        chat(),
+        "u1",
+        threshold=0.99,
+        half_life_seconds=1,
+        now=datetime.now(UTC) + timedelta(days=100),
+    )
+    assert rows == []

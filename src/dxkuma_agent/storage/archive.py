@@ -1,0 +1,142 @@
+"""原文分条归档：PG 权威 + checkpoint 向量。"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+
+from dxkuma_agent.memory.embedding import Embedder
+from dxkuma_agent.memory.vectors import VectorStore
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import archive as archive_t
+from dxkuma_agent.storage.tables import archive_failure as fail_t
+
+
+@dataclass(slots=True)
+class ArchiveEntry:
+    chat_id: str
+    role: str
+    content: str
+    occurred_at: datetime
+    sender_id: str | None = None
+    round_id: str | None = None
+    kind: str = "turn"
+    seq: int = 0
+
+
+def visible(entry, current_chat_id: str, private_owner: str | None) -> bool:
+    if entry.chat_id == current_chat_id:
+        return True
+    return private_owner is not None and entry.sender_id == private_owner
+
+
+async def _failure(s, chat_id: str, *, ok: bool, threshold: int) -> bool:
+    row = (await s.execute(select(fail_t).where(fail_t.c.chat_id == chat_id))).first()
+    if ok:
+        if row:
+            await s.execute(
+                fail_t.update()
+                .where(fail_t.c.chat_id == chat_id)
+                .values(count=0, failed=False, updated_at=datetime.now(UTC))
+            )
+        return False
+    count = (row.count if row else 0) + 1
+    failed = count >= threshold
+    stmt = fail_t.insert().values(chat_id=chat_id, count=count, failed=failed)
+    if row:
+        await s.execute(
+            fail_t.update()
+            .where(fail_t.c.chat_id == chat_id)
+            .values(count=count, failed=failed, updated_at=datetime.now(UTC))
+        )
+    else:
+        await s.execute(stmt)
+    return failed
+
+
+async def write_archive(
+    db: Database,
+    entries: list[ArchiveEntry],
+    *,
+    vectors: VectorStore | None = None,
+    embedder: Embedder | None = None,
+    collection: str = "checkpoint",
+    threshold: int = 3,
+) -> int:
+    if not entries:
+        return 0
+    chat_id = entries[0].chat_id
+    try:
+        async with db.session() as s:
+            for e in entries:
+                await s.execute(
+                    archive_t.insert().values(
+                        id=uuid.uuid4().hex,
+                        chat_id=e.chat_id,
+                        role=e.role,
+                        sender_id=e.sender_id,
+                        content=e.content,
+                        occurred_at=e.occurred_at,
+                        round_id=e.round_id,
+                        kind=e.kind,
+                        seq=e.seq,
+                        embedded=False,
+                    )
+                )
+        if vectors and embedder:
+            vectors_batch = await embedder.embed([e.content for e in entries])
+        else:
+            vectors_batch = []
+        if vectors and vectors_batch:
+            async with db.session() as s:
+                rows = (
+                    await s.execute(
+                        select(archive_t)
+                        .where(archive_t.c.chat_id == chat_id)
+                        .where(archive_t.c.embedded.is_(False))
+                        .order_by(archive_t.c.created_at.desc())
+                        .limit(len(entries))
+                    )
+                ).all()
+                for e, vector in zip(rows, vectors_batch, strict=False):
+                    await vectors.upsert(
+                        collection,
+                        e.id,
+                        vector,
+                        {
+                            "kind": "archive",
+                            "chat_id": e.chat_id,
+                            "role": e.role,
+                            "sender_id": e.sender_id,
+                            "occurred_at": e.occurred_at.isoformat(),
+                        },
+                    )
+                    await s.execute(
+                        archive_t.update()
+                        .where(archive_t.c.id == e.id)
+                        .values(embedded=True)
+                    )
+        async with db.session() as s:
+            await _failure(s, chat_id, ok=True, threshold=threshold)
+        return len(entries)
+    except Exception:
+        async with db.session() as s:
+            failed = await _failure(s, chat_id, ok=False, threshold=threshold)
+        if failed:
+            return len(entries)
+        raise
+
+
+async def get_archive_entries(
+    db: Database, chat_id: str, *, after: str | None = None, limit: int = 100
+) -> list:
+    async with db.session() as s:
+        q = select(archive_t).where(archive_t.c.chat_id == chat_id)
+        if after:
+            q = q.where(archive_t.c.id > after)
+        return (
+            (await s.execute(q.order_by(archive_t.c.id).limit(limit))).mappings().all()
+        )

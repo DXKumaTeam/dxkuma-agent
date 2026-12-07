@@ -62,6 +62,29 @@ class Settings:
     )
     embedding_api_key: str | None = os.environ.get("DXKUMA_EMBEDDING_API_KEY") or None
     embedding_timeout: float = _float("DXKUMA_EMBEDDING_TIMEOUT", 20.0)
+    recall_weight_recency: float = _float("DXKUMA_RECALL_WEIGHT_RECENCY", 0.3)
+    recall_weight_importance: float = _float("DXKUMA_RECALL_WEIGHT_IMPORTANCE", 0.3)
+    recall_weight_relevance: float = _float("DXKUMA_RECALL_WEIGHT_RELEVANCE", 0.4)
+    recall_weight_mood: float = _float("DXKUMA_RECALL_WEIGHT_MOOD", 0.0)
+    recall_mood_negative_scale: float = _float("DXKUMA_RECALL_MOOD_NEGATIVE_SCALE", 0.3)
+    recall_half_life_seconds: float = _float("DXKUMA_RECALL_HALF_LIFE_SECONDS", 86400.0)
+    recall_top_k: int = _int("DXKUMA_RECALL_TOP_K", 5)
+    recall_candidate_pool: int = _int("DXKUMA_RECALL_CANDIDATE_POOL", 20)
+    snapshot_max_chars: int = _int("DXKUMA_SNAPSHOT_MAX_CHARS", 6000)
+    knowledge_max_per_turn: int = _int("DXKUMA_KNOWLEDGE_MAX_PER_TURN", 5)
+    recent_event_days: int = _int("DXKUMA_RECENT_EVENT_DAYS", 7)
+    profile_retention_threshold: float = _float(
+        "DXKUMA_PROFILE_RETENTION_THRESHOLD", 0.0
+    )
+    profile_retention_half_life_seconds: float = _float(
+        "DXKUMA_PROFILE_RETENTION_HALF_LIFE_SECONDS", 2592000.0
+    )
+    search_memory_chars: int = _int("DXKUMA_SEARCH_MEMORY_CHARS", 200)
+    search_memory_pool: int = _int("DXKUMA_SEARCH_MEMORY_POOL", 20)
+    archive_failure_threshold: int = _int("DXKUMA_ARCHIVE_FAILURE_THRESHOLD", 3)
+    persona_lore: list[dict[str, Any]] = field(
+        default_factory=lambda: _json("DXKUMA_PERSONA_LORE", [])
+    )
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)

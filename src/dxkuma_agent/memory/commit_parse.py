@@ -7,6 +7,7 @@ from typing import Any
 
 from dxkuma_agent.memory.commit import (
     ActionEntry,
+    AliasEntry,
     CommitPayload,
     EventEntry,
     FactEntry,
@@ -15,6 +16,7 @@ from dxkuma_agent.memory.commit import (
     RelationEntry,
     Sensitivity,
     SentEntry,
+    SpeakerPolarity,
 )
 
 
@@ -42,12 +44,14 @@ def parse_payload(
 ) -> CommitPayload:
     """sent_ids: 本回合 message_id → content，模型只需回 id。"""
     p = CommitPayload(resolved_subject=data.get("resolved_subject"))
+    fallback = p.resolved_subject
     for e in data.get("events", []):
         p.events.append(
             EventEntry(
                 participants=[str(x) for x in e.get("participants", [])],
                 description=str(e.get("description", "")),
                 occurred_at=_time(e.get("occurred_at")),
+                resolved_subject=e.get("resolved_subject") or fallback,
                 quotes=[str(q) for q in e.get("quotes", [])],
                 importance=int(e.get("importance", 5)),
                 sensitivity=_sens(e.get("sensitivity")),
@@ -58,18 +62,23 @@ def parse_payload(
     for f in data.get("facts", []):
         p.facts.append(
             FactEntry(
-                user_id=str(f.get("user_id", "")),
+                user_id=f.get("user_id"),
                 key=str(f.get("key", "")),
                 value=str(f.get("value", "")),
+                resolved_subject=f.get("resolved_subject") or fallback,
                 confidence=float(f.get("confidence", 1.0)),
+                importance=int(f.get("importance", 5)),
                 sensitivity=_sens(f.get("sensitivity")),
             )
         )
     for r in data.get("relations", []):
         p.relations.append(
             RelationEntry(
-                user_a=str(r.get("user_a", "")),
-                user_b=str(r.get("user_b", "")),
+                label=str(r.get("label", "")),
+                user_a_id=r.get("user_a_id"),
+                user_b_id=r.get("user_b_id"),
+                resolved_subject_a=r.get("resolved_subject_a"),
+                resolved_subject_b=r.get("resolved_subject_b"),
                 familiarity=r.get("familiarity"),
                 trust=r.get("trust"),
                 affinity=r.get("affinity"),
@@ -116,5 +125,18 @@ def parse_payload(
                 fire_at=_time(fire) if fire else None,
                 context_mode=bool(i.get("context_mode", False)),
             )
+        )
+    for a in data.get("aliases", []):
+        p.aliases.append(
+            AliasEntry(alias=str(a.get("alias", "")), user_id=str(a.get("user_id", "")))
+        )
+    p.interaction_polarity = float(data.get("interaction_polarity") or 0.0)
+    for sp in data.get("speaker_polarity", []):
+        p.speaker_polarity.append(
+            SpeakerPolarity(str(sp.get("user_id", "")), float(sp.get("value") or 0.0))
+        )
+    for sc in data.get("speaker_conflict", []):
+        p.speaker_conflict.append(
+            SpeakerPolarity(str(sc.get("user_id", "")), float(sc.get("value") or 0.0))
         )
     return p

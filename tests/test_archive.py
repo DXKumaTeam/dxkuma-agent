@@ -1,0 +1,145 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from dxkuma_agent.storage.archive import (
+    ArchiveEntry,
+    get_archive_entries,
+    visible,
+    write_archive,
+)
+from dxkuma_agent.storage.cleanup import cleanup, forget_chat
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import (
+    alias as alias_t,
+)
+from dxkuma_agent.storage.tables import (
+    archive as archive_t,
+)
+from dxkuma_agent.storage.tables import (
+    audit as audit_t,
+)
+from dxkuma_agent.storage.tables import (
+    round as round_t,
+)
+from dxkuma_agent.storage.tables import (
+    sent as sent_t,
+)
+
+
+class Emb:
+    async def embed(self, texts):
+        return [[1.0] for _ in texts]
+
+
+class Vecs:
+    def __init__(self) -> None:
+        self.rows: list[tuple[str, str, dict]] = []
+        self.deleted: list[tuple[str, str]] = []
+
+    async def upsert(self, collection, id, vector, payload):
+        self.rows.append((collection, id, payload))
+
+    async def delete(self, collection, id):
+        self.deleted.append((collection, id))
+
+
+@pytest.fixture
+async def db() -> Database:
+    database = Database("sqlite+aiosqlite://")
+    await database.create_all()
+    yield database
+    await database.dispose()
+
+
+def entry(
+    text: str, chat_id: str = "p:1", role: str = "user", sender: str | None = "u1"
+):
+    return ArchiveEntry(
+        chat_id=chat_id,
+        role=role,
+        content=text,
+        occurred_at=datetime.now(UTC),
+        sender_id=sender,
+    )
+
+
+async def test_write_one_point_per_entry(db: Database) -> None:
+    vecs = Vecs()
+    n = await write_archive(db, [entry("a"), entry("b")], vectors=vecs, embedder=Emb())
+    assert n == 2
+    assert len(vecs.rows) == 2
+    assert vecs.rows[0][0] == "checkpoint"
+    assert "sensitive" not in vecs.rows[0][2]
+    async with db.session() as s:
+        rows = (await s.execute(select(archive_t))).all()
+    assert len(rows) == 2
+
+
+async def test_archive_pagination(db: Database) -> None:
+    await write_archive(db, [entry(f"m{i}") for i in range(5)])
+    seen: list[str] = []
+    after = None
+    while True:
+        page = await get_archive_entries(db, "p:1", after=after, limit=2)
+        if not page:
+            break
+        assert len(page) <= 2
+        seen.extend(r["content"] for r in page)
+        after = page[-1]["id"]
+    assert sorted(seen) == [f"m{i}" for i in range(5)]
+
+
+def test_archive_visibility() -> None:
+    e = entry("x")
+    assert visible(e, "p:1", None)
+    assert visible(e, "g:2", "u1")
+    assert not visible(e, "g:2", "u9")
+
+
+async def test_forget_removes_short_keeps_long(db: Database) -> None:
+    await write_archive(db, [entry("a")], vectors=Vecs(), embedder=Emb())
+    async with db.session() as s:
+        await s.execute(
+            sent_t.insert().values(key="k", round_id="r", chat_id="p:1", content="x")
+        )
+        await s.execute(
+            round_t.insert().values(
+                id="r", chat_id="p:1", trigger="message", state="archived"
+            )
+        )
+        await s.execute(audit_t.insert().values(kind="x", payload={}, chat_id="p:1"))
+        await s.execute(
+            alias_t.insert().values(
+                id="a1",
+                chat_id="p:1",
+                scope="user",
+                scope_id="u1",
+                alias="甲",
+                user_id="u1",
+            )
+        )
+    vecs = Vecs()
+    counts = await forget_chat(db, vecs, "p:1")
+    assert counts["sent"] == 1 and counts["archive"] == 1
+    async with db.session() as s:
+        assert (await s.execute(select(sent_t))).all() == []
+        assert (await s.execute(select(archive_t))).all() == []
+        assert len((await s.execute(select(alias_t))).all()) == 1
+    assert vecs.deleted and vecs.deleted[0][0] == "checkpoint"
+
+
+async def test_cleanup_old_only(db: Database) -> None:
+    async with db.session() as s:
+        await s.execute(
+            audit_t.insert().values(
+                kind="old", payload={}, ts=datetime.now(UTC) - timedelta(days=40)
+            )
+        )
+        await s.execute(audit_t.insert().values(kind="new", payload={}))
+    removed = await cleanup(db, Vecs(), days=30)
+    assert removed == 1
+    async with db.session() as s:
+        rows = (await s.execute(select(audit_t.c.kind))).all()
+    assert [r[0] for r in rows] == ["new"]

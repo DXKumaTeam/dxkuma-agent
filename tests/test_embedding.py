@@ -48,10 +48,11 @@ def payload() -> CommitPayload:
     )
 
 
-async def test_batches_and_ids() -> None:
+async def test_single_batch_and_limit() -> None:
     emb, vec = Emb(), Vec()
+    pl = payload()
     n = await embed_commit(
-        payload(),
+        pl,
         round_id="r",
         chat_id="c",
         vectors=vec,
@@ -59,21 +60,18 @@ async def test_batches_and_ids() -> None:
         collection="episodic",
         batch_limit=2,
     )
-    assert n == 4
-    assert [len(c) for c in emb.calls] == [2, 2]
+    assert n == 1
+    assert [len(c) for c in emb.calls] == [1]
     assert emb.calls[0][0] == "聊了天\n引用：原话"
-    assert [r[1] for r in vec.rows] == [
-        "r:event:0",
-        "r:fact:1",
-        "r:sent:2",
-        "r:knowledge:3",
-    ]
-    assert vec.rows[0][2] == {
-        "kind": "event",
-        "chat_id": "c",
-        "round_id": "r",
-        "importance": 5,
-    }
+    assert [r[1] for r in vec.rows] == ["r:event:0"]
+    p = vec.rows[0][2]
+    assert (p["kind"], p["chat_id"], p["round_id"], p["importance"]) == (
+        "event",
+        "c",
+        "r",
+        5,
+    )
+    assert p["id"] == pl.events[0].id
 
 
 async def test_empty_payload_no_calls() -> None:

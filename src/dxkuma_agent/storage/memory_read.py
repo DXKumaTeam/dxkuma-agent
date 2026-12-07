@@ -1,0 +1,344 @@
+"""记忆读取：可见性过滤 + 四因子召回。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+
+from dxkuma_agent.domain import ChatKey
+from dxkuma_agent.memory.recall import (
+    RecallWeights,
+    age_seconds,
+    retention_weight,
+    score,
+    visible,
+)
+from dxkuma_agent.memory.vectors import VectorStore
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import (
+    affect_fast as affect_t,
+)
+from dxkuma_agent.storage.tables import (
+    event as event_t,
+)
+from dxkuma_agent.storage.tables import (
+    fact as fact_t,
+)
+from dxkuma_agent.storage.tables import (
+    intent as intent_t,
+)
+from dxkuma_agent.storage.tables import (
+    knowledge as knowledge_t,
+)
+from dxkuma_agent.storage.tables import (
+    relation as relation_t,
+)
+from dxkuma_agent.storage.tables import (
+    relationship_axes as axes_t,
+)
+from dxkuma_agent.storage.tables import (
+    sent as sent_t,
+)
+
+
+@dataclass(slots=True)
+class EventRow:
+    id: str
+    chat_id: str
+    participants: list[str]
+    description: str
+    quotes: list[str]
+    importance: int
+    sensitivity: str
+    mood: tuple[float, float] | None
+    occurred_at: datetime
+
+
+@dataclass(slots=True)
+class FactRow:
+    key: str
+    value: str
+    status: str
+    importance: int | None
+    sensitivity: str
+    source_ctx: str | None
+    scope_id: str
+    updated_at: datetime
+
+
+def _event(row) -> EventRow:
+    mood = row.mood if isinstance(row.mood, list | tuple) else None
+    return EventRow(
+        id=row.id,
+        chat_id=row.chat_id,
+        participants=list(row.participants or []),
+        description=row.description,
+        quotes=list(row.quotes or []),
+        importance=row.importance,
+        sensitivity=row.sensitivity,
+        mood=(float(mood[0]), float(mood[1])) if mood else None,
+        occurred_at=row.occurred_at,
+    )
+
+
+def is_visible(row: EventRow, chat: ChatKey, actor_id: str) -> bool:
+    return visible(
+        sensitivity=row.sensitivity,
+        source_chat_id=row.chat_id,
+        participants=row.participants,
+        current_chat_id=str(chat),
+        current_scope=chat.scope.value,
+        actor_id=actor_id,
+    )
+
+
+class SqlMemory:
+    def __init__(self, db: Database, vectors: VectorStore) -> None:
+        self._db = db
+        self._vectors = vectors
+
+    async def profiles(
+        self,
+        user_ids: list[str],
+        chat: ChatKey,
+        actor_id: str,
+        *,
+        threshold: float,
+        half_life_seconds: float,
+        now: datetime | None = None,
+    ) -> list[FactRow]:
+        if not user_ids:
+            return []
+        now = now or datetime.now(UTC)
+        async with self._db.session() as s:
+            rows = (
+                (await s.execute(select(fact_t).where(fact_t.c.scope_id.in_(user_ids))))
+                .mappings()
+                .all()
+            )
+        out: list[FactRow] = []
+        for row in rows:
+            if not visible(
+                sensitivity=row.sensitivity,
+                source_chat_id=row.source_ctx or "",
+                participants=[row.scope_id],
+                current_chat_id=str(chat),
+                current_scope=chat.scope.value,
+                actor_id=actor_id,
+            ):
+                continue
+            weight = retention_weight(
+                age=age_seconds(row.updated_at, now),
+                importance=row.importance,
+                half_life_seconds=half_life_seconds,
+            )
+            if weight < threshold:
+                continue
+            out.append(
+                FactRow(
+                    key=row.key,
+                    value=row.value,
+                    status=row.status,
+                    importance=row.importance,
+                    sensitivity=row.sensitivity,
+                    source_ctx=row.source_ctx,
+                    scope_id=row.scope_id,
+                    updated_at=row.updated_at,
+                )
+            )
+        out.sort(key=lambda f: (f.status != "confirmed", -f.updated_at.timestamp()))
+        return out
+
+    async def knowledge(self, chat_id: str) -> list:
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(knowledge_t)
+                        .where(knowledge_t.c.chat_id == chat_id)
+                        .order_by(knowledge_t.c.created_at, knowledge_t.c.id)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+
+    async def axes(self, user_ids: list[str]) -> list:
+        if not user_ids:
+            return []
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(axes_t)
+                        .where(axes_t.c.user_id.in_(user_ids))
+                        .order_by(axes_t.c.affinity.desc(), axes_t.c.user_id)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+
+    async def edges_for(self, user_id: str, limit: int = 20) -> list:
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(relation_t)
+                        .where(
+                            relation_t.c.user_a
+                            == user_id | relation_t.c.user_b
+                            == user_id
+                        )
+                        .order_by(relation_t.c.created_at)
+                        .limit(limit)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+
+    async def edges(self, user_ids: list[str], limit: int = 10) -> list:
+        if not user_ids:
+            return []
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(relation_t)
+                        .where(
+                            relation_t.c.user_a.in_(user_ids)
+                            | relation_t.c.user_b.in_(user_ids)
+                        )
+                        .order_by(relation_t.c.created_at)
+                        .limit(limit)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+
+    async def recent_events(
+        self,
+        chat: ChatKey,
+        actor_id: str,
+        *,
+        days: int = 7,
+        limit: int = 5,
+        now: datetime | None = None,
+    ) -> list[EventRow]:
+        now = now or datetime.now(UTC)
+        async with self._db.session() as s:
+            rows = (
+                await s.execute(
+                    select(event_t)
+                    .where(event_t.c.archived.is_(False))
+                    .where(event_t.c.occurred_at >= now - timedelta(days=days))
+                    .order_by(event_t.c.occurred_at.desc())
+                    .limit(limit * 4)
+                )
+            ).all()
+        out = [e for e in map(_event, rows) if is_visible(e, chat, actor_id)]
+        out.sort(
+            key=lambda e: (
+                e.importance
+                / 10.0
+                * (0.5 ** (age_seconds(e.occurred_at, now) / 86400.0))
+            ),
+            reverse=True,
+        )
+        return out[:limit]
+
+    async def recent_sent(self, chat_id: str, limit: int = 10) -> list[str]:
+        async with self._db.session() as s:
+            rows = (
+                await s.execute(
+                    select(sent_t.c.content)
+                    .where(sent_t.c.chat_id == chat_id)
+                    .order_by(sent_t.c.created_at.desc())
+                    .limit(limit)
+                )
+            ).all()
+        return [r[0] for r in reversed(rows)]
+
+    async def current_mood(self, chat_id: str) -> tuple[float, float] | None:
+        async with self._db.session() as s:
+            row = (
+                await s.execute(
+                    select(affect_t.c.valence, affect_t.c.energy).where(
+                        affect_t.c.chat_id == chat_id
+                    )
+                )
+            ).first()
+        return (row[0], row[1]) if row else None
+
+    async def pending_intents(self, chat_id: str) -> list:
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(intent_t)
+                        .where(intent_t.c.chat_id == chat_id)
+                        .where(intent_t.c.state == "pending")
+                        .order_by(intent_t.c.created_at)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+
+    async def recall(
+        self,
+        chat: ChatKey,
+        actor_id: str,
+        vector: list[float],
+        *,
+        limit: int,
+        pool: int,
+        weights: RecallWeights,
+        current_mood: tuple[float, float] | None = None,
+        exclude: set[str] | None = None,
+        now: datetime | None = None,
+    ) -> list[EventRow]:
+        now = now or datetime.now(UTC)
+        hits = await self._vectors.search(str(chat), vector, limit=pool)
+        by_id = {str((h.payload or {}).get("id")): h.score for h in hits}
+        by_id.pop("None", None)
+        if not by_id:
+            return []
+        async with self._db.session() as s:
+            rows = (
+                await s.execute(
+                    select(event_t)
+                    .where(event_t.c.id.in_(by_id))
+                    .where(event_t.c.archived.is_(False))
+                )
+            ).all()
+        scored: list[tuple[float, EventRow]] = []
+        for row in rows:
+            e = _event(row)
+            if exclude and e.id in exclude:
+                continue
+            if not is_visible(e, chat, actor_id):
+                continue
+            scored.append(
+                (
+                    score(
+                        age_seconds=e_age(e.occurred_at, now),
+                        importance=e.importance,
+                        relevance=by_id.get(e.id, 0.0),
+                        current_mood=current_mood,
+                        tagged_mood=e.mood,
+                        weights=weights,
+                    ),
+                    e,
+                )
+            )
+        scored.sort(key=lambda x: (-x[0], -x[1].occurred_at.timestamp(), x[1].id))
+        return [e for _, e in scored[:limit]]
+
+
+def e_age(occurred_at: datetime, now: datetime) -> float:
+    return age_seconds(occurred_at, now)

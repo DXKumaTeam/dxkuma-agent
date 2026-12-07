@@ -1,0 +1,43 @@
+# 门 2 验收：记忆全量
+
+日期：2026-12-07。范围与结果记录；未完成项列出。
+
+## 范围
+
+commit 事务落库（事件/画像/关系/知识/别名/intent/action、回指 fail-closed、敏感粘性）、
+四因子召回与可见性、画像/关系/近期事件/sent/召回/触发注入快照、遗忘曲线、
+`search_memory`、`lookup_relation`、`update_profile`、原文分条 archive、`/forget` 与 30 天清理。
+
+## 证据
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 单测 | `uv run pytest -m "not contract and not integration"` | 104 passed |
+| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 6 passed（含 commit→向量→召回、敏感过滤、archive 落点） |
+| 契约（真 claude） | `uv run pytest -m contract` | 11 passed |
+| 迁移 0002 往返 | upgrade head → downgrade base | 通过（含旧库补列/回填） |
+| 静态 | `uv run ruff check .` | 通过 |
+
+## 已定行为
+
+- `resolved_subject` 二元 fail-closed：fact/relation 任一侧未解析整条丢弃；event 部分填仍写。
+  代词黑名单直接视为未解析；结构化 id 优先。
+- 敏感 fail-closed：缺失 category 视为敏感、类目键硬覆盖、upsert 粘性；查询侧敏感事件只在本
+  source chat 或该用户私聊可见。
+- 四因子纯函数、默认权重 0.3/0.3/0.4/0.0、1 天半衰期、负 valence 时 mood 项 ×0.3；
+  Qdrant 只作候选，PG 行与纯函数可见性复核后才计分。
+- 画像自然遗忘曲线（`updated_at` 锚、加法、importance=None 恒保留、默认阈值 0 关闭）。
+- Knowledge 关键词匹配、交集合并（并集/取大/敏感粘性）；lore 同引擎；每轮上限 5。
+- 别名来源：sender_name（chat scope；私聊另写 user scope）与“称呼/名字/昵称”类画像。
+- `search_memory` 尾截断 200 字、pool 20，返回 content/time/importance；异常不抛穿。
+- archive 一条一点、无 sensitive/source_ctx 字段；连续写失败 3 次后熔断并留 PG 原文。
+
+## 未完成
+
+- 真实 embedding 服务仍未接入（沿用门 1 开放项）。
+- 冷启动渐进解锁（门 3/7）未接：`search_memory` 当前始终可见。
+- 相对时间（“上周三”）未解析，`occurred_at` 只看模型显式值。
+- archive 产出方仅回合末，未接 SDK `PreCompact`；archive 未接入召回。
+- embedding 积压只留 `embedded=false`，补扫作业未写。
+- `update_profile` 的可变尾部只体现在工具结果，未单独插 system 消息。
+- 真实 QQ 冒烟。

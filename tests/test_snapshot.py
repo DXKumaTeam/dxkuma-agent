@@ -1,0 +1,81 @@
+from datetime import UTC, datetime
+
+from dxkuma_agent.memory.snapshot import SnapshotData, render_snapshot
+from dxkuma_agent.memory.trigger import match, sanitize_query
+from dxkuma_agent.storage.memory_read import EventRow, FactRow
+
+
+def test_sanitize() -> None:
+    assert sanitize_query("  你好  ") == "你好"
+    assert sanitize_query("x" * 300) == "x" * 200
+    assert sanitize_query(None) == ""
+
+
+def test_match_casefold_and_limit() -> None:
+    entries = [
+        (8, "黑话A", ["Doge"]),
+        (5, "黑话B", ["doge", "梗"]),
+        (9, "无关", ["zzz"]),
+    ]
+    assert match(entries, "今天 doge 好可爱", limit=5) == [(8, "黑话A"), (5, "黑话B")]
+    assert match(entries, "doge", limit=1) == [(8, "黑话A")]
+    assert match(entries, "没有", limit=5) == []
+
+
+def test_match_empty_keyword_ignored() -> None:
+    assert match([(1, "x", ["", " "])], "abc") == []
+
+
+def fact(key: str, value: str, status: str = "confirmed") -> FactRow:
+    return FactRow(
+        key=key,
+        value=value,
+        status=status,
+        importance=5,
+        sensitivity="normal",
+        source_ctx=None,
+        scope_id="u1",
+        updated_at=datetime.now(UTC),
+    )
+
+
+def event(desc: str) -> EventRow:
+    return EventRow(
+        id="e1",
+        chat_id="g:1",
+        participants=["u1"],
+        description=desc,
+        quotes=["原话"],
+        importance=5,
+        sensitivity="normal",
+        mood=None,
+        occurred_at=datetime.now(UTC),
+    )
+
+
+def test_snapshot_sections_order_and_tentative() -> None:
+    out = render_snapshot(
+        SnapshotData(
+            profiles=[fact("名", "甲"), fact("住", "x", "tentative")],
+            axes=[],
+            intents=[{"content": "问作业"}],
+            recent_sent=["在吗"],
+            recent_events=[event("聊了天")],
+            recalled=[event("旧事")],
+            triggers=[(5, "黑话")],
+        )
+    )
+    assert out.index("已知画像") < out.index("未结事项") < out.index("近期事件")
+    assert out.index("近期事件") < out.index("你最近发过的话") < out.index("想起")
+    assert "住: x（待确认）" in out
+    assert "引用：原话" in out
+    assert out.index("想起") < out.index("触发注入")
+
+
+def test_snapshot_budget_truncates() -> None:
+    out = render_snapshot(
+        SnapshotData(profiles=[fact(f"k{i}", "v" * 500) for i in range(10)]),
+        max_chars=300,
+    )
+    assert len(out) <= 400
+    assert "已知画像" in out

@@ -18,6 +18,13 @@ class FakeEvent:
     def model_dump(self) -> dict[str, Any]:
         return dict(self._raw)
 
+    def get_plaintext(self) -> str:
+        return "".join(
+            str(s.get("data", {}).get("text", ""))
+            for s in self._raw.get("message", [])
+            if s.get("type") == "text"
+        )
+
 
 def event() -> dict[str, Any]:
     return {

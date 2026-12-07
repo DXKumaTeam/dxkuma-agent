@@ -10,8 +10,10 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    Date,
     DateTime,
     Float,
+    ForeignKey,
     Index,
     Integer,
     MetaData,
@@ -67,25 +69,52 @@ event = Table(
     Column("quotes", JSONType, nullable=False, default=list),
     Column("importance", Integer, nullable=False, default=5),
     Column("sensitivity", String(16), nullable=False, default="normal"),
+    Column("sensitive_category", String(32)),
+    Column("source_ctx", String(128), nullable=False),
     Column("mood", JSONType),
     Column("occurred_at", DateTime(timezone=True), nullable=False),
+    Column("round_id", String(32), index=True),
     Column("archived", Boolean, nullable=False, default=False),
+    Column("embedded", Boolean, nullable=False, default=False),
     _created(),
     Index("ix_event_chat_occurred", "chat_id", "occurred_at"),
+    Index("ix_event_embedded", "embedded"),
+)
+
+event_participants = Table(
+    "event_participants",
+    metadata,
+    Column(
+        "event_id",
+        String(32),
+        ForeignKey("event.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("user_id", String(128), primary_key=True, index=True),
 )
 
 fact = Table(
     "fact",
     metadata,
     _pk(),
-    Column("user_id", String(128), nullable=False, index=True),
+    Column("user_id", String(128), index=True),
+    Column("scope", String(16), nullable=False, default="user"),
+    Column("scope_id", String(128), nullable=False, index=True),
     Column("key", String(128), nullable=False),
     Column("value", Text, nullable=False),
     Column("confidence", Float, nullable=False, default=1.0),
+    Column("importance", Integer),
+    Column("status", String(16), nullable=False, default="tentative"),
+    Column("source", String(32)),
     Column("sensitivity", String(16), nullable=False, default="normal"),
-    Column("source_chat_id", String(128)),
+    Column("sensitive_category", String(32)),
+    Column("source_ctx", String(128)),
+    Column("round_id", String(32)),
+    Column("promotion_count", Integer, nullable=False, default=0),
+    Column("promotion_last_date", Date),
     _created(),
-    UniqueConstraint("user_id", "key", name="uq_fact_user_key"),
+    _updated(),
+    UniqueConstraint("scope", "scope_id", "key", "status", name="uq_fact_scope_key"),
 )
 
 relation = Table(
@@ -94,14 +123,34 @@ relation = Table(
     _pk(),
     Column("user_a", String(128), nullable=False),
     Column("user_b", String(128), nullable=False),
+    Column("label", String(64), nullable=False, default=""),
     Column("familiarity", Float),
     Column("trust", Float),
     Column("affinity", Float),
     Column("tension", Float),
     Column("knowing", Boolean, nullable=False, default=True),
+    Column("sensitivity", String(16), nullable=False, default="normal"),
+    Column("sensitive_category", String(32)),
+    Column("source_ctx", String(128)),
+    Column("round_id", String(32)),
     Column("evidence", Text, nullable=False, default=""),
     _created(),
-    UniqueConstraint("user_a", "user_b", name="uq_relation_pair"),
+    UniqueConstraint("user_a", "user_b", "label", name="uq_relation_pair_label"),
+)
+
+relationship_axes = Table(
+    "relationship_axes",
+    metadata,
+    Column("persona", String(64), primary_key=True, default="default"),
+    Column("user_id", String(128), primary_key=True),
+    Column("familiarity", Float, nullable=False, default=0.0),
+    Column("trust", Float, nullable=False, default=0.0),
+    Column("affinity", Float, nullable=False, default=0.0),
+    Column("tension", Float, nullable=False, default=0.0),
+    Column("tension_updated_at", DateTime(timezone=True)),
+    Column("last_familiarity_date", Date),
+    Column("familiarity_day_count", Integer, nullable=False, default=0),
+    _updated(),
 )
 
 alias = Table(
@@ -109,10 +158,13 @@ alias = Table(
     metadata,
     _pk(),
     _chat(),
+    Column("scope", String(16), nullable=False, default="chat"),
+    Column("scope_id", String(128), nullable=False, index=True),
     Column("alias", String(128), nullable=False),
     Column("user_id", String(128), nullable=False),
+    Column("round_id", String(32)),
     _created(),
-    UniqueConstraint("chat_id", "alias", name="uq_alias_chat_alias"),
+    UniqueConstraint("scope", "scope_id", "alias", name="uq_alias_scope_alias"),
 )
 
 affect_fast = Table(
@@ -143,10 +195,53 @@ knowledge = Table(
     _pk(),
     _chat(),
     Column("trigger_keywords", JSONType, nullable=False),
-    Column("content", Text, nullable=False),
+    Column("canonical_meaning", Text, nullable=False),
     Column("importance", Integer, nullable=False, default=5),
     Column("sensitivity", String(16), nullable=False, default="normal"),
+    Column("sensitive_category", String(32)),
+    Column("source_ctx", String(128), nullable=False),
+    Column("round_id", String(32)),
+    Column("date", Date),
     _created(),
+    _updated(),
+)
+
+action = Table(
+    "action",
+    metadata,
+    _pk(),
+    Column("round_id", String(32), nullable=False, index=True),
+    _chat(),
+    Column("tool_name", String(128), nullable=False),
+    Column("args_digest", Text, nullable=False, default=""),
+    Column("result_digest", Text, nullable=False, default=""),
+    _created(),
+)
+
+archive = Table(
+    "archive",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("role", String(16), nullable=False),
+    Column("sender_id", String(128)),
+    Column("content", Text, nullable=False),
+    Column("occurred_at", DateTime(timezone=True), nullable=False),
+    Column("round_id", String(32)),
+    Column("kind", String(16), nullable=False, default="turn"),
+    Column("seq", Integer, nullable=False, default=0),
+    Column("embedded", Boolean, nullable=False, default=False),
+    _created(),
+    Index("ix_archive_embedded", "embedded"),
+)
+
+archive_failure = Table(
+    "archive_failure",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("count", Integer, nullable=False, default=0),
+    Column("failed", Boolean, nullable=False, default=False),
+    _updated(),
 )
 
 skill = Table(
@@ -193,6 +288,7 @@ sent = Table(
     Column("content", Text, nullable=False),
     Column("expects_reply", Boolean, nullable=False, default=False),
     _created(),
+    Index("ix_sent_chat_created", "chat_id", "created_at"),
 )
 
 round = Table(
@@ -219,6 +315,7 @@ decision = Table(
     Column("kind", String(32), nullable=False),
     Column("payload", JSONType, nullable=False),
     _created(),
+    Index("ix_decision_chat_created", "chat_id", "created_at"),
 )
 
 audit = Table(
@@ -226,6 +323,7 @@ audit = Table(
     metadata,
     Column("id", BigInteger().with_variant(Integer, "sqlite"), primary_key=True),
     Column("kind", String(64), nullable=False, index=True),
+    Column("chat_id", String(128), index=True),
     Column("ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("payload", JSONType, nullable=False),
 )

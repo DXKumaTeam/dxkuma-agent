@@ -98,3 +98,39 @@ def test_parse_payload_sensitive_and_bad_time() -> None:
     assert p.events[0].sensitivity is Sensitivity.SENSITIVE
     assert p.events[0].occurred_at.tzinfo is not None
     assert datetime.fromisoformat("2026-01-02T00:00:00+00:00").tzinfo is UTC
+
+
+def test_parse_subjects_and_aliases() -> None:
+    p = parse_payload(
+        {
+            "resolved_subject": "fallback",
+            "events": [{"participants": []}],
+            "facts": [{"key": "k", "value": "v"}],
+            "relations": [
+                {
+                    "user_a_id": "u1",
+                    "resolved_subject_b": "u2",
+                }
+            ],
+            "aliases": [{"alias": "小甲", "user_id": "u1"}],
+        },
+        chat_id="c",
+        sent_ids={},
+    )
+    assert p.events[0].resolved_subject == "fallback"
+    assert p.facts[0].user_id is None
+    assert p.facts[0].resolved_subject == "fallback"
+    assert p.relations[0].resolved_subject_b == "u2"
+    assert p.aliases[0].user_id == "u1"
+
+
+def test_parse_entry_subject_overrides_fallback() -> None:
+    p = parse_payload(
+        {
+            "resolved_subject": "top",
+            "facts": [{"key": "k", "value": "v", "resolved_subject": "own"}],
+        },
+        chat_id="c",
+        sent_ids={},
+    )
+    assert p.facts[0].resolved_subject == "own"

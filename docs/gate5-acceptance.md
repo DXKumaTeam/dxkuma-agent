@@ -12,16 +12,17 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 否决闸（失败 fail-closed，conflict/judge_failed 留痕）、profile/skill/offset 三类候选写入与
 `reflected` 标记、深挖委托（ADR-0020）：后台带工具子智能体、隔离任务上下文、每 chat 单任务、
 全局并发闸、真中断取消、结果经 Callback 无门控再入全量上下文、贴纸学习（per-chat `/setsticker on|off`、去重、识别后
-独立漂移判断、失败静默）与 `search_stickers` 工具、媒体段文本降级（图片/语音/视频 URL 进批次）。
+独立漂移判断、失败静默）与 `search_stickers` 工具、媒体段文本降级（图片/语音/视频 URL 进批次）、跨平台拉取（per-user
+`/consent on|off`、平台线索候选、隔离后台任务、drift 后写画像、起点活跃/执行中可抢占）。
 
 ## 证据
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 180 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 185 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（含迁移 0005 往返） |
 | 契约（真 claude） | `uv run pytest -m contract` | 13 passed（含反思器 JSON 产出与 judge 二元判断） |
-| 迁移 0005–0008 往返 | upgrade head → downgrade base | 通过 |
+| 迁移 0005–0009 往返 | upgrade head → downgrade base | 通过 |
 | 静态 | `uv run ruff check .` | 通过 |
 
 ## 已定行为
@@ -41,6 +42,9 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 - 贴纸：默认关闭，仅私聊可开关；按 `chat_id+sticker_ref` 精确去重；识别与 judge 各一次独立调用，
   冲突/异常都静默丢弃；`search_stickers` 只有开关打开时注册，query 为空则列最近。
 - 媒体：适配器已解析的 URL/files 作为声明性行附在批次后（文本降级），不阻塞、不下载。
+- 跨平台：同意按 user 不做清库，`last_pulled_at` 撤回也保留；线索来自画像中的平台名/`@handle`；
+  24 小时间隔；起点要求 `dispatcher` 不忙，执行中私聊新消息可中断（`PREEMPTIBLE=0` 可关）；
+  每条产出过独立 judge，失败/冲突跳过；写 user scope confirmed 画像。
 - 子智能体只带任务描述+原生读写/Bash 工具集、不带人设；结果截断 4000 字，经 callback 表由
   30 秒扫描器再入，忙 chat 顺延不丢；再入回合用全量上下文并把结果附在批次之后，由主模型按
   人设组织发送（子智能体不直接说话）。
@@ -54,6 +58,8 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 - 委托运行句柄只在内存，重启会丢取消能力；`callback` 送达失败无重试计数。
 - 媒体未做原生 content block（SDK 输入仍是拼接文本），三级级联只剩文本降级；无 MediaRef 类型。
 - 贴纸学习无速率限制/后台并发闸；漂移否决不落 `drift_veto` 快照；能力位未建模，未知平台也能开。
+- 跨平台拉取未接主模型轮内决策（当前由 drive 循环直接起任务）；无工具港，抓取靠子智能体 Bash/WebFetch；
+  无关卡/频控上限，无 persona_id 维度；失败不重试。
 - 反思写 profile 一律 chat scope，未按发言人归属；漂移否决只在 decision 快照可查，无独立审计表。
 - hit-rate 尚未参与除逐次 offset 外的聚合裁决（如把 rate 直接折算为批量步长）。
 - 漂移守护、深挖委托、跨平台拉取、贴纸、多模态、`/cost`、`/why_query`。

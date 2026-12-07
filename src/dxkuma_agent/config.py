@@ -146,6 +146,12 @@ class Settings:
         "DXKUMA_CALLBACK_SCAN_INTERVAL_SECONDS", 30.0
     )
     delegate_result_chars: int = _int("DXKUMA_DELEGATE_RESULT_CHARS", 4000)
+    cross_pull_interval_seconds: float = _float(
+        "DXKUMA_CROSS_PLATFORM_PULL_INTERVAL_SECONDS", 86400.0
+    )
+    cross_pull_preemptible: bool = (
+        os.environ.get("DXKUMA_CROSS_PLATFORM_PULL_PREEMPTIBLE", "1") != "0"
+    )
     personality: str = os.environ.get("DXKUMA_PERSONALITY", "default")
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(

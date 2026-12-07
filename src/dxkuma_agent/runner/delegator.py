@@ -23,13 +23,15 @@ def sdk_runner(
     model: str | None,
     sandbox: dict[str, Any] | None,
     max_turns: int = 30,
+    system_prompt: str = SUBAGENT_PROMPT,
+    tools: list[str] | None = None,
 ) -> Runner:
     async def run(prompt: str) -> str:
         options = ClaudeAgentOptions(
             cli_path=cc_bin,
             setting_sources=[],
-            system_prompt=SUBAGENT_PROMPT,
-            allowed_tools=["Bash", "Read", "Write", "Glob", "Grep"],
+            system_prompt=system_prompt,
+            allowed_tools=tools or ["Bash", "Read", "Write", "Glob", "Grep"],
             permission_mode="auto",
             model=model,
             max_turns=max_turns,

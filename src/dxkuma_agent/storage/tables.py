@@ -410,6 +410,15 @@ recall_state = Table(
     _updated(),
 )
 
+pull_consent = Table(
+    "pull_consent",
+    metadata,
+    Column("user_id", String(128), primary_key=True),
+    Column("enabled", Boolean, nullable=False, default=False),
+    Column("last_pulled_at", DateTime(timezone=True)),
+    _updated(),
+)
+
 sticker_learning = Table(
     "sticker_learning",
     metadata,

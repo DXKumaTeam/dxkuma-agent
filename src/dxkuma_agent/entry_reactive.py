@@ -25,6 +25,7 @@ from dxkuma_agent.reflection.offset import on_outcome
 from dxkuma_agent.runner.context import load_persona
 from dxkuma_agent.runner.delegator import Delegator, sdk_runner
 from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
+from dxkuma_agent.runner.puller import PULL_PROMPT, Puller
 from dxkuma_agent.runner.recovery import recover_stale
 from dxkuma_agent.runner.reflection import ReflectionLoop
 from dxkuma_agent.runner.reflector_sdk import SdkReflector
@@ -42,6 +43,7 @@ from dxkuma_agent.storage.ingest import SqlIngestJobs
 from dxkuma_agent.storage.memory_read import SqlMemory
 from dxkuma_agent.storage.offset import SqlOffset
 from dxkuma_agent.storage.presence import SqlPresence
+from dxkuma_agent.storage.pull import SqlPull
 from dxkuma_agent.storage.rounds import SqlRoundStore
 from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.sent_log import SqlSentLog
@@ -67,6 +69,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
+    global _puller
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -105,6 +108,22 @@ async def _start() -> None:
         _stickers,
         SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model),
         load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
+    )
+    _puller = Puller(
+        _db,
+        SqlPull(_db),
+        memory,
+        sdk_runner(
+            cc_bin=SETTINGS.cc_bin,
+            model=SETTINGS.model,
+            sandbox=SETTINGS.sandbox,
+            system_prompt=PULL_PROMPT,
+            tools=["Bash", "Read", "Write", "WebFetch", "Grep", "Glob"],
+        ),
+        SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model),
+        load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
+        interval_seconds=SETTINGS.cross_pull_interval_seconds,
+        preemptible=SETTINGS.cross_pull_preemptible,
     )
     delegator = Delegator(
         SqlDelegate(_db),
@@ -290,6 +309,15 @@ async def _start() -> None:
                     platform, scope, native = chat_id.split(":", 2)
                     chat = ChatKey(platform, Scope(scope), native)
                     actor = native if scope == Scope.PRIVATE.value else ""
+                    if (
+                        _puller is not None
+                        and scope == Scope.PRIVATE.value
+                        and await _puller.maybe_start(chat, actor)
+                    ):
+                        await _drive.defer(
+                            chat_id, now=now, seconds=SETTINGS.drive_interval_seconds
+                        )
+                        continue
                     intents = await _drive.due_intents(chat_id, now)
                     path = (
                         TriggerPath.IMMEDIATE_FOLLOWUP
@@ -385,6 +413,7 @@ matcher = on_message(priority=10)
 forget_cmd = on_command("forget", priority=5)
 why_cmd = on_command("why", priority=5)
 setsticker_cmd = on_command("setsticker", priority=5)
+consent_cmd = on_command("consent", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -452,6 +481,29 @@ async def _on_setsticker(bot: Bot, event: Event) -> None:
     await setsticker_cmd.finish("已停止学习贴纸。")
 
 
+@consent_cmd.handle()
+async def _on_consent(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE:
+        await consent_cmd.finish("私聊里发 /consent on|off 才有效。")
+    arg = event.get_plaintext().strip().split(maxsplit=1)
+    value = arg[1].strip().lower() if len(arg) > 1 else ""
+    if value not in {"on", "off"}:
+        await consent_cmd.finish("用法：/consent on|off")
+    from dxkuma_agent.storage.pull import SqlPull
+
+    if _db is None:
+        await consent_cmd.finish("还没准备好。")
+    await SqlPull(_db).set(inbound.sender_id, value == "on")
+    if value == "on":
+        await consent_cmd.finish(
+            "同意后我会偶尔拉取你其他平台的公开资料写进画像；发 /consent off 随时撤回。"
+        )
+    await consent_cmd.finish("已撤回跨平台拉取同意（已写入的画像保留）。")
+
+
 @matcher.handle()
 async def _on_message(bot: Bot, event: Event) -> None:
     if _service is None:
@@ -466,6 +518,8 @@ async def _on_message(bot: Bot, event: Event) -> None:
     if not decision.passed:
         return
     inbound.transport = bot
+    if _puller and inbound.chat.scope is Scope.PRIVATE:
+        await _puller.preempt(inbound.sender_id)
     if _learner:
         _learner.submit(str(inbound.chat), sticker_refs(inbound.segments))
     if _schedule:

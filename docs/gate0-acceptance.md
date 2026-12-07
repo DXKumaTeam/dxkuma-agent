@@ -1,6 +1,6 @@
 # 门 0 验收记录
 
-> 2026-12-07。环境：Windows Server 2025、Python 3.15.2、PostgreSQL 16.16、Qdrant 1.20.3。
+> 2026-12-07。环境：Windows Server 2025、Python 3.15.2、PostgreSQL 19.0、Qdrant 1.20.3。
 
 ## 结果
 

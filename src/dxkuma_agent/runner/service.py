@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
-from dxkuma_agent.domain import ChatKey, InboundEvent
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.embedding import Embedder
 from dxkuma_agent.memory.ingest import embed_commit
 from dxkuma_agent.memory.recall import RecallWeights
@@ -124,7 +124,16 @@ class RoundService:
                 half_life_seconds=self._weights.profile_half_life_seconds,
             ),
             axes=await memory.axes(senders),
-            edges=await memory.edges(senders, limit=10),
+            edges=[
+                e
+                for e in await memory.edges(senders, limit=40)
+                if e["sensitivity"] != "sensitive"
+                or e["source_ctx"] == str(chat)
+                or (
+                    chat.scope is Scope.PRIVATE
+                    and actor_id in (e["user_a"], e["user_b"])
+                )
+            ][:10],
             intents=await memory.pending_intents(str(chat)),
             recent_events=await memory.recent_events(
                 chat,

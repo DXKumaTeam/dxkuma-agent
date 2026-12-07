@@ -249,8 +249,15 @@ grill 时核实：本条与 [issue #180](https://code.srcz.one/ProjectKuma/arise
 **issue #186 已关闭，追踪统一移到 [issue #180](https://code.srcz.one/ProjectKuma/arise/issues/180)**
 （该票 AC 已显式要求测试覆盖 tier-2 路径，避免只按字面实现贴纸学习/插句嘴而漏掉本条）。
 
+## 更新（2026-12-08）：nonebot 平行感知不做（范围裁定）
+
+本仓**不实现**本 ADR 的 nonebot 平行感知：不写 `@event_postprocessor` 采集面，不产出
+`EnvironmentSignal`/`AmbientTelemetrySignal`，tier-1 速率 EMA、tier-2 显著候选、智能体源熔断
+一并搁置。原因是没有真实事件源时这套采集只有空转成本；`ClaudeSDKClient` 回合与现有消息入口已能
+支撑已交付的能动性能力。ADR 保留全文作为将来恢复时的参考；门 4 验收把本项移出范围，不算遗留。
+
 ## 底物差异（本仓）
-- `EnvironmentSignal`/`AmbientTelemetrySignal` 由适配器 postprocessor 产出；tier-1 速率 EMA、tier-2 候选不变。
+- ~~`EnvironmentSignal`/`AmbientTelemetrySignal` 由适配器 postprocessor 产出；tier-1 速率 EMA、tier-2 候选不变。~~（2026-12-08 裁：不做，见上。）
 - 易逝不入库、智能体源熔断、隐私分型全部保留。
 
 ## 落点

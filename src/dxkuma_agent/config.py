@@ -124,6 +124,17 @@ class Settings:
     drive_time_since_min_seconds: float = _float(
         "DXKUMA_DRIVE_TIME_SINCE_MIN_SECONDS", 1800.0
     )
+    proactivity_offset_floor: float = _float("DXKUMA_PROACTIVITY_OFFSET_FLOOR", -0.2)
+    proactivity_offset_ceiling: float = _float("DXKUMA_PROACTIVITY_OFFSET_CEILING", 0.3)
+    proactivity_offset_up_step: float = _float(
+        "DXKUMA_PROACTIVITY_OFFSET_UP_STEP", 0.04
+    )
+    proactivity_offset_down_step: float = _float(
+        "DXKUMA_PROACTIVITY_OFFSET_DOWN_STEP", 0.02
+    )
+    proactivity_offset_decay_per_hour: float = _float(
+        "DXKUMA_PROACTIVITY_OFFSET_DECAY_PER_HOUR", 0.01
+    )
     personality: str = os.environ.get("DXKUMA_PERSONALITY", "default")
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(

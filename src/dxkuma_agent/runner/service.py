@@ -50,6 +50,7 @@ from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.drive import SqlDrive
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.memory_read import SqlMemory
+from dxkuma_agent.storage.offset import SqlOffset
 from dxkuma_agent.storage.presence import SqlPresence
 from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.tables import event as event_t
@@ -127,6 +128,11 @@ class RoundService:
         reconnect_partial_ratio: float = 0.5,
         override_seconds: float = 120.0,
         time_since_min: float = 1800.0,
+        offsets: SqlOffset | None = None,
+        offset_floor: float = -0.2,
+        offset_ceiling: float = 0.3,
+        offset_up: float = 0.04,
+        offset_down: float = 0.02,
     ) -> None:
         self._executor = executor
         self._sent_log = sent_log
@@ -174,6 +180,8 @@ class RoundService:
         self._partial_ratio = reconnect_partial_ratio
         self._override_seconds = override_seconds
         self._time_since_min = time_since_min
+        self._offsets = offsets
+        self._offset_bounds = (offset_floor, offset_ceiling, offset_up, offset_down)
         self._dispatcher = Dispatcher(
             self._handle,
             concurrency=concurrency,
@@ -420,7 +428,14 @@ class RoundService:
         if self._memory and actor:
             axes = await self._memory.axes([actor])
             fam = axes[0]["familiarity"] if axes else 0.0
-        g = GateInput(str(chat), kind, path, fam, affect, unlock)
+        offset = (
+            await self._offsets.get(str(chat))
+            if self._offsets and kind is GateKind.PERIODIC
+            else 0.0
+        )
+        g = GateInput(
+            str(chat), kind, path, fam, affect, unlock, reflection_offset=offset
+        )
         verdict, _ = await evaluate(
             g,
             presence=self._presence,
@@ -438,6 +453,7 @@ class RoundService:
                     "trigger_path": path.value,
                     "familiarity": round(fam, 4),
                     "unlock_level": round(unlock, 4),
+                    "reflection_offset": round(offset, 4),
                     "affect": {
                         "valence": round(affect.valence, 4),
                         "energy": round(affect.energy, 4),

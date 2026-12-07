@@ -110,6 +110,7 @@ def service(
     decisions=None,
     rng=None,
     drive=None,
+    offsets=None,
 ) -> tuple[RoundService, MemoryAudit]:
     audit = MemoryAudit()
     return (
@@ -136,6 +137,7 @@ def service(
             decisions=decisions,
             rng=rng,
             drive=drive,
+            offsets=offsets,
         ),
         audit,
     )
@@ -455,3 +457,29 @@ async def test_drive_tick_silent_defers() -> None:
     if due_at.tzinfo is None:
         due_at = due_at.replace(tzinfo=UTC)
     assert due_at > now + timedelta(seconds=100)
+
+
+async def test_gate_applies_reflection_offset() -> None:
+    from dxkuma_agent.gating.pipeline import TriggerKind, TriggerPath
+    from dxkuma_agent.memory.affect import AffectState
+    from dxkuma_agent.storage.offset import SqlOffset
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres, offsets = SqlPresence(db), SqlOffset(db)
+    try:
+        svc, _ = service(Committer(), db=db, presence=pres, offsets=offsets)
+        await pres.bump_unlock("test:private:c1", events=30)
+        await offsets.set("test:private:c1", 0.3)
+        verdict = await svc._gate(
+            event().chat,
+            "u1",
+            TriggerKind.PERIODIC,
+            TriggerPath.DRIVE_TICK,
+            unlock=0.6,
+            affect=AffectState(),
+        )
+    finally:
+        await db.dispose()
+    assert verdict.value == "silent_level1"

@@ -19,6 +19,7 @@ from dxkuma_agent.memory.embedding import HttpEmbedder
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.vectors import QdrantStore
 from dxkuma_agent.presence.unanswered import crossed
+from dxkuma_agent.reflection.offset import on_outcome
 from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
 from dxkuma_agent.runner.recovery import recover_stale
 from dxkuma_agent.runner.service import RoundService
@@ -30,6 +31,7 @@ from dxkuma_agent.storage.drive import SqlDrive
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.ingest import SqlIngestJobs
 from dxkuma_agent.storage.memory_read import SqlMemory
+from dxkuma_agent.storage.offset import SqlOffset
 from dxkuma_agent.storage.presence import SqlPresence
 from dxkuma_agent.storage.rounds import SqlRoundStore
 from dxkuma_agent.storage.schedule import SqlSchedule
@@ -52,7 +54,7 @@ _drive: SqlDrive | None = None
 @driver.on_startup
 async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
-    global _linger_task, _schedule, _drive_task, _drive
+    global _linger_task, _schedule, _drive_task, _drive, _offsets
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -83,6 +85,7 @@ async def _start() -> None:
     )
     _schedule = SqlSchedule(_db)
     _drive = SqlDrive(_db)
+    _offsets = SqlOffset(_db)
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
         cc_bin=SETTINGS.cc_bin,
@@ -148,6 +151,11 @@ async def _start() -> None:
         reconnect_partial_ratio=SETTINGS.drive_partial_ratio,
         override_seconds=SETTINGS.drive_override_seconds,
         time_since_min=SETTINGS.drive_time_since_min_seconds,
+        offsets=_offsets,
+        offset_floor=SETTINGS.proactivity_offset_floor,
+        offset_ceiling=SETTINGS.proactivity_offset_ceiling,
+        offset_up=SETTINGS.proactivity_offset_up_step,
+        offset_down=SETTINGS.proactivity_offset_down_step,
         lore=[
             (
                 int(item.get("priority", 8)),
@@ -206,6 +214,7 @@ async def _start() -> None:
 
         from dxkuma_agent.domain import ChatKey, Scope
         from dxkuma_agent.gating.pipeline import TriggerPath
+        from dxkuma_agent.reflection.offset import decay as offset_decay
 
         affect = SqlAffect(_db)
         while True:
@@ -218,6 +227,31 @@ async def _start() -> None:
                     await affect.apply_escalation(
                         attempt["chat_id"], dv=-0.05, de=-0.05
                     )
+                    if _offsets:
+                        current = await _offsets.get(attempt["chat_id"])
+                        await _offsets.set(
+                            attempt["chat_id"],
+                            on_outcome(
+                                current,
+                                landed=False,
+                                floor=SETTINGS.proactivity_offset_floor,
+                                ceiling=SETTINGS.proactivity_offset_ceiling,
+                                up_step=SETTINGS.proactivity_offset_up_step,
+                                down_step=SETTINGS.proactivity_offset_down_step,
+                            ),
+                        )
+                if _offsets:
+                    hours = SETTINGS.drive_interval_seconds / 3600
+                    for row in await _offsets.all():
+                        moved = offset_decay(
+                            row["offset"],
+                            hours=hours,
+                            per_hour=SETTINGS.proactivity_offset_decay_per_hour,
+                            floor=SETTINGS.proactivity_offset_floor,
+                            ceiling=SETTINGS.proactivity_offset_ceiling,
+                        )
+                        if moved != row["offset"]:
+                            await _offsets.set(row["chat_id"], moved)
                 for state in await _drive.due(now):
                     chat_id = state["chat_id"]
                     platform, scope, native = chat_id.split(":", 2)
@@ -310,7 +344,20 @@ async def _on_message(bot: Bot, event: Event) -> None:
         from datetime import UTC as _UTC
         from datetime import datetime as _dt
 
-        await _drive.land_latest(str(inbound.chat))
+        landed = await _drive.land_latest(str(inbound.chat))
+        if landed and _offsets:
+            current = await _offsets.get(str(inbound.chat))
+            await _offsets.set(
+                str(inbound.chat),
+                on_outcome(
+                    current,
+                    landed=True,
+                    floor=SETTINGS.proactivity_offset_floor,
+                    ceiling=SETTINGS.proactivity_offset_ceiling,
+                    up_step=SETTINGS.proactivity_offset_up_step,
+                    down_step=SETTINGS.proactivity_offset_down_step,
+                ),
+            )
         await _drive.reset(
             str(inbound.chat),
             now=_dt.now(_UTC),

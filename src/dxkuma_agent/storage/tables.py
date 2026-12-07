@@ -410,6 +410,14 @@ recall_state = Table(
     _updated(),
 )
 
+proactivity_offset = Table(
+    "proactivity_offset",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("offset", Float, nullable=False, default=0.0),
+    _updated(),
+)
+
 proactive_attempt = Table(
     "proactive_attempt",
     metadata,

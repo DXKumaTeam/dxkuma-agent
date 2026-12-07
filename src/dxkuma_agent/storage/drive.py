@@ -111,7 +111,7 @@ class SqlDrive:
             )
         return attempt_id
 
-    async def land_latest(self, chat_id: str, *, now: datetime | None = None) -> None:
+    async def land_latest(self, chat_id: str, *, now: datetime | None = None) -> bool:
         now = now or datetime.now(UTC)
         async with self._db.session() as s:
             row = (
@@ -133,6 +133,8 @@ class SqlDrive:
                     .where(att_t.c.id == row["id"])
                     .values(outcome="landed", outcome_at=now)
                 )
+                return True
+        return False
 
     async def due_attempts(self, now: datetime, *, window_seconds: float) -> list:
         cutoff = now - timedelta(seconds=window_seconds)

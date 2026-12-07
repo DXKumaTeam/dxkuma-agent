@@ -11,6 +11,8 @@ from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.recall import (
     RecallWeights,
     age_seconds,
+    mood_congruence,
+    recency_decay,
     retention_weight,
     score,
     visible,
@@ -296,6 +298,56 @@ class SqlMemory:
         return [
             FactRow(**{k: r[k] for k in FactRow.__dataclass_fields__}) for r in rows
         ]
+
+    async def explain_recall(
+        self,
+        chat: ChatKey,
+        actor_id: str,
+        vector: list[float],
+        *,
+        pool: int,
+        weights: RecallWeights,
+        current_mood: tuple[float, float] | None = None,
+        now: datetime | None = None,
+    ) -> list[dict]:
+        now = now or datetime.now(UTC)
+        hits = await self._vectors.search(str(chat), vector, limit=pool)
+        by_id = {str((h.payload or {}).get("id")): h.score for h in hits}
+        by_id.pop("None", None)
+        if not by_id:
+            return []
+        async with self._db.session() as s:
+            rows = (
+                await s.execute(
+                    select(event_t)
+                    .where(event_t.c.id.in_(by_id))
+                    .where(event_t.c.archived.is_(False))
+                )
+            ).all()
+        out = []
+        for row in rows:
+            e = _event(row)
+            if not is_visible(e, chat, actor_id):
+                continue
+            age = e_age(e.occurred_at, now)
+            dims = {
+                "recency": weights.recency
+                * recency_decay(age, weights.half_life_seconds),
+                "importance": weights.importance * (e.importance / 10.0),
+                "relevance": weights.relevance * max(0.0, by_id.get(e.id, 0.0)),
+                "mood": weights.mood * mood_congruence(current_mood, e.mood),
+            }
+            out.append(
+                {
+                    "id": e.id,
+                    "description": e.description,
+                    "occurred_at": e.occurred_at,
+                    "dimensions": dims,
+                    "total": sum(dims.values()),
+                }
+            )
+        out.sort(key=lambda x: -x["total"])
+        return out
 
     async def last_interaction(self, user_id: str) -> datetime | None:
         async with self._db.session() as s:

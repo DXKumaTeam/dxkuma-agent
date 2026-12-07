@@ -21,6 +21,7 @@ from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.vectors import QdrantStore
 from dxkuma_agent.ops.cost import render as render_cost
 from dxkuma_agent.ops.explain import explain
+from dxkuma_agent.ops.why_query import render as render_why_query
 from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
 from dxkuma_agent.runner.context import load_persona
@@ -71,7 +72,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
-    global _puller, _cost
+    global _puller, _cost, _memory, _weights
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -90,6 +91,7 @@ async def _start() -> None:
     audit = SqlAudit(_db)
     jobs = SqlIngestJobs(_db)
     memory = SqlMemory(_db, _vectors)
+    _memory = memory
     weights = RecallWeights(
         recency=SETTINGS.recall_weight_recency,
         importance=SETTINGS.recall_weight_importance,
@@ -171,6 +173,7 @@ async def _start() -> None:
             if k.strip()
         },
     )
+    _weights = weights
     _service = RoundService(
         executor,
         SqlSentLog(_db),
@@ -432,6 +435,7 @@ why_cmd = on_command("why", priority=5)
 setsticker_cmd = on_command("setsticker", priority=5)
 consent_cmd = on_command("consent", priority=5)
 cost_cmd = on_command("cost", priority=5)
+why_query_cmd = on_command("why_query", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -540,6 +544,50 @@ async def _on_cost(bot: Bot, event: Event) -> None:
         "delegate": SETTINGS.cost_cap_delegate,
     }
     await cost_cmd.finish(render_cost(await _cost.summary(), caps))
+
+
+@why_query_cmd.handle()
+async def _on_why_query(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE:
+        await why_query_cmd.finish("私聊里发 /why_query 才有效。")
+    if _memory is None or _embedder is None or _weights is None or _service is None:
+        await why_query_cmd.finish("检索还没准备好。")
+    tail = event.get_plaintext().strip()
+    tail = tail.split(maxsplit=1)[1] if len(tail.split(maxsplit=1)) > 1 else ""
+    if not tail:
+        await why_query_cmd.finish("用法：/why_query <query> [@valence,energy]")
+    query, _, mood_raw = tail.partition(" @")
+    mood = None
+    if mood_raw:
+        try:
+            v, e = [float(x) for x in mood_raw.split(",")]
+            mood = (v, e)
+        except ValueError:
+            mood = None
+    if mood is None and _db is not None:
+        state = await SqlAffect(_db).effective_fast(
+            str(inbound.chat),
+            start_hour=SETTINGS.circadian_start_hour,
+            end_hour=SETTINGS.circadian_end_hour,
+            amount=SETTINGS.circadian_amount,
+        )
+        mood = (state.valence, state.energy)
+    try:
+        vector = (await _embedder.embed([query[:200]]))[0]
+    except Exception:
+        await why_query_cmd.finish("embedding 暂时不可用。")
+    rows = await _memory.explain_recall(
+        inbound.chat,
+        inbound.sender_id,
+        vector,
+        pool=SETTINGS.recall_candidate_pool,
+        weights=_weights,
+        current_mood=mood,
+    )
+    await why_query_cmd.finish(render_why_query(rows))
 
 
 @matcher.handle()

@@ -111,3 +111,44 @@ async def test_embed_commit_into_qdrant() -> None:
         for name in (episodic, f"test_ckpt_{suffix}"):
             await store._client.delete_collection(name)
         await store.close()
+
+
+async def test_crash_recovery_on_pg() -> None:
+    """崩溃演练：悬挂 running 回合 + 重启恢复。"""
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from dxkuma_agent.ops.audit import MemoryAudit
+    from dxkuma_agent.runner.recovery import recover_stale
+    from dxkuma_agent.runner.state import Round, TriggerKind
+    from dxkuma_agent.storage.engine import Database
+    from dxkuma_agent.storage.ingest import SqlIngestJobs
+    from dxkuma_agent.storage.rounds import SqlRoundStore
+    from dxkuma_agent.storage.tables import round as round_t
+
+    alembic("upgrade", "head")
+    db = Database(PG_DSN)
+    try:
+        r = Round(chat_id="crash:1", trigger=TriggerKind.MESSAGE)
+        store = SqlRoundStore(db)
+        await store.create(r)
+        r.start(1)
+        async with db.session() as s:
+            await s.execute(
+                round_t.update()
+                .where(round_t.c.id == r.id)
+                .values(
+                    state="running",
+                    created_at=datetime.now(UTC) - timedelta(minutes=30),
+                )
+            )
+        assert await recover_stale(db, MemoryAudit()) >= 1
+        async with db.session() as s:
+            state = (
+                await s.execute(select(round_t.c.state).where(round_t.c.id == r.id))
+            ).scalar_one()
+        assert state == "failed"
+        assert await SqlIngestJobs(db).take_note("crash:1") is not None
+    finally:
+        await db.dispose()

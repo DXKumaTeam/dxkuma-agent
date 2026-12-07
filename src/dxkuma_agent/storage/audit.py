@@ -5,6 +5,8 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
+from sqlalchemy import select
+
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import audit
 
@@ -21,4 +23,18 @@ class SqlAudit:
                     ts=dt.datetime.now(dt.UTC),
                     payload=fields,
                 )
+            )
+
+    async def recent(self, limit: int = 50) -> list:
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(audit)
+                        .order_by(audit.c.ts.desc(), audit.c.id.desc())
+                        .limit(limit)
+                    )
+                )
+                .mappings()
+                .all()
             )

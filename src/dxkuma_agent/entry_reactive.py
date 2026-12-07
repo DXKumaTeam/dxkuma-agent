@@ -19,6 +19,7 @@ from dxkuma_agent.memory.embedding import HttpEmbedder
 from dxkuma_agent.memory.media import sticker_refs
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.vectors import QdrantStore
+from dxkuma_agent.ops.audit_view import render as render_audit
 from dxkuma_agent.ops.cost import render as render_cost
 from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.ops.why_query import render as render_why_query
@@ -72,7 +73,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
-    global _puller, _cost, _memory, _weights
+    global _puller, _cost, _memory, _weights, _audit
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -89,6 +90,7 @@ async def _start() -> None:
             timeout=SETTINGS.embedding_timeout,
         )
     audit = SqlAudit(_db)
+    _audit = audit
     jobs = SqlIngestJobs(_db)
     memory = SqlMemory(_db, _vectors)
     _memory = memory
@@ -436,6 +438,7 @@ setsticker_cmd = on_command("setsticker", priority=5)
 consent_cmd = on_command("consent", priority=5)
 cost_cmd = on_command("cost", priority=5)
 why_query_cmd = on_command("why_query", priority=5)
+audit_cmd = on_command("audit", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -588,6 +591,24 @@ async def _on_why_query(bot: Bot, event: Event) -> None:
         current_mood=mood,
     )
     await why_query_cmd.finish(render_why_query(rows))
+
+
+@audit_cmd.handle()
+async def _on_audit(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE:
+        await audit_cmd.finish("私聊里发 /audit 才有效。")
+    if _audit is None:
+        await audit_cmd.finish("还没准备好。")
+    tail = event.get_plaintext().strip().split(maxsplit=1)
+    try:
+        limit = int(tail[1]) if len(tail) > 1 else 50
+    except ValueError:
+        limit = 50
+    limit = max(1, min(200, limit))
+    await audit_cmd.finish(render_audit(await _audit.recent(limit)))
 
 
 @matcher.handle()

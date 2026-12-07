@@ -5,17 +5,19 @@
 - **设计**：[`docs/design.md`](docs/design.md)（验收基准）
 - **ADR**：[`docs/adr/README.md`](docs/adr/README.md)（保留 16／改形 13／重写 1／作废 2）
 - **可执行契约（reef）**：[`docs/contract-cli.md`](docs/contract-cli.md)
-- **状态**：v1 未完成；当前在门 0（骨架）
+- **状态**：门 0 骨架验收通过（真机 QQ 待接入）；见 [`docs/gate0-acceptance.md`](docs/gate0-acceptance.md)
 
 ## 开发
 
 ```bash
 uv sync
-uv run pytest
+uv run pytest -m "not contract and not integration"
 uv run ruff check .
 ```
 
-契约测试需要真实 `claude` 可执行文件：`uv run pytest -m contract`。
+- 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`。
+- 集成：需真实 Postgres／Qdrant；`DXKUMA_TEST_PG_DSN`、`DXKUMA_TEST_QDRANT_URL` 指向测试实例后
+  `uv run pytest -m integration`。CI 起服务双跑。
 
 ## 环境
 

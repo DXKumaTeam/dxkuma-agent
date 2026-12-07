@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from dxkuma_agent.adapters.base import ChatKey, InboundEvent, Scope
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.runner.dispatcher import Batch, Dispatcher, QueueFull
 
 

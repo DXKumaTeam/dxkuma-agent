@@ -1,5 +1,5 @@
-from dxkuma_agent.adapters.base import Scope
 from dxkuma_agent.adapters.onebot12 import normalize
+from dxkuma_agent.domain import Scope
 
 
 def test_private() -> None:

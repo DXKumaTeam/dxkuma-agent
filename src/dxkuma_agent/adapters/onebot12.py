@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from dxkuma_agent.adapters.base import ChatKey, InboundEvent, Scope
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 
 PLATFORM = "onebot12"
 

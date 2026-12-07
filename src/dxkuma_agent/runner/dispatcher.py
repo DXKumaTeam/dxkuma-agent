@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from dxkuma_agent.adapters.base import InboundEvent
+from dxkuma_agent.domain import InboundEvent
 
 
 class QueueFull(RuntimeError):

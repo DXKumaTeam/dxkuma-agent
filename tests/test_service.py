@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from dxkuma_agent.adapters.base import ChatKey, InboundEvent, Scope
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.commit import CommitPayload, SentEntry
 from dxkuma_agent.memory.sent_log import InMemorySentLog
 from dxkuma_agent.ops.audit import MemoryAudit

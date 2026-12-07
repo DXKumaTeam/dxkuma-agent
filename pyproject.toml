@@ -14,7 +14,7 @@ dependencies = [
     "nonebot-plugin-alconna>=0.62.1",
     "nonebot-plugin-all4one>=0.1.0a4",
     "nonebot-plugin-uninfo>=0.11.2",
-    "nonebot2>=2.5.0",
+    "nonebot2[fastapi]>=2.5.0",
     "pydantic>=2.14.4",
     "qdrant-client>=1.20.0",
     "sqlalchemy[asyncio]>=2.0.59",
@@ -23,6 +23,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "aiosqlite>=0.21.0",
+    "nonebug>=0.4.4",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",
@@ -37,9 +38,13 @@ packages = ["src/dxkuma_agent"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
-markers = ["contract: 需要真实可执行文件的契约测试"]
+markers = [
+    "contract: 需要真实可执行文件的契约测试",
+    "integration: 需要真实 Postgres/Qdrant 的验收测试",
+]
 
 [tool.ruff]
 target-version = "py315"

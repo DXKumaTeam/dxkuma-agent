@@ -1,0 +1,41 @@
+"""领域值对象：核心与适配器共享，不依赖 nonebot。"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class Scope(StrEnum):
+    PRIVATE = "private"
+    GROUP = "group"
+
+
+@dataclass(frozen=True, slots=True)
+class ChatKey:
+    platform: str
+    scope: Scope
+    native_id: str
+
+    def __str__(self) -> str:
+        return f"{self.platform}:{self.scope}:{self.native_id}"
+
+
+@dataclass(slots=True)
+class InboundEvent:
+    message_id: str
+    chat: ChatKey
+    sender_id: str
+    sender_name: str
+    text: str
+    segments: list[dict] = field(default_factory=list)
+    reply_to: str | None = None
+    at: float = field(default_factory=time.time)
+
+
+@dataclass(frozen=True, slots=True)
+class Outbound:
+    chat: ChatKey
+    text: str
+    reply_to: str | None = None

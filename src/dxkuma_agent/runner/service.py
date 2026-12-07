@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Protocol
 
-from dxkuma_agent.adapters.base import InboundEvent
+from dxkuma_agent.domain import InboundEvent
 from dxkuma_agent.memory.sent_log import SentLog
 from dxkuma_agent.ops.audit import AuditSink
 from dxkuma_agent.runner.dispatcher import Batch, Dispatcher

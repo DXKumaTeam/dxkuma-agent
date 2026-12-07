@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+from dxkuma_agent.domain import ChatKey, InboundEvent, MediaRef, Scope
 
 PLATFORM = "onebot12"
 
@@ -28,6 +28,34 @@ def _segment_text(seg: dict[str, Any]) -> str:
     if kind == "text":
         return str(data.get("text", ""))
     return SEGMENT_TEXT[kind].format(name=data.get("name", data.get("id", "")))
+
+
+MEDIA_KINDS = {
+    "image": ("image", "image/png"),
+    "record": ("audio", "audio/amr"),
+    "video": ("video", "video/mp4"),
+}
+
+
+def _media(segments: list[dict[str, Any]]) -> list[MediaRef]:
+    refs = []
+    for seg in segments:
+        pair = MEDIA_KINDS.get(seg.get("type", ""))
+        if pair is None:
+            continue
+        data = seg.get("data") or {}
+        url = data.get("url") or data.get("file")
+        raw_b64 = data.get("base64")
+        if url or raw_b64:
+            refs.append(
+                MediaRef(
+                    kind=pair[0],
+                    mime_type=str(data.get("mime_type") or pair[1]),
+                    url=str(url) if url else None,
+                    data_base64=str(raw_b64) if raw_b64 else None,
+                )
+            )
+    return refs
 
 
 def normalize(raw: dict[str, Any]) -> InboundEvent | None:
@@ -59,6 +87,7 @@ def normalize(raw: dict[str, Any]) -> InboundEvent | None:
         sender_name=str((raw.get("sender") or {}).get("nickname", "")),
         text="".join(_segment_text(seg) for seg in segments),
         segments=list(segments),
+        media=_media(segments),
         reply_to=reply_to,
         at=float(raw.get("time") or time.time()),
     )

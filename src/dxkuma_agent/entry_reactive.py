@@ -154,6 +154,15 @@ async def _start() -> None:
         relations_unlock_threshold=SETTINGS.relations_unlock_threshold,
         delegator=delegator,
         stickers=_stickers,
+        media_kinds={
+            k.strip() for k in SETTINGS.model_media_kinds.split(",") if k.strip()
+        },
+        fallback_model=SETTINGS.multimodal_model,
+        fallback_media_kinds={
+            k.strip()
+            for k in SETTINGS.multimodal_model_media_kinds.split(",")
+            if k.strip()
+        },
     )
     _service = RoundService(
         executor,

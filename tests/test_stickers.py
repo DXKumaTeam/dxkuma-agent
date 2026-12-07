@@ -87,3 +87,16 @@ def test_render_media_lines() -> None:
     assert "[图片] http://x/a.png" in text
     assert "[语音] http://x/a.amr" in text
     assert "[视频] http://x/a.mp4" in text
+
+
+def test_route_media() -> None:
+    from dxkuma_agent.domain import MediaRef
+    from dxkuma_agent.memory.media import route
+
+    img = MediaRef("image", "image/png", url="http://x")
+    vid = MediaRef("video", "video/mp4", url="http://y")
+    assert route([img], {"image"}, None, set()) == ([img], False, True)
+    assert route([img], set(), "vm", {"image"}) == ([img], True, True)
+    chosen, fb, ok = route([img, vid], {"image"}, "vm", {"image"})
+    assert chosen == [img] and fb is False and ok is True
+    assert route([vid], set(), None, set()) == ([], False, False)

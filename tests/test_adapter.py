@@ -42,3 +42,26 @@ def test_group_and_reply() -> None:
 def test_bad_event_dropped() -> None:
     assert normalize({"detail_type": "channel"}) is None
     assert normalize({"detail_type": "group", "group_id": "g1"}) is None
+
+
+def test_media_refs_extracted() -> None:
+    from dxkuma_agent.adapters.onebot12 import normalize
+
+    raw = {
+        "detail_type": "private",
+        "message_id": "m",
+        "user_id": "u",
+        "message": [
+            {"type": "image", "data": {"url": "http://x/a.png"}},
+            {"type": "record", "data": {"file": "http://x/a.amr"}},
+            {"type": "video", "data": {"url": "http://x/a.mp4"}},
+            {"type": "text", "data": {"text": "看"}},
+        ],
+    }
+    event = normalize(raw)
+    assert event is not None
+    assert [(m.kind, m.url) for m in event.media] == [
+        ("image", "http://x/a.png"),
+        ("audio", "http://x/a.amr"),
+        ("video", "http://x/a.mp4"),
+    ]

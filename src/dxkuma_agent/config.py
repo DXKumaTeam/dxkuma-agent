@@ -149,6 +149,11 @@ class Settings:
     cross_pull_interval_seconds: float = _float(
         "DXKUMA_CROSS_PLATFORM_PULL_INTERVAL_SECONDS", 86400.0
     )
+    model_media_kinds: str = os.environ.get("DXKUMA_MODEL_MEDIA_KINDS", "")
+    multimodal_model: str | None = os.environ.get("DXKUMA_MULTIMODAL_MODEL") or None
+    multimodal_model_media_kinds: str = os.environ.get(
+        "DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS", "image"
+    )
     cross_pull_preemptible: bool = (
         os.environ.get("DXKUMA_CROSS_PLATFORM_PULL_PREEMPTIBLE", "1") != "0"
     )

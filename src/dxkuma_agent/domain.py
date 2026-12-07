@@ -23,6 +23,14 @@ class ChatKey:
         return f"{self.platform}:{self.scope}:{self.native_id}"
 
 
+@dataclass(frozen=True, slots=True)
+class MediaRef:
+    kind: str
+    mime_type: str
+    url: str | None = None
+    data_base64: str | None = None
+
+
 @dataclass(slots=True)
 class InboundEvent:
     message_id: str
@@ -32,6 +40,7 @@ class InboundEvent:
     text: str
     segments: list[dict] = field(default_factory=list)
     reply_to: str | None = None
+    media: list[MediaRef] = field(default_factory=list)
     transport: Any = None
     at: float = field(default_factory=time.time)
 

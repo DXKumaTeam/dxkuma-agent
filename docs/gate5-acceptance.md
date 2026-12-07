@@ -12,14 +12,15 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 否决闸（失败 fail-closed，conflict/judge_failed 留痕）、profile/skill/offset 三类候选写入与
 `reflected` 标记、深挖委托（ADR-0020）：后台带工具子智能体、隔离任务上下文、每 chat 单任务、
 全局并发闸、真中断取消、结果经 Callback 无门控再入全量上下文、贴纸学习（per-chat `/setsticker on|off`、去重、识别后
-独立漂移判断、失败静默）与 `search_stickers` 工具、媒体段文本降级（图片/语音/视频 URL 进批次）、跨平台拉取（per-user
+独立漂移判断、失败静默）与 `search_stickers` 工具、媒体原生路由（`MediaRef` 结构化、模型媒体 kind 静态声明、主模型不支持
+时整轮改发兜底多模态模型、仍不支持的原生附带其余文本降级）、跨平台拉取（per-user
 `/consent on|off`、平台线索候选、隔离后台任务、drift 后写画像、起点活跃/执行中可抢占）。
 
 ## 证据
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 185 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 187 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（含迁移 0005 往返） |
 | 契约（真 claude） | `uv run pytest -m contract` | 13 passed（含反思器 JSON 产出与 judge 二元判断） |
 | 迁移 0005–0009 往返 | upgrade head → downgrade base | 通过 |
@@ -41,7 +42,11 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   回"还在弄"，取消是 asyncio 真中断（未启动的任务也落 cancelled）；失败也会送回一条说明。
 - 贴纸：默认关闭，仅私聊可开关；按 `chat_id+sticker_ref` 精确去重；识别与 judge 各一次独立调用，
   冲突/异常都静默丢弃；`search_stickers` 只有开关打开时注册，query 为空则列最近。
-- 媒体：适配器已解析的 URL/files 作为声明性行附在批次后（文本降级），不阻塞、不下载。
+- 媒体：适配器把图片/语音/视频归一成 `MediaRef`（URL 或 base64）；路由逐 kind 判断——主模型覆盖
+  则原生 content block，全部落在兜底模型覆盖内则整轮切兜底模型，其余原生附带可覆盖项、剩余仍以
+  声明性行文本降级；不下载、不阻塞、不报错。
+- 媒体 kind 声明走静态 config `DXKUMA_MODEL_MEDIA_KINDS` / `DXKUMA_MULTIMODAL_MODEL` /
+  `DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS`，不做运行时探测。
 - 跨平台：同意按 user 不做清库，`last_pulled_at` 撤回也保留；线索来自画像中的平台名/`@handle`；
   24 小时间隔；起点要求 `dispatcher` 不忙，执行中私聊新消息可中断（`PREEMPTIBLE=0` 可关）；
   每条产出过独立 judge，失败/冲突跳过；写 user scope confirmed 画像。
@@ -56,7 +61,8 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 - 反思冷却与灰度开关（当前固定间隔，无暂停/回放）；技能只写 PG `skill` 表，未进 Qdrant 查重合并。
 - `delegate` 成本池只建了 config 上限，尚未记账/熔断；子智能体按触发源抢占无优先级。
 - 委托运行句柄只在内存，重启会丢取消能力；`callback` 送达失败无重试计数。
-- 媒体未做原生 content block（SDK 输入仍是拼接文本），三级级联只剩文本降级；无 MediaRef 类型。
+- 原生多模态按 ADR 最初粗粒度（整轮切一个模型）落地，未实现 2026-07-09 更新的“逐条 kind + 描述
+  旁路”；无契约用例验证真实视觉模型；语音/视频是否存在 provider 原生块未验证。
 - 贴纸学习无速率限制/后台并发闸；漂移否决不落 `drift_veto` 快照；能力位未建模，未知平台也能开。
 - 跨平台拉取未接主模型轮内决策（当前由 drive 循环直接起任务）；无工具港，抓取靠子智能体 Bash/WebFetch；
   无关卡/频控上限，无 persona_id 维度；失败不重试。

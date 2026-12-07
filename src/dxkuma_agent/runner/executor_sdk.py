@@ -18,6 +18,7 @@ from claude_agent_sdk import (
 from dxkuma_agent.domain import ChatKey, InboundEvent
 from dxkuma_agent.memory.commit import Sensitivity
 from dxkuma_agent.memory.commit_parse import parse_payload
+from dxkuma_agent.memory.media import route
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.trigger import sanitize_query
 from dxkuma_agent.memory.write import write_profile
@@ -57,6 +58,9 @@ class SdkRoundExecutor:
         relations_unlock_threshold: float = 0.4,
         delegator: Any = None,
         stickers: Any = None,
+        media_kinds: set[str] | None = None,
+        fallback_model: str | None = None,
+        fallback_media_kinds: set[str] | None = None,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -75,6 +79,9 @@ class SdkRoundExecutor:
         self._relations_unlock = relations_unlock_threshold
         self._delegator = delegator
         self._stickers = stickers
+        self._media_kinds = media_kinds or set()
+        self._fallback_model = fallback_model
+        self._fallback_kinds = fallback_media_kinds or set()
 
     async def execute(
         self,
@@ -595,6 +602,28 @@ class SdkRoundExecutor:
                 await tx.degrade("no_commit")
             return {}
 
+        media = [m for e in events for m in e.media]
+        chosen, use_fallback, _ = route(
+            media, self._media_kinds, self._fallback_model, self._fallback_kinds
+        )
+        model = self._fallback_model if use_fallback else self._model
+
+        def blocks(prompt_text: str) -> list[dict[str, Any]]:
+            items: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
+            for m in chosen:
+                if m.url:
+                    source: dict[str, Any] = {"type": "url", "url": m.url}
+                elif m.data_base64:
+                    source = {
+                        "type": "base64",
+                        "media_type": m.mime_type,
+                        "data": m.data_base64,
+                    }
+                else:
+                    continue
+                items.append({"type": "image", "source": source})
+            return items
+
         server = create_sdk_mcp_server(MCP_SERVER, tools=tools)
         options = ClaudeAgentOptions(
             cli_path=self._cc_bin,
@@ -604,7 +633,7 @@ class SdkRoundExecutor:
             allowed_tools=allowed,
             mcp_servers={MCP_SERVER: server},
             permission_mode="auto",
-            model=self._model,
+            model=model,
             max_turns=self._max_turns,
             extra_args={"permission-prompts": "none"},
             hooks={
@@ -618,7 +647,17 @@ class SdkRoundExecutor:
         async with ClaudeSDKClient(options=options) as client:
             batch = render_batch(events)
             prompt = f"{preamble}\n\n{batch}" if preamble else batch
-            await client.query(prompt)
+            if chosen:
+
+                async def stream():
+                    yield {
+                        "type": "user",
+                        "message": {"role": "user", "content": blocks(prompt)},
+                    }
+
+                await client.query(stream())
+            else:
+                await client.query(prompt)
             loop = asyncio.get_running_loop()
             deadline = loop.time() + self._wall
             stream = client.receive_response()

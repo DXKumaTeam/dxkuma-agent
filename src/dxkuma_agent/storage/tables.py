@@ -410,6 +410,15 @@ recall_state = Table(
     _updated(),
 )
 
+ambient_rate = Table(
+    "ambient_rate",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("rate", Float, nullable=False, default=0.0),
+    Column("last_at", DateTime(timezone=True)),
+    _updated(),
+)
+
 pull_consent = Table(
     "pull_consent",
     metadata,

@@ -213,6 +213,24 @@ class SqlAffect:
             )
             await self._write_fast(s, chat_id, updated)
 
+    async def apply_ambient(self, chat_id: str, *, delta: float) -> None:
+        if delta == 0:
+            return
+        async with self._db.session() as s:
+            fast, _, _ = await self._fast(s, chat_id)
+            slow = (
+                await self._slow(s, "group", chat_id)
+                if chat_id.split(":")[1:2] == ["group"]
+                else AffectState()
+            )
+            updated = update_fast(
+                fast,
+                slow=slow,
+                valence_delta=delta,
+                energy_delta=delta,
+            )
+            await self._write_fast(s, chat_id, updated)
+
     async def effective_fast(
         self,
         chat_id: str,

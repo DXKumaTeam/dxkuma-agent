@@ -36,6 +36,7 @@ from dxkuma_agent.runner.sandbox import enforce as enforce_sandbox
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.runner.sticker_learner import StickerLearner
 from dxkuma_agent.storage.affect import SqlAffect
+from dxkuma_agent.storage.ambient import SqlAmbient
 from dxkuma_agent.storage.audit import SqlAudit
 from dxkuma_agent.storage.callbacks import SqlCallbacks
 from dxkuma_agent.storage.cleanup import cleanup, forget_chat
@@ -74,7 +75,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
-    global _puller, _cost, _memory, _weights, _audit
+    global _puller, _cost, _memory, _weights, _audit, _ambient, _affect
     enforce_sandbox(SETTINGS.sandbox)
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
@@ -93,6 +94,8 @@ async def _start() -> None:
         )
     audit = SqlAudit(_db)
     _audit = audit
+    _ambient = SqlAmbient(_db)
+    _affect = SqlAffect(_db)
     jobs = SqlIngestJobs(_db)
     memory = SqlMemory(_db, _vectors)
     _memory = memory
@@ -633,6 +636,19 @@ async def _on_message(bot: Bot, event: Event) -> None:
     inbound = normalize(to_onebot12(event))
     if inbound is None:
         return
+    if (
+        _ambient is not None
+        and _affect is not None
+        and inbound.chat.scope is Scope.GROUP
+    ):
+        nudge = await _ambient.beat(
+            str(inbound.chat),
+            alpha=SETTINGS.ambient_alpha,
+            baseline=SETTINGS.ambient_baseline,
+            gain=SETTINGS.ambient_gain,
+            limit=SETTINGS.ambient_limit,
+        )
+        await _affect.apply_ambient(str(inbound.chat), delta=nudge)
     gate = _ensure_gate(bot.self_id)
     decision = await gate.check(inbound, _service.sent_log)
     if not decision.passed:

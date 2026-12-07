@@ -156,6 +156,10 @@ class Settings:
     cost_cap_multimodal: int = _int("DXKUMA_COST_CAP_MULTIMODAL", 0)
     cost_cap_embedding: int = _int("DXKUMA_COST_CAP_EMBEDDING", 0)
     cost_cap_delegate: int = _int("DXKUMA_COST_CAP_DELEGATE", 0)
+    ambient_alpha: float = _float("DXKUMA_AMBIENT_ALPHA", 0.1)
+    ambient_baseline: float = _float("DXKUMA_AMBIENT_BASELINE", 0.05)
+    ambient_gain: float = _float("DXKUMA_AMBIENT_GAIN", 0.3)
+    ambient_limit: float = _float("DXKUMA_AMBIENT_NUDGE_LIMIT", 0.02)
     model_media_kinds: str = os.environ.get("DXKUMA_MODEL_MEDIA_KINDS", "")
     multimodal_model: str | None = os.environ.get("DXKUMA_MULTIMODAL_MODEL") or None
     multimodal_model_media_kinds: str = os.environ.get(

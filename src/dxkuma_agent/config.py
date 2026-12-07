@@ -135,6 +135,13 @@ class Settings:
     proactivity_offset_decay_per_hour: float = _float(
         "DXKUMA_PROACTIVITY_OFFSET_DECAY_PER_HOUR", 0.01
     )
+    reflection_interval_seconds: float = _float(
+        "DXKUMA_REFLECTION_INTERVAL_SECONDS", 3600.0
+    )
+    reflection_window_seconds: float = _float(
+        "DXKUMA_REFLECTION_WINDOW_SECONDS", 86400.0
+    )
+    reflection_model: str | None = os.environ.get("DXKUMA_REFLECTION_MODEL") or None
     personality: str = os.environ.get("DXKUMA_PERSONALITY", "default")
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(

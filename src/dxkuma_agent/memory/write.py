@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import unicodedata
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -585,3 +586,39 @@ async def write_profile(
                 },
             )
         )
+
+
+async def write_chat_profile(
+    db: Database, *, chat_id: str, key: str, value: str, round_id: str
+) -> None:
+    """反思产出的会话级画像：chat scope + confirmed。"""
+    async with db.session() as s:
+        row = (
+            await s.execute(
+                select(fact_t.c.id)
+                .where(fact_t.c.scope == "chat")
+                .where(fact_t.c.scope_id == chat_id)
+                .where(fact_t.c.key == key)
+                .where(fact_t.c.status == "confirmed")
+            )
+        ).first()
+        if row:
+            await s.execute(
+                fact_t.update()
+                .where(fact_t.c.id == row[0])
+                .values(value=value, updated_at=func.now())
+            )
+        else:
+            await s.execute(
+                fact_t.insert().values(
+                    id=uuid.uuid4().hex,
+                    scope="chat",
+                    scope_id=chat_id,
+                    key=key,
+                    value=value,
+                    status="confirmed",
+                    source="reflection",
+                    importance=10,
+                    round_id=round_id,
+                )
+            )

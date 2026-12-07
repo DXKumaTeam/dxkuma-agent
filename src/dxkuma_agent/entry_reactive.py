@@ -23,6 +23,8 @@ from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
 from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
 from dxkuma_agent.runner.recovery import recover_stale
+from dxkuma_agent.runner.reflection import ReflectionLoop
+from dxkuma_agent.runner.reflector_sdk import SdkReflector
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.audit import SqlAudit
@@ -37,6 +39,7 @@ from dxkuma_agent.storage.presence import SqlPresence
 from dxkuma_agent.storage.rounds import SqlRoundStore
 from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.sent_log import SqlSentLog
+from dxkuma_agent.storage.skills import SqlSkills
 
 driver = get_driver()
 _service: RoundService | None = None
@@ -56,6 +59,7 @@ _drive: SqlDrive | None = None
 async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
+    global _reflection_task
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -272,6 +276,38 @@ async def _start() -> None:
 
     _drive_task = asyncio.create_task(_drive_loop())
 
+    async def _reflection_loop() -> None:
+        from dxkuma_agent.runner.context import load_persona
+
+        reflector = SdkReflector(
+            cc_bin=SETTINGS.cc_bin,
+            model=SETTINGS.reflection_model or SETTINGS.model,
+            sandbox=SETTINGS.sandbox,
+        )
+        loop = ReflectionLoop(
+            _db,
+            _drive,
+            memory,
+            _offsets,
+            SqlSkills(_db),
+            _decisions,
+            reflector=reflector,
+            persona=load_persona(
+                Path(SETTINGS.persona_path) if SETTINGS.persona_path else None
+            ),
+            window_seconds=SETTINGS.reflection_window_seconds,
+            offset_floor=SETTINGS.proactivity_offset_floor,
+            offset_ceiling=SETTINGS.proactivity_offset_ceiling,
+        )
+        while True:
+            await asyncio.sleep(SETTINGS.reflection_interval_seconds)
+            try:
+                await loop.run_once()
+            except Exception:
+                pass
+
+    _reflection_task = asyncio.create_task(_reflection_loop())
+
 
 @driver.on_shutdown
 async def _stop() -> None:
@@ -283,6 +319,8 @@ async def _stop() -> None:
         _linger_task.cancel()
     if _drive_task:
         _drive_task.cancel()
+    if _reflection_task:
+        _reflection_task.cancel()
     if _service:
         await _service.close()
     if _vectors:

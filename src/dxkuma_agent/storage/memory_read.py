@@ -277,6 +277,26 @@ class SqlMemory:
             ).first()
         return (row[0], row[1]) if row else None
 
+    async def profiles_for_chat(self, chat_id: str) -> list[FactRow]:
+        async with self._db.session() as s:
+            rows = (
+                (
+                    await s.execute(
+                        select(fact_t)
+                        .where(fact_t.c.scope == "chat")
+                        .where(fact_t.c.scope_id == chat_id)
+                        .where(fact_t.c.status == "confirmed")
+                        .order_by(fact_t.c.updated_at.desc())
+                        .limit(40)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        return [
+            FactRow(**{k: r[k] for k in FactRow.__dataclass_fields__}) for r in rows
+        ]
+
     async def last_interaction(self, user_id: str) -> datetime | None:
         async with self._db.session() as s:
             value = (

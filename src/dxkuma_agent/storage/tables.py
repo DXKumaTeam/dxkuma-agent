@@ -410,6 +410,14 @@ recall_state = Table(
     _updated(),
 )
 
+reflection_state = Table(
+    "reflection_state",
+    metadata,
+    Column("id", String(16), primary_key=True),
+    Column("last_run_at", DateTime(timezone=True)),
+    _updated(),
+)
+
 proactivity_offset = Table(
     "proactivity_offset",
     metadata,
@@ -427,6 +435,7 @@ proactive_attempt = Table(
     Column("sent_at", DateTime(timezone=True), nullable=False),
     Column("outcome", String(16)),
     Column("outcome_at", DateTime(timezone=True)),
+    Column("reflected", Boolean, nullable=False, default=False),
     _created(),
     Index("ix_attempt_chat_sent", "chat_id", "sent_at"),
 )

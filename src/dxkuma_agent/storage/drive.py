@@ -11,6 +11,7 @@ from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import intent as intent_t
 from dxkuma_agent.storage.tables import proactive_attempt as att_t
 from dxkuma_agent.storage.tables import recall_state as st_t
+from dxkuma_agent.storage.tables import reflection_state as refl_t
 
 
 class SqlDrive:
@@ -184,3 +185,49 @@ class SqlDrive:
                 .where(intent_t.c.id == intent_id)
                 .values(state="fired")
             )
+
+    async def unreflected(self, limit: int = 200) -> list:
+        async with self._db.session() as s:
+            return (
+                (
+                    await s.execute(
+                        select(att_t)
+                        .where(att_t.c.reflected.is_(False))
+                        .where(att_t.c.outcome.is_not(None))
+                        .order_by(att_t.c.sent_at)
+                        .limit(limit)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+
+    async def mark_reflected(self, ids: list[str]) -> None:
+        if not ids:
+            return
+        async with self._db.session() as s:
+            await s.execute(
+                att_t.update().where(att_t.c.id.in_(ids)).values(reflected=True)
+            )
+
+    async def last_run(self) -> datetime | None:
+        async with self._db.session() as s:
+            return (
+                await s.execute(
+                    select(refl_t.c.last_run_at).where(refl_t.c.id == "singleton")
+                )
+            ).scalar_one_or_none()
+
+    async def set_last_run(self, now: datetime) -> None:
+        async with self._db.session() as s:
+            exists = (
+                await s.execute(select(refl_t.c.id).where(refl_t.c.id == "singleton"))
+            ).first()
+            if exists:
+                await s.execute(
+                    refl_t.update()
+                    .where(refl_t.c.id == "singleton")
+                    .values(last_run_at=now, updated_at=datetime.now(UTC))
+                )
+            else:
+                await s.execute(refl_t.insert().values(id="singleton", last_run_at=now))

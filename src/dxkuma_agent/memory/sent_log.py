@@ -23,6 +23,7 @@ class SentRecord:
     message_id: str | None
     content: str
     expects_reply: bool = False
+    quote_message_id: str | None = None
 
 
 class SentLog(Protocol):
@@ -34,6 +35,7 @@ class SentLog(Protocol):
         chat_id: str,
         content: str,
         expects_reply: bool = False,
+        quote_message_id: str | None = None,
     ) -> SentRecord: ...
 
     async def commit(self, key: str, message_id: str) -> None: ...
@@ -59,6 +61,7 @@ class InMemorySentLog:
         chat_id: str,
         content: str,
         expects_reply: bool = False,
+        quote_message_id: str | None = None,
     ) -> SentRecord:
         if key in self._rows:
             raise DuplicateSend(key)
@@ -69,6 +72,7 @@ class InMemorySentLog:
             message_id=None,
             content=content,
             expects_reply=expects_reply,
+            quote_message_id=quote_message_id,
         )
         self._rows[key] = rec
         return rec

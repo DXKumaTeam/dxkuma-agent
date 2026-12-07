@@ -65,6 +65,10 @@ class Dispatcher:
             return
         slot.timer = self._spawn(self._debounced(chat_id))
 
+    def busy(self, chat_id: str) -> bool:
+        slot = self._slots.get(chat_id)
+        return bool(slot and slot.running)
+
     async def _debounced(self, chat_id: str) -> None:
         slot = self._slots[chat_id]
         try:

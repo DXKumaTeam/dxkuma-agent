@@ -51,6 +51,7 @@ async def test_handler_submits(monkeypatch) -> None:
 
     class Service:
         sent_log = None
+        presence = None
 
         async def submit(self, inbound) -> None:
             got.append(inbound)

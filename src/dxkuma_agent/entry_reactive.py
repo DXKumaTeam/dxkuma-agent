@@ -18,15 +18,20 @@ from dxkuma_agent.gating.minimal import MinimalGate
 from dxkuma_agent.memory.embedding import HttpEmbedder
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.vectors import QdrantStore
+from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
 from dxkuma_agent.runner.recovery import recover_stale
 from dxkuma_agent.runner.service import RoundService
+from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.audit import SqlAudit
 from dxkuma_agent.storage.cleanup import cleanup, forget_chat
+from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.ingest import SqlIngestJobs
 from dxkuma_agent.storage.memory_read import SqlMemory
+from dxkuma_agent.storage.presence import SqlPresence
 from dxkuma_agent.storage.rounds import SqlRoundStore
+from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.sent_log import SqlSentLog
 
 driver = get_driver()
@@ -36,11 +41,15 @@ _vectors: QdrantStore | None = None
 _embedder: HttpEmbedder | None = None
 _gate: MinimalGate | None = None
 _cleanup_task: asyncio.Task | None = None
+_escalation_task: asyncio.Task | None = None
+_linger_task: asyncio.Task | None = None
+_schedule: SqlSchedule | None = None
 
 
 @driver.on_startup
 async def _start() -> None:
-    global _service, _db, _vectors, _embedder, _cleanup_task
+    global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
+    global _linger_task, _schedule
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
         SETTINGS.qdrant_url,
@@ -69,6 +78,7 @@ async def _start() -> None:
         profile_threshold=SETTINGS.profile_retention_threshold,
         profile_half_life_seconds=SETTINGS.profile_retention_half_life_seconds,
     )
+    _schedule = SqlSchedule(_db)
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
         cc_bin=SETTINGS.cc_bin,
@@ -83,6 +93,8 @@ async def _start() -> None:
         search_pool=SETTINGS.search_memory_pool,
         search_chars=SETTINGS.search_memory_chars,
         db=_db,
+        recall_unlock_threshold=SETTINGS.recall_unlock_threshold,
+        relations_unlock_threshold=SETTINGS.relations_unlock_threshold,
     )
     _service = RoundService(
         executor,
@@ -101,6 +113,20 @@ async def _start() -> None:
         embed_batch_limit=SETTINGS.embedding_batch_limit,
         embed_seconds=SETTINGS.embedding_timeout,
         db=_db,
+        presence=SqlPresence(_db),
+        affect=SqlAffect(_db),
+        silence_capacity=SETTINGS.silence_budget_capacity,
+        silence_refill=SETTINGS.silence_budget_refill,
+        unlock_floor_scale=SETTINGS.progressive_unlock_gate_scale_floor,
+        read_delay_base=SETTINGS.read_delay_base_seconds,
+        read_delay_ceiling_private=SETTINGS.read_delay_private_ceiling,
+        read_delay_ceiling_group=SETTINGS.read_delay_group_ceiling,
+        read_delay_ceiling_cold=SETTINGS.read_delay_cold_ceiling,
+        circadian_start_hour=SETTINGS.circadian_start_hour,
+        circadian_end_hour=SETTINGS.circadian_end_hour,
+        circadian_amount=SETTINGS.circadian_amount,
+        recall_unlock_threshold=SETTINGS.recall_unlock_threshold,
+        relations_unlock_threshold=SETTINGS.relations_unlock_threshold,
         memory=memory,
         recall_weights=weights,
         recall_top_k=SETTINGS.recall_top_k,
@@ -109,6 +135,10 @@ async def _start() -> None:
         knowledge_limit=SETTINGS.knowledge_max_per_turn,
         recent_event_days=SETTINGS.recent_event_days,
         archive_threshold=SETTINGS.archive_failure_threshold,
+        schedule=_schedule,
+        decisions=SqlDecisions(_db),
+        linger_base=SETTINGS.linger_base_seconds,
+        linger_span=SETTINGS.linger_span_seconds,
         lore=[
             (
                 int(item.get("priority", 8)),
@@ -130,11 +160,47 @@ async def _start() -> None:
 
     _cleanup_task = asyncio.create_task(_cleanup_loop())
 
+    async def _escalation_loop() -> None:
+        from datetime import UTC, datetime
+
+        presence = SqlPresence(_db)
+        affect = SqlAffect(_db)
+        while True:
+            try:
+                now = datetime.now(UTC)
+                for row in await presence.scan_unanswered(now):
+                    steps = crossed(row["sent_at"], row["stage"], now)
+                    for stage, dv, de in steps:
+                        await affect.apply_escalation(row["chat_id"], dv=dv, de=de)
+                        await presence.advance_unanswered(row["id"], stage)
+            except Exception:
+                pass
+            await asyncio.sleep(SETTINGS.unanswered_interval_seconds)
+
+    _escalation_task = asyncio.create_task(_escalation_loop())
+
+    async def _linger_loop() -> None:
+        from datetime import UTC, datetime
+
+        while True:
+            try:
+                for job in await _schedule.due(datetime.now(UTC)):
+                    await _service.linger_tick(dict(job))
+            except Exception:
+                pass
+            await asyncio.sleep(SETTINGS.linger_tick_interval_seconds)
+
+    _linger_task = asyncio.create_task(_linger_loop())
+
 
 @driver.on_shutdown
 async def _stop() -> None:
     if _cleanup_task:
         _cleanup_task.cancel()
+    if _escalation_task:
+        _escalation_task.cancel()
+    if _linger_task:
+        _linger_task.cancel()
     if _service:
         await _service.close()
     if _vectors:
@@ -192,4 +258,9 @@ async def _on_message(bot: Bot, event: Event) -> None:
     if not decision.passed:
         return
     inbound.transport = bot
+    if _schedule:
+        await _schedule.cancel(str(inbound.chat))
+    if _service.presence:
+        await _service.presence.touch(str(inbound.chat))
+        await _service.presence.clear_unanswered(str(inbound.chat))
     await _service.submit(inbound)

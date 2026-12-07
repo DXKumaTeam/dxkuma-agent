@@ -16,9 +16,6 @@ from dxkuma_agent.storage.tables import (
     action as action_t,
 )
 from dxkuma_agent.storage.tables import (
-    affect_fast as affect_t,
-)
-from dxkuma_agent.storage.tables import (
     alias as alias_t,
 )
 from dxkuma_agent.storage.tables import (
@@ -478,24 +475,6 @@ async def write_commit(
             )
             report.intents += 1
 
-        # affect 最小写入（门 3 接管 energy/dominance/衰减）
-        if payload.interaction_polarity:
-            row = (
-                await s.execute(
-                    select(affect_t.c.valence).where(affect_t.c.chat_id == chat_id)
-                )
-            ).first()
-            current = row[0] if row else 0.0
-            value = max(-1.0, min(1.0, current + payload.interaction_polarity * 0.3))
-            ins = _insert(s, affect_t)
-            await s.execute(
-                ins.values(
-                    chat_id=chat_id, valence=value, energy=0.0, dominance=0.0
-                ).on_conflict_do_update(
-                    index_elements=[affect_t.c.chat_id], set_={"valence": value}
-                )
-            )
-
         for sp in payload.speaker_polarity:
             if not _resolve(sp.user_id):
                 continue
@@ -520,6 +499,15 @@ async def write_commit(
                     ),
                 )
             )
+    if payload.interaction_polarity:
+        from dxkuma_agent.storage.affect import SqlAffect
+
+        await SqlAffect(db).apply_polarity(
+            chat_id,
+            polarity=payload.interaction_polarity,
+            speaker_id=senders[-1][0] if senders else None,
+            label="delta",
+        )
     return report
 
 

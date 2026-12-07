@@ -31,6 +31,8 @@ class Committer:
         tx: RoundTransaction,
         note: str | None = None,
         preamble: str = "",
+        energy: float = 0.0,
+        unlock: float = 1.0,
     ) -> None:
         key = await tx.send("hey")
         await tx.sent(key, "out1")
@@ -63,6 +65,8 @@ class Slow:
         tx: RoundTransaction,
         note: str | None = None,
         preamble: str = "",
+        energy: float = 0.0,
+        unlock: float = 1.0,
     ) -> None:
         import asyncio
 
@@ -99,6 +103,12 @@ def service(
     embedder=None,
     vectors=None,
     db=None,
+    presence=None,
+    affect=None,
+    read_delay_base: float = 0.0,
+    schedule=None,
+    decisions=None,
+    rng=None,
 ) -> tuple[RoundService, MemoryAudit]:
     audit = MemoryAudit()
     return (
@@ -115,6 +125,15 @@ def service(
             vectors=vectors,
             embed_batch_limit=2,
             db=db,
+            presence=presence,
+            affect=affect,
+            read_delay_base=read_delay_base,
+            read_delay_ceiling_private=6,
+            read_delay_ceiling_group=20,
+            read_delay_ceiling_cold=5,
+            schedule=schedule,
+            decisions=decisions,
+            rng=rng,
         ),
         audit,
     )
@@ -173,3 +192,207 @@ async def test_embed_failure_degrades_but_archives() -> None:
     kinds = [r["kind"] for r in audit.rows]
     assert "ingest_degraded" in kinds
     assert kinds[-1] == "round_archived"
+
+
+def test_balance_presence():
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    assert SqlPresence
+
+
+async def test_empty_budget_silences_without_executor(monkeypatch) -> None:
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    calls = []
+
+    class Counting(Committer):
+        async def execute(self, *args, **kwargs) -> None:
+            calls.append(1)
+            await super().execute(*args, **kwargs)
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres = SqlPresence(db)
+    try:
+        await pres.bump_unlock("test:private:c1", events=30)
+        await pres.drain_budget("test:private:c1")
+        svc, audit = service(Counting(), db=db, presence=pres)
+        await svc.submit(event())
+        await svc._dispatcher.join()
+    finally:
+        await db.dispose()
+    assert calls == []
+    assert any(r["kind"] == "gate_silent" for r in audit.rows)
+
+
+async def test_cold_start_floor_lets_event_through() -> None:
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres = SqlPresence(db)
+    calls = []
+
+    class Counting(Committer):
+        async def execute(self, *args, **kwargs) -> None:
+            calls.append(1)
+            await super().execute(*args, **kwargs)
+
+    try:
+        await pres.drain_budget("test:private:c1")
+        svc, _ = service(Counting(), db=db, presence=pres)
+        await svc.submit(event())
+        await svc._dispatcher.join()
+    finally:
+        await db.dispose()
+    assert calls == [1]
+
+
+async def test_read_delay_clamped_to_cold_ceiling(monkeypatch) -> None:
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        delays.append(seconds)
+
+    monkeypatch.setattr("dxkuma_agent.runner.service.asyncio.sleep", fake_sleep)
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres = SqlPresence(db)
+    try:
+        svc, _ = service(Committer(), db=db, presence=pres, read_delay_base=100)
+        await svc.submit(event())
+        await svc._dispatcher.join()
+    finally:
+        await db.dispose()
+    assert [d for d in delays if d] == [5.0]
+
+
+async def test_read_delay_private_ceiling_when_warm(monkeypatch) -> None:
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        delays.append(seconds)
+
+    monkeypatch.setattr("dxkuma_agent.runner.service.asyncio.sleep", fake_sleep)
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres = SqlPresence(db)
+    try:
+        await pres.bump_unlock("test:private:c1", events=30)
+        svc, _ = service(Committer(), db=db, presence=pres, read_delay_base=100)
+        await svc.submit(event())
+        await svc._dispatcher.join()
+    finally:
+        await db.dispose()
+    assert [d for d in delays if d] == [6.0]
+
+
+async def test_linger_scheduled_then_cancelled_by_new_message() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from dxkuma_agent.storage.decision import SqlDecisions
+    from dxkuma_agent.storage.presence import SqlPresence
+    from dxkuma_agent.storage.schedule import SqlSchedule
+    from dxkuma_agent.storage.tables import scheduled_job
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres, sch = SqlPresence(db), SqlSchedule(db)
+    dec = SqlDecisions(db)
+    later = datetime.now(UTC) + timedelta(hours=1)
+    try:
+        svc, _ = service(
+            Committer(),
+            db=db,
+            presence=pres,
+            schedule=sch,
+            decisions=dec,
+            rng=lambda: 0.0,
+        )
+        await svc.submit(event())
+        await svc._dispatcher.join()
+        first = await sch.due(later)
+        assert len(first) == 1
+        await svc.submit(event())
+        await svc._dispatcher.join()
+        async with db.session() as s:
+            states = {
+                r["id"]: r["state"]
+                for r in (await s.execute(select(scheduled_job))).mappings()
+            }
+        assert states[first[0]["id"]] == "cancelled"
+    finally:
+        await db.dispose()
+
+
+async def test_linger_tick_runs_periodic_round() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from dxkuma_agent.runner.state import TriggerKind
+    from dxkuma_agent.storage.decision import SqlDecisions
+    from dxkuma_agent.storage.presence import SqlPresence
+    from dxkuma_agent.storage.schedule import SqlSchedule
+    from dxkuma_agent.storage.tables import decision
+
+    seen = []
+
+    class Counting(Committer):
+        async def execute(self, round, *args, **kwargs) -> None:
+            seen.append(round.trigger)
+            await super().execute(round, *args, **kwargs)
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres, sch, dec = SqlPresence(db), SqlSchedule(db), SqlDecisions(db)
+    try:
+        svc, _ = service(
+            Counting(),
+            db=db,
+            presence=pres,
+            schedule=sch,
+            decisions=dec,
+            rng=lambda: 0.0,
+        )
+        await pres.bump_unlock("test:private:c1", events=30)
+        await svc.submit(event())
+        await svc._dispatcher.join()
+        jobs = await sch.due(datetime.now(UTC) + timedelta(hours=1))
+        await svc.linger_tick(dict(jobs[0]))
+        async with db.session() as s:
+            kinds = [r["kind"] for r in (await s.execute(select(decision))).mappings()]
+    finally:
+        await db.dispose()
+    assert TriggerKind.FOLLOWUP in seen
+    assert "proceed" in kinds and "outcome" in kinds
+
+
+async def test_decision_snapshot_gate_payload() -> None:
+
+    from dxkuma_agent.storage.decision import SqlDecisions
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres, dec = SqlPresence(db), SqlDecisions(db)
+    try:
+        svc, _ = service(Committer(), db=db, presence=pres, decisions=dec)
+        await svc.submit(event())
+        await svc._dispatcher.join()
+        from sqlalchemy import select
+
+        from dxkuma_agent.storage.tables import decision
+
+        async with db.session() as s:
+            rows = [dict(r) for r in (await s.execute(select(decision))).mappings()]
+    finally:
+        await db.dispose()
+    proceed = [r for r in rows if r["payload"].get("verdict") == "proceed"]
+    assert proceed and proceed[0]["trigger_path"] == "reactive"

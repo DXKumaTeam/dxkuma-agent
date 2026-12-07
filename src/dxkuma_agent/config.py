@@ -85,6 +85,37 @@ class Settings:
     persona_lore: list[dict[str, Any]] = field(
         default_factory=lambda: _json("DXKUMA_PERSONA_LORE", [])
     )
+    silence_budget_capacity: float = _float("DXKUMA_SILENCE_BUDGET_CAPACITY", 3.0)
+    silence_budget_refill: float = _float(
+        "DXKUMA_SILENCE_BUDGET_REFILL_PER_SECOND", 1 / 900
+    )
+    progressive_unlock_gate_scale_floor: float = _float(
+        "DXKUMA_PROGRESSIVE_UNLOCK_GATE_SCALE_FLOOR", 0.3
+    )
+    read_delay_base_seconds: float = _float("DXKUMA_READ_DELAY_BASE_SECONDS", 30.0)
+    read_delay_private_ceiling: float = _float(
+        "DXKUMA_READ_DELAY_SCOPE_CEILING_PRIVATE_SECONDS", 6.0
+    )
+    read_delay_group_ceiling: float = _float(
+        "DXKUMA_READ_DELAY_SCOPE_CEILING_GROUP_SECONDS", 20.0
+    )
+    read_delay_cold_ceiling: float = _float(
+        "DXKUMA_READ_DELAY_SCOPE_CEILING_COLD_START_SECONDS", 5.0
+    )
+    circadian_start_hour: int = _int("DXKUMA_CIRCADIAN_ENERGY_NUDGE_START_HOUR", 0)
+    circadian_end_hour: int = _int("DXKUMA_CIRCADIAN_ENERGY_NUDGE_END_HOUR", 6)
+    circadian_amount: float = _float("DXKUMA_CIRCADIAN_ENERGY_NUDGE_AMOUNT", -0.15)
+    recall_unlock_threshold: float = _float("DXKUMA_RECALL_UNLOCK_THRESHOLD", 0.25)
+    relations_unlock_threshold: float = _float("DXKUMA_RELATIONS_UNLOCK_THRESHOLD", 0.4)
+    unanswered_interval_seconds: float = _float(
+        "DXKUMA_UNANSWERED_ESCALATION_INTERVAL_SECONDS", 60.0
+    )
+    linger_tick_interval_seconds: float = _float(
+        "DXKUMA_LINGER_TICK_INTERVAL_SECONDS", 2.0
+    )
+    linger_base_seconds: float = _float("DXKUMA_LINGER_BASE_SECONDS", 8.0)
+    linger_span_seconds: float = _float("DXKUMA_LINGER_SPAN_SECONDS", 16.0)
+    personality: str = os.environ.get("DXKUMA_PERSONALITY", "default")
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)

@@ -21,6 +21,7 @@ from dxkuma_agent.memory.commit_parse import parse_payload
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.trigger import sanitize_query
 from dxkuma_agent.memory.write import write_profile
+from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round
 from dxkuma_agent.runner.transaction import RoundTransaction
@@ -52,6 +53,8 @@ class SdkRoundExecutor:
         search_pool: int = 20,
         search_chars: int = 200,
         db: Any = None,
+        recall_unlock_threshold: float = 0.25,
+        relations_unlock_threshold: float = 0.4,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -66,6 +69,8 @@ class SdkRoundExecutor:
         self._search_pool = search_pool
         self._search_chars = search_chars
         self._db = db
+        self._recall_unlock = recall_unlock_threshold
+        self._relations_unlock = relations_unlock_threshold
 
     async def execute(
         self,
@@ -74,6 +79,8 @@ class SdkRoundExecutor:
         tx: RoundTransaction,
         note: str | None = None,
         preamble: str = "",
+        energy: float = 0.0,
+        unlock: float = 1.0,
     ) -> None:
         sender: ReplySender = self._sender_for(events[0].transport)
         sent_ids: dict[str, str] = {}
@@ -107,8 +114,11 @@ class SdkRoundExecutor:
             text = str(args.get("text", "")).strip()
             if not text:
                 return fail("text 为空")
+            quote = args.get("quote_message_id")
             key = await tx.send(
-                text, expects_reply=bool(args.get("expects_reply", False))
+                text,
+                expects_reply=bool(args.get("expects_reply", False)),
+                quote_message_id=str(quote) if quote else None,
             )
             try:
                 message_id = await sender.send(
@@ -119,6 +129,12 @@ class SdkRoundExecutor:
             except Exception as exc:
                 await tx.send_failed(key)
                 return fail(f"发送失败：{type(exc).__name__}: {exc}")
+            typing = getattr(sender, "typing", None)
+            delay_ms = segment_delay_ms(len(text), energy=energy)
+            if delay_ms:
+                if typing is not None and delay_ms >= 500:
+                    await typing()
+                await asyncio.sleep(delay_ms / 1000)
             await tx.sent(key, message_id)
             sent_ids[message_id] = text
             dirty = True
@@ -447,13 +463,17 @@ class SdkRoundExecutor:
             f"mcp__{MCP_SERVER}__reply",
             f"mcp__{MCP_SERVER}__commit_memory",
         ]
-        if self._memory is not None:
+        if self._memory is not None and unlock >= self._relations_unlock:
             tools.append(lookup_relation)
             allowed.append(f"mcp__{MCP_SERVER}__lookup_relation")
         if self._db is not None:
             tools.append(update_profile)
             allowed.append(f"mcp__{MCP_SERVER}__update_profile")
-        if self._memory is not None and self._embedder is not None:
+        if (
+            self._memory is not None
+            and self._embedder is not None
+            and unlock >= self._recall_unlock
+        ):
             tools.append(search_memory)
             allowed.append(f"mcp__{MCP_SERVER}__search_memory")
 

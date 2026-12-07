@@ -22,6 +22,7 @@ class SqlSentLog:
         chat_id: str,
         content: str,
         expects_reply: bool = False,
+        quote_message_id: str | None = None,
     ) -> SentRecord:
         row = sent.insert().values(
             key=key,
@@ -29,6 +30,7 @@ class SqlSentLog:
             chat_id=chat_id,
             content=content,
             expects_reply=expects_reply,
+            quote_message_id=quote_message_id,
         )
         try:
             async with self._db.session() as s:
@@ -42,6 +44,7 @@ class SqlSentLog:
             message_id=None,
             content=content,
             expects_reply=expects_reply,
+            quote_message_id=quote_message_id,
         )
 
     async def commit(self, key: str, message_id: str) -> None:
@@ -79,4 +82,5 @@ class SqlSentLog:
             message_id=row["message_id"],
             content=row["content"],
             expects_reply=row["expects_reply"],
+            quote_message_id=row.get("quote_message_id"),
         )

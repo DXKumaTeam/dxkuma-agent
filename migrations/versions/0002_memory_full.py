@@ -165,6 +165,10 @@ def downgrade() -> None:
     _drop("knowledge", "canonical_meaning")
 
     _drop_constraint("alias", "uq_alias_scope_alias")
+    op.execute(
+        "DELETE FROM alias WHERE id NOT IN "
+        "(SELECT MIN(id) FROM alias GROUP BY chat_id, alias)"
+    )
     _add_constraint("alias", "uq_alias_chat_alias", ["chat_id", "alias"])
     _drop("alias", "round_id")
     _drop("alias", "scope_id")

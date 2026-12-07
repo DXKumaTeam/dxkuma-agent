@@ -174,6 +174,10 @@ affect_fast = Table(
     Column("valence", Float, nullable=False),
     Column("energy", Float, nullable=False),
     Column("dominance", Float, nullable=False),
+    Column("last_stimulus_label", String(32)),
+    Column("last_stimulus_at", DateTime(timezone=True)),
+    Column("last_outcome_label", String(32)),
+    Column("last_outcome_at", DateTime(timezone=True)),
     _updated(),
 )
 
@@ -187,6 +191,7 @@ affect_slow = Table(
     Column("energy", Float, nullable=False),
     Column("dominance", Float, nullable=False),
     _updated(),
+    UniqueConstraint("subject_kind", "subject_id", name="uq_affect_slow_subject"),
 )
 
 knowledge = Table(
@@ -287,6 +292,7 @@ sent = Table(
     Column("message_id", String(128), unique=True),
     Column("content", Text, nullable=False),
     Column("expects_reply", Boolean, nullable=False, default=False),
+    Column("quote_message_id", String(128)),
     _created(),
     Index("ix_sent_chat_created", "chat_id", "created_at"),
 )
@@ -296,7 +302,7 @@ round = Table(
     metadata,
     Column("id", String(32), primary_key=True),
     _chat(),
-    Column("trigger", String(16), nullable=False),
+    Column("trigger", String(32), nullable=False),
     Column("state", String(16), nullable=False),
     Column("sends", Integer, nullable=False, default=0),
     Column("committed", Boolean, nullable=False, default=False),
@@ -313,6 +319,7 @@ decision = Table(
     _chat(),
     Column("round_id", String(32), index=True),
     Column("kind", String(32), nullable=False),
+    Column("trigger_path", String(32)),
     Column("payload", JSONType, nullable=False),
     _created(),
     Index("ix_decision_chat_created", "chat_id", "created_at"),
@@ -356,8 +363,52 @@ scheduled_job = Table(
     metadata,
     _pk(),
     Column("kind", String(32), nullable=False),
+    _chat(),
     Column("fire_at", DateTime(timezone=True), nullable=False, index=True),
     Column("payload", JSONType, nullable=False),
     Column("state", String(16), nullable=False, default="pending"),
+    Column("attempts", Integer, nullable=False, default=0),
+    Column("last_error", Text),
+    _created(),
+    _updated(),
+    Index("ix_scheduled_due", "kind", "state", "fire_at"),
+)
+
+silence_budget = Table(
+    "silence_budget",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("tokens", Float, nullable=False),
+    _updated(),
+)
+
+chat_unlock = Table(
+    "chat_unlock",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("unlock_level", Float, nullable=False, default=0.0),
+    Column("event_count", Integer, nullable=False, default=0),
+    Column("fact_count", Integer, nullable=False, default=0),
+    Column("sender_count", Integer, nullable=False, default=0),
+    _updated(),
+)
+
+chat_activity = Table(
+    "chat_activity",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("last_activity_at", DateTime(timezone=True), nullable=False),
+    _updated(),
+)
+
+unanswered = Table(
+    "unanswered",
+    metadata,
+    _pk(),
+    _chat(),
+    Column("message_id", String(128), nullable=False),
+    Column("sent_at", DateTime(timezone=True), nullable=False),
+    Column("stage", Integer, nullable=False, default=0),
+    Column("answered_at", DateTime(timezone=True)),
     _created(),
 )

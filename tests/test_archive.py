@@ -157,10 +157,19 @@ async def test_archive_failure_threshold(db: Database) -> None:
     from dxkuma_agent.storage.tables import archive_failure as fail_t
 
     with pytest.raises(RuntimeError):
-        await write_archive(db, [entry("a")], vectors=Vecs(), embedder=BadEmb(), threshold=3)
+        await write_archive(
+            db, [entry("a")], vectors=Vecs(), embedder=BadEmb(), threshold=3
+        )
     with pytest.raises(RuntimeError):
-        await write_archive(db, [entry("b")], vectors=Vecs(), embedder=BadEmb(), threshold=3)
-    assert await write_archive(db, [entry("c")], vectors=Vecs(), embedder=BadEmb(), threshold=3) == 1
+        await write_archive(
+            db, [entry("b")], vectors=Vecs(), embedder=BadEmb(), threshold=3
+        )
+    assert (
+        await write_archive(
+            db, [entry("c")], vectors=Vecs(), embedder=BadEmb(), threshold=3
+        )
+        == 1
+    )
     async with db.session() as s:
         assert (await s.execute(sel(fail_t))).mappings().one()["failed"] is True
     async with db.session() as s:

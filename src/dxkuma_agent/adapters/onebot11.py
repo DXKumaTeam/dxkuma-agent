@@ -30,6 +30,13 @@ class OneBot11Sender:
     def __init__(self, bot: Any) -> None:
         self._bot = bot
 
+    async def typing(self, chat: ChatKey) -> None:
+        if chat.scope is Scope.GROUP:
+            params = {"group_id": _id(chat.native_id)}
+        else:
+            params = {"user_id": _id(chat.native_id)}
+        await self._bot.call_api("send_typing", **params)
+
     async def send(
         self, chat: ChatKey, text: str, *, reply_to: str | None = None
     ) -> str:

@@ -50,6 +50,14 @@ async def table_names() -> set[str]:
 async def test_migrations_roundtrip() -> None:
     alembic("upgrade", "head")
     assert {"round", "sent", "audit"} <= await table_names()
+    assert {
+        "silence_budget",
+        "chat_unlock",
+        "chat_activity",
+        "unanswered",
+        "affect_fast",
+        "affect_slow",
+    } <= await table_names()
     alembic("downgrade", "base")
     assert await table_names() == {"alembic_version"}
 
@@ -152,3 +160,88 @@ async def test_crash_recovery_on_pg() -> None:
         assert await SqlIngestJobs(db).take_note("crash:1") is not None
     finally:
         await db.dispose()
+
+
+async def test_fifty_concurrent_rounds() -> None:
+    """门 3 压测：50 个不同 chat 同跑，全量走门/回合/提交/归档。"""
+    import asyncio
+
+    from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+    from dxkuma_agent.memory.commit import CommitPayload, EventEntry, SentEntry
+    from dxkuma_agent.memory.sent_log import InMemorySentLog
+    from dxkuma_agent.ops.audit import MemoryAudit
+    from dxkuma_agent.runner.service import RoundService
+    from dxkuma_agent.storage.affect import SqlAffect
+    from dxkuma_agent.storage.engine import Database
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    class Ok:
+        async def execute(
+            self,
+            round,
+            events,
+            tx,
+            note=None,
+            preamble="",
+            energy=0.0,
+            unlock=1.0,
+        ) -> None:
+            key = await tx.send("ok")
+            await tx.sent(key, f"out:{round.id}")
+            await tx.commit(
+                CommitPayload(
+                    events=[
+                        EventEntry(
+                            participants=[events[0].sender_id],
+                            description="ok",
+                            occurred_at=datetime.now(UTC),
+                        )
+                    ],
+                    sent=[
+                        SentEntry(
+                            message_id=f"out:{round.id}",
+                            content="ok",
+                            chat_id=round.chat_id,
+                            sent_at=datetime.now(UTC),
+                        )
+                    ],
+                )
+            )
+
+    alembic("upgrade", "head")
+    db = Database(PG_DSN)
+    audit = MemoryAudit()
+    svc = RoundService(
+        Ok(),
+        InMemorySentLog(),
+        audit,
+        max_sends=4,
+        wall_seconds=60,
+        concurrency=50,
+        queue_limit=200,
+        debounce_seconds=0,
+        db=db,
+        presence=SqlPresence(db),
+        affect=SqlAffect(db),
+        read_delay_base=0,
+    )
+    suffix = uuid.uuid4().hex[:8]
+    events = [
+        InboundEvent(
+            message_id=f"m{i}",
+            chat=ChatKey("press", Scope.PRIVATE, f"{suffix}-{i}"),
+            sender_id=f"u{i}",
+            sender_name="u",
+            text="hi",
+        )
+        for i in range(50)
+    ]
+    try:
+        await asyncio.gather(*(svc.submit(e) for e in events))
+        await svc._dispatcher.join()
+    finally:
+        await svc.close()
+        await db.dispose()
+    assert svc._dispatcher.errors == []
+    archived = [r for r in audit.rows if r["kind"] == "round_archived"]
+    assert len(archived) == 50

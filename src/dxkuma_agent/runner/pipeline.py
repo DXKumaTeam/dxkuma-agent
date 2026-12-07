@@ -6,6 +6,8 @@ from enum import StrEnum
 
 
 class Phase(StrEnum):
+    GATE = "gate"
+    DELAY = "delay"
     ASSEMBLE = "assemble"
     SDK = "sdk"
     TOOLS = "tools"

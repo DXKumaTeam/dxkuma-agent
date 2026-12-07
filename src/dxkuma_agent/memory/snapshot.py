@@ -15,6 +15,8 @@ class SnapshotData:
     edges: list = field(default_factory=list)
     intents: list = field(default_factory=list)
     failure_note: str | None = None
+    affective: str | None = None
+    cold_start: bool = False
     recent_events: list[EventRow] = field(default_factory=list)
     recent_sent: list[str] = field(default_factory=list)
     recalled: list[EventRow] = field(default_factory=list)
@@ -57,6 +59,10 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
     w = _Writer(max_chars)
     if data.failure_note:
         w.section(f"上回合异常：{data.failure_note}")
+    if data.affective:
+        w.section(data.affective)
+    if data.cold_start:
+        w.section("这是一个新的部署环境，目前积累的互动与了解还很少。")
     if data.profiles and w.section("已知画像："):
         for f in data.profiles:
             suffix = "（待确认）" if f.status == "tentative" else ""

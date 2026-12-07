@@ -34,7 +34,13 @@ class RoundTransaction:
             "round_ack", round_id=self.round.id, chat_id=self.round.chat_id
         )
 
-    async def send(self, content: str, *, expects_reply: bool = False) -> str:
+    async def send(
+        self,
+        content: str,
+        *,
+        expects_reply: bool = False,
+        quote_message_id: str | None = None,
+    ) -> str:
         if self.round.sends >= self.max_sends:
             raise TransactionError("MAX_SENDS_PER_TURN")
         key = idempotency_key(self.round.chat_id, self.round.id, self._index)
@@ -45,6 +51,7 @@ class RoundTransaction:
             chat_id=self.round.chat_id,
             content=content,
             expects_reply=expects_reply,
+            quote_message_id=quote_message_id,
         )
         self.round.sends += 1
         return key

@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import random
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+from dxkuma_agent.gating.pipeline import (
+    GateInput,
+    TriggerPath,
+    Verdict,
+    evaluate,
+    level1_score,
+    threshold,
+)
+from dxkuma_agent.gating.pipeline import (
+    TriggerKind as GateKind,
+)
+from dxkuma_agent.memory.affect import AffectState
 from dxkuma_agent.memory.embedding import Embedder
 from dxkuma_agent.memory.ingest import embed_commit
 from dxkuma_agent.memory.recall import RecallWeights
@@ -17,13 +30,24 @@ from dxkuma_agent.memory.trigger import match
 from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.memory.write import write_commit
 from dxkuma_agent.ops.audit import AuditSink
+from dxkuma_agent.presence.cold_start import (
+    is_cold_start,
+    recall_unlocked,
+)
+from dxkuma_agent.presence.linger import linger_delay_seconds, linger_probability
+from dxkuma_agent.presence.read_delay import read_delay as delay_seconds
+from dxkuma_agent.presence.render import render_affective_state
 from dxkuma_agent.runner.dispatcher import Batch, Dispatcher
 from dxkuma_agent.runner.pipeline import Phase, Pipeline
 from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
+from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.archive import ArchiveEntry, write_archive
+from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.memory_read import SqlMemory
+from dxkuma_agent.storage.presence import SqlPresence
+from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.tables import event as event_t
 
 
@@ -35,6 +59,8 @@ class RoundExecutor(Protocol):
         tx: RoundTransaction,
         note: str | None = None,
         preamble: str = "",
+        energy: float = 0.0,
+        unlock: float = 1.0,
     ) -> None: ...
 
 
@@ -73,6 +99,25 @@ class RoundService:
         lore: list[tuple[int, str, list[str]]] | None = None,
         recent_event_days: int = 7,
         archive_threshold: int = 3,
+        presence: SqlPresence | None = None,
+        affect: SqlAffect | None = None,
+        silence_capacity: float = 3.0,
+        silence_refill: float = 1 / 900,
+        unlock_floor_scale: float = 0.3,
+        read_delay_base: float = 0.0,
+        read_delay_ceiling_private: float = 6.0,
+        read_delay_ceiling_group: float = 20.0,
+        read_delay_ceiling_cold: float = 5.0,
+        circadian_start_hour: int = 0,
+        circadian_end_hour: int = 6,
+        circadian_amount: float = -0.15,
+        recall_unlock_threshold: float = 0.25,
+        relations_unlock_threshold: float = 0.4,
+        schedule: SqlSchedule | None = None,
+        decisions: SqlDecisions | None = None,
+        linger_base: float = 8.0,
+        linger_span: float = 16.0,
+        rng: Callable[[], float] | None = None,
     ) -> None:
         self._executor = executor
         self._sent_log = sent_log
@@ -96,6 +141,25 @@ class RoundService:
         self._lore = lore or []
         self._recent_event_days = recent_event_days
         self._archive_threshold = archive_threshold
+        self._presence = presence
+        self._affect = affect
+        self._silence_capacity = silence_capacity
+        self._silence_refill = silence_refill
+        self._unlock_floor_scale = unlock_floor_scale
+        self._read_delay_base = read_delay_base
+        self._read_ceiling = {
+            Scope.PRIVATE: read_delay_ceiling_private,
+            Scope.GROUP: read_delay_ceiling_group,
+        }
+        self._read_ceiling_cold = read_delay_ceiling_cold
+        self._circadian = (circadian_start_hour, circadian_end_hour, circadian_amount)
+        self._recall_unlock = recall_unlock_threshold
+        self._relations_unlock = relations_unlock_threshold
+        self._schedule = schedule
+        self._decisions = decisions
+        self._linger_base = linger_base
+        self._linger_span = linger_span
+        self._rng = rng or random.random
         self._dispatcher = Dispatcher(
             self._handle,
             concurrency=concurrency,
@@ -107,15 +171,30 @@ class RoundService:
     def sent_log(self) -> SentLog:
         return self._sent_log
 
+    @property
+    def presence(self) -> SqlPresence | None:
+        return self._presence
+
     async def submit(self, event: InboundEvent) -> None:
         await self._dispatcher.submit(event)
 
-    async def _assemble(self, batch: Batch, chat: ChatKey, actor_id: str) -> str:
+    async def _assemble(
+        self,
+        batch: Batch,
+        chat: ChatKey,
+        actor_id: str,
+        *,
+        unlock: float,
+        affect: AffectState,
+    ) -> str:
         memory = self._memory
         if memory is None:
             return ""
         senders = list(dict.fromkeys(e.sender_id for e in batch.events))
+        show_relations = unlock >= self._relations_unlock
         data = SnapshotData(
+            affective=render_affective_state(affect),
+            cold_start=is_cold_start(unlock, self._recall_unlock),
             profiles=await memory.profiles(
                 senders,
                 chat,
@@ -123,17 +202,21 @@ class RoundService:
                 threshold=self._weights.profile_threshold,
                 half_life_seconds=self._weights.profile_half_life_seconds,
             ),
-            axes=await memory.axes(senders),
-            edges=[
-                e
-                for e in await memory.edges(senders, limit=40)
-                if e["sensitivity"] != "sensitive"
-                or e["source_ctx"] == str(chat)
-                or (
-                    chat.scope is Scope.PRIVATE
-                    and actor_id in (e["user_a"], e["user_b"])
-                )
-            ][:10],
+            axes=await memory.axes(senders) if show_relations else [],
+            edges=(
+                [
+                    e
+                    for e in await memory.edges(senders, limit=40)
+                    if e["sensitivity"] != "sensitive"
+                    or e["source_ctx"] == str(chat)
+                    or (
+                        chat.scope is Scope.PRIVATE
+                        and actor_id in (e["user_a"], e["user_b"])
+                    )
+                ][:10]
+                if show_relations
+                else []
+            ),
             intents=await memory.pending_intents(str(chat)),
             recent_events=await memory.recent_events(
                 chat,
@@ -150,7 +233,7 @@ class RoundService:
         ] + self._lore
         entries.sort(key=lambda x: -x[0])
         data.triggers = match(entries, text, limit=self._knowledge_limit)
-        if self._embedder:
+        if self._embedder and recall_unlocked(unlock, self._recall_unlock):
             try:
                 query = "\n".join(e.text or "" for e in batch.events[-3:])[:400]
                 if query.strip():
@@ -162,7 +245,7 @@ class RoundService:
                         limit=self._recall_top_k,
                         pool=self._recall_pool,
                         weights=self._weights,
-                        current_mood=await memory.current_mood(str(chat)),
+                        current_mood=(affect.valence, affect.energy),
                         exclude={e.id for e in data.recent_events},
                     )
             except Exception as exc:
@@ -172,9 +255,146 @@ class RoundService:
         return render_snapshot(data, self._snapshot_chars)
 
     async def _handle(self, batch: Batch) -> None:
+        chat = batch.events[0].chat
+        actor = batch.events[-1].sender_id
+        if self._schedule:
+            await self._schedule.cancel(str(chat))
+        await self._run(
+            batch,
+            chat,
+            actor,
+            GateKind.EVENT,
+            TriggerPath.REACTIVE,
+            round_trigger=TriggerKind.MESSAGE,
+            skip_delay=False,
+        )
+
+    async def linger_tick(self, job: dict) -> None:
+        """linger 作业到点：周期触发再过一次统一两级门。"""
+        payload = job["payload"]
+        if self._dispatcher.busy(job["chat_id"]):
+            return
+        chat = ChatKey(
+            payload["platform"], Scope(payload["scope"]), payload["native_id"]
+        )
+        actor = payload.get("actor") or ""
+        event = InboundEvent(
+            message_id=f"linger:{job['id']}",
+            chat=chat,
+            sender_id=actor,
+            sender_name="",
+            text="",
+        )
+        batch = Batch(job["chat_id"], [event])
+        try:
+            await self._run(
+                batch,
+                chat,
+                actor,
+                GateKind.PERIODIC,
+                TriggerPath.SLOW_INTERRUPT,
+                round_trigger=TriggerKind.FOLLOWUP,
+                skip_delay=True,
+            )
+        finally:
+            if self._schedule:
+                await self._schedule.finish(job["id"])
+
+    async def _gate(
+        self,
+        chat: ChatKey,
+        actor: str,
+        kind: GateKind,
+        path: TriggerPath,
+        *,
+        unlock: float,
+        affect: AffectState,
+    ) -> Verdict:
+        fam = 0.0
+        if self._memory and actor:
+            axes = await self._memory.axes([actor])
+            fam = axes[0]["familiarity"] if axes else 0.0
+        g = GateInput(str(chat), kind, path, fam, affect, unlock)
+        verdict, _ = await evaluate(
+            g,
+            presence=self._presence,
+            capacity=self._silence_capacity,
+            refill=self._silence_refill,
+            floor_scale=self._unlock_floor_scale,
+        )
+        if self._decisions:
+            await self._decisions.write(
+                str(chat),
+                kind="silent" if verdict is not Verdict.PROCEED else "proceed",
+                trigger_path=path.value,
+                payload={
+                    "trigger_kind": kind.value,
+                    "trigger_path": path.value,
+                    "familiarity": round(fam, 4),
+                    "unlock_level": round(unlock, 4),
+                    "affect": {
+                        "valence": round(affect.valence, 4),
+                        "energy": round(affect.energy, 4),
+                        "dominance": round(affect.dominance, 4),
+                    },
+                    "score": level1_score(g),
+                    "threshold": round(threshold(g), 4),
+                    "verdict": verdict.value,
+                },
+            )
+        return verdict
+
+    async def _run(
+        self,
+        batch: Batch,
+        chat: ChatKey,
+        actor: str,
+        kind: GateKind,
+        path: TriggerPath,
+        *,
+        round_trigger: TriggerKind,
+        skip_delay: bool,
+    ) -> None:
         pipeline = Pipeline()
+        pipeline.enter(Phase.GATE)
+        unlock = await self._presence.unlock(str(chat)) if self._presence else 1.0
+        affect = (
+            await self._affect.effective_fast(
+                str(chat),
+                start_hour=self._circadian[0],
+                end_hour=self._circadian[1],
+                amount=self._circadian[2],
+            )
+            if self._affect
+            else AffectState()
+        )
+        if self._presence:
+            verdict = await self._gate(
+                chat, actor, kind, path, unlock=unlock, affect=affect
+            )
+            if verdict is not Verdict.PROCEED:
+                await self._audit.write(
+                    "gate_silent", chat_id=str(chat), verdict=verdict.value
+                )
+                return
+            await self._presence.touch(str(chat))
+            await self._presence.clear_unanswered(str(chat))
+        if not skip_delay:
+            pipeline.enter(Phase.DELAY)
+            ceiling = (
+                self._read_ceiling_cold
+                if is_cold_start(unlock, self._recall_unlock)
+                else self._read_ceiling.get(chat.scope, self._read_ceiling[Scope.GROUP])
+            )
+            delay = delay_seconds(
+                affect.energy,
+                base_seconds=self._read_delay_base,
+                ceiling_seconds=ceiling,
+            )
+            if delay and self._read_delay_base:
+                await asyncio.sleep(delay)
         pipeline.enter(Phase.ASSEMBLE)
-        round = Round(chat_id=batch.chat_id, trigger=TriggerKind.MESSAGE)
+        round = Round(chat_id=batch.chat_id, trigger=round_trigger)
         tx = RoundTransaction(
             round, self._sent_log, self._audit, max_sends=self._max_sends
         )
@@ -184,16 +404,39 @@ class RoundService:
         round.start(self._wall_seconds)
         note = await self._note_for(batch.chat_id) if self._note_for else None
         preamble = await self._assemble(
-            batch, batch.events[0].chat, batch.events[-1].sender_id
+            batch, chat, actor, unlock=unlock, affect=affect
         )
         pipeline.enter(Phase.SDK)
         try:
             async with asyncio.timeout(self._wall_seconds):
-                await self._executor.execute(round, batch.events, tx, note, preamble)
+                await self._executor.execute(
+                    round, batch.events, tx, note, preamble, affect.energy, unlock
+                )
         except TimeoutError:
             await tx.degrade("wall_clock")
         except Exception as exc:
             await tx.degrade(f"executor:{type(exc).__name__}")
+        records = await self._sent_log.by_round(round.id)
+        batch_ids = {e.message_id for e in batch.events}
+        quoted = {
+            r.quote_message_id
+            for r in records
+            if r.message_id and r.quote_message_id in batch_ids
+        }
+        if records and not quoted:
+            addressed, skipped = batch_ids, set()
+        else:
+            addressed, skipped = quoted, batch_ids - quoted
+        await self._audit.write(
+            "coverage",
+            chat_id=round.chat_id,
+            addressed=sorted(addressed),
+            skipped=sorted(skipped),
+        )
+        if self._presence:
+            for r in records:
+                if r.expects_reply and r.message_id:
+                    await self._presence.add_unanswered(round.chat_id, r.message_id)
         pipeline.enter(Phase.COMMIT)
         written = False
         if round.committed and tx.payload and self._db:
@@ -206,6 +449,13 @@ class RoundService:
                     senders=[(e.sender_id, e.sender_name) for e in batch.events],
                 )
                 written = True
+                if self._presence:
+                    await self._presence.bump_unlock(
+                        round.chat_id,
+                        events=len(tx.payload.events),
+                        facts=len(tx.payload.facts),
+                        senders=len({e.sender_id for e in batch.events}),
+                    )
             except Exception as exc:
                 await tx.degrade(f"write:{type(exc).__name__}")
         pipeline.enter(Phase.EMBED)
@@ -275,9 +525,43 @@ class RoundService:
                 )
             except Exception as exc:
                 await tx.degrade(f"archive:{type(exc).__name__}")
+        if self._decisions:
+            await self._decisions.write(
+                str(chat),
+                kind="outcome",
+                trigger_path=path.value,
+                round_id=round.id,
+                payload={
+                    "addressed": sorted(addressed),
+                    "skipped": sorted(skipped),
+                    "sends": len(records),
+                },
+            )
+        await self._maybe_schedule_linger(chat, actor, affect, records)
         await tx.close(braked=round.braked)
         if self._round_store:
             await self._round_store.close(round)
+
+    async def _maybe_schedule_linger(
+        self, chat: ChatKey, actor: str, affect: AffectState, records: list
+    ) -> None:
+        if not self._schedule or not records:
+            return
+        if self._rng() >= linger_probability(affect.energy):
+            return
+        delay = linger_delay_seconds(
+            affect.energy, base=self._linger_base, span=self._linger_span, rng=self._rng
+        )
+        await self._schedule.schedule_linger(
+            str(chat),
+            fire_at=datetime.now(UTC) + timedelta(seconds=delay),
+            payload={
+                "platform": chat.platform,
+                "scope": chat.scope.value,
+                "native_id": chat.native_id,
+                "actor": actor,
+            },
+        )
 
     async def close(self) -> None:
         await self._dispatcher.close()

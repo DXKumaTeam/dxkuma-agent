@@ -8,6 +8,7 @@ from typing import Any
 
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
+from dxkuma_agent.ops.audit import AuditSink
 from dxkuma_agent.runner.sdk_text import collect_text
 from dxkuma_agent.storage.callbacks import SqlCallbacks
 from dxkuma_agent.storage.delegate import SqlDelegate
@@ -57,6 +58,7 @@ class Delegator:
         result_chars: int = 4000,
         cost=None,
         cap: int = 0,
+        audit: AuditSink | None = None,
     ) -> None:
         self._db = db
         self._callbacks = callbacks
@@ -68,6 +70,7 @@ class Delegator:
         self._result_chars = result_chars
         self._cost = cost
         self._cap = cap
+        self._audit = audit
 
     def busy(self, chat_id: str) -> bool:
         task = self._tasks.get(chat_id)
@@ -79,8 +82,10 @@ class Delegator:
         if self.busy(chat_id):
             return None
         if self._cost is not None and await self._cost.over("delegate", self._cap):
+            if self._audit is not None:
+                await self._audit.write("delegate_over_budget", chat_id=chat_id)
             return "over_budget"
-        task_id = await self._db.create(chat_id, prompt)
+        task_id = await self._db.create(chat_id, prompt, preemptible=preemptible)
         if self._cost is not None:
             await self._cost.add("delegate", chat_id=chat_id)
         task = asyncio.create_task(self._work(chat_id, task_id, prompt))
@@ -91,7 +96,11 @@ class Delegator:
         return task_id
 
     async def preempt(self, chat_id: str) -> bool:
-        if not self._preemptible.get(chat_id):
+        preemptible = self._preemptible.get(chat_id)
+        if preemptible is None:
+            row = await self._db.latest_running(chat_id)
+            preemptible = bool(row and row["preemptible"])
+        if not preemptible:
             return False
         return await self.cancel(chat_id)
 
@@ -100,7 +109,11 @@ class Delegator:
         task_id = self._ids.pop(chat_id, None)
         self._preemptible.pop(chat_id, None)
         if task is None:
-            return False
+            row = await self._db.latest_running(chat_id)
+            if row is None:
+                return False
+            await self._db.finish(row["id"], state="cancelled", result=None)
+            return True
         task.cancel()
         try:
             await task

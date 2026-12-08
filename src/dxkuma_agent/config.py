@@ -146,6 +146,10 @@ class Settings:
     callback_scan_interval_seconds: float = _float(
         "DXKUMA_CALLBACK_SCAN_INTERVAL_SECONDS", 30.0
     )
+    callback_max_attempts: int = _int("DXKUMA_CALLBACK_MAX_ATTEMPTS", 3)
+    callback_retry_base_seconds: float = _float(
+        "DXKUMA_CALLBACK_RETRY_BASE_SECONDS", 60.0
+    )
     delegate_result_chars: int = _int("DXKUMA_DELEGATE_RESULT_CHARS", 4000)
     cross_pull_interval_seconds: float = _float(
         "DXKUMA_CROSS_PLATFORM_PULL_INTERVAL_SECONDS", 86400.0
@@ -187,9 +191,7 @@ class Settings:
     online_reconnect_ratio: float = _float("DXKUMA_ONLINE_RECONNECT_RATIO", 0.2)
     sticker_learn_concurrency: int = _int("DXKUMA_STICKER_LEARN_CONCURRENCY", 2)
     sticker_learn_per_minute: int = _int("DXKUMA_STICKER_LEARN_PER_MINUTE", 20)
-    slow_interrupt_max_per_window: int = _int(
-        "DXKUMA_SLOW_INTERRUPT_MAX_PER_WINDOW", 3
-    )
+    slow_interrupt_max_per_window: int = _int("DXKUMA_SLOW_INTERRUPT_MAX_PER_WINDOW", 3)
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)

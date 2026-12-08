@@ -27,11 +27,12 @@ from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.ops.why_query import render as render_why_query
 from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
+from dxkuma_agent.runner.callback_scan import scan as scan_callbacks
 from dxkuma_agent.runner.context import load_persona
 from dxkuma_agent.runner.delegator import Delegator, sdk_runner
 from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
 from dxkuma_agent.runner.puller import PULL_PROMPT, Puller
-from dxkuma_agent.runner.recovery import recover_stale
+from dxkuma_agent.runner.recovery import recover_delegates, recover_stale
 from dxkuma_agent.runner.reflection import ReflectionLoop
 from dxkuma_agent.runner.reflector_sdk import SdkReflector
 from dxkuma_agent.runner.round_config import RoundConfig
@@ -175,6 +176,7 @@ async def _start() -> None:
             result_chars=SETTINGS.delegate_result_chars,
             cost=_cost,
             cap=SETTINGS.cost_cap_delegate,
+            audit=_audit,
         )
         if SETTINGS.delegate_enabled
         else None
@@ -283,6 +285,7 @@ async def _start() -> None:
         ),
     )
     await recover_stale(_db, audit)
+    await recover_delegates(_db, audit)
     _cleanup_task = asyncio.create_task(_cleanup_loop())
     _escalation_task = asyncio.create_task(_escalation_loop())
     _linger_task = asyncio.create_task(_linger_loop())
@@ -439,17 +442,17 @@ async def _reflection_loop() -> None:
 async def _callback_loop() -> None:
     from datetime import UTC, datetime
 
-    from dxkuma_agent.domain import ChatKey
-
     while True:
         try:
-            now = datetime.now(UTC)
-            for row in await _callbacks.due(now):
-                if _service._dispatcher.busy(row["chat_id"]):
-                    continue
-                chat = ChatKey.parse(row["chat_id"])
-                if await _service.callback_tick(chat, row["payload"]["content"]):
-                    await _callbacks.done(row["id"])
+            await scan_callbacks(
+                _callbacks,
+                _service.callback_tick,
+                _audit,
+                now=datetime.now(UTC),
+                is_busy=_service._dispatcher.busy,
+                max_attempts=SETTINGS.callback_max_attempts,
+                backoff_seconds=SETTINGS.callback_retry_base_seconds,
+            )
         except Exception:
             logger.debug("callback scan failed", exc_info=True)
         await asyncio.sleep(SETTINGS.callback_scan_interval_seconds)

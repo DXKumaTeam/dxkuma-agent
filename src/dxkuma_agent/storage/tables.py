@@ -267,6 +267,7 @@ callback = Table(
     Column("kind", String(32), nullable=False),
     Column("payload", JSONType, nullable=False),
     Column("state", String(16), nullable=False, default="pending"),
+    Column("attempts", Integer, nullable=False, server_default="0"),
     Column("fire_at", DateTime(timezone=True)),
     _created(),
 )
@@ -462,6 +463,7 @@ delegate_task = Table(
     _chat(),
     Column("prompt", Text, nullable=False),
     Column("state", String(16), nullable=False, default="running"),
+    Column("preemptible", Boolean, nullable=False, server_default="false"),
     Column("result", Text),
     _created(),
     _updated(),

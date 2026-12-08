@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from dxkuma_agent.ops.audit import AuditSink
+from dxkuma_agent.storage.delegate import SqlDelegate
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.ingest import SqlIngestJobs
 from dxkuma_agent.storage.rounds import SqlRoundStore
@@ -23,4 +24,16 @@ async def recover_stale(db: Database, audit: AuditSink, *, minutes: int = 10) ->
             )
             await jobs.enqueue(round_id, chat_id, "stale_round")
             await audit.write("round_recovered", round_id=round_id, chat_id=chat_id)
+    return len(rows)
+
+
+async def recover_delegates(db: Database, audit: AuditSink) -> int:
+    """重启后已无 asyncio 句柄的委托一律标 interrupted。"""
+    store = SqlDelegate(db)
+    rows = await store.running()
+    for row in rows:
+        await store.finish(row["id"], state="interrupted", result=None)
+        await audit.write(
+            "delegate_recovered", task_id=row["id"], chat_id=row["chat_id"]
+        )
     return len(rows)

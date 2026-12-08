@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
 
@@ -51,3 +51,36 @@ class SqlCallbacks:
             await s.execute(
                 update(cb_t).where(cb_t.c.id == callback_id).values(state="delivered")
             )
+
+    async def retry(
+        self,
+        callback_id: str,
+        *,
+        max_attempts: int = 3,
+        backoff_seconds: float = 60.0,
+    ) -> int:
+        """记一次失败；未到上限则退避重排，到上限置 dead。返回累计次数。"""
+        now = datetime.now(UTC)
+        async with self._db.session() as s:
+            current = (
+                await s.execute(select(cb_t.c.attempts).where(cb_t.c.id == callback_id))
+            ).scalar_one_or_none()
+            if current is None:
+                return 0
+            attempts = int(current) + 1
+            if max_attempts > 0 and attempts >= max_attempts:
+                await s.execute(
+                    update(cb_t)
+                    .where(cb_t.c.id == callback_id)
+                    .values(state="dead", attempts=attempts)
+                )
+            else:
+                await s.execute(
+                    update(cb_t)
+                    .where(cb_t.c.id == callback_id)
+                    .values(
+                        attempts=attempts,
+                        fire_at=now + timedelta(seconds=backoff_seconds * attempts),
+                    )
+                )
+        return attempts

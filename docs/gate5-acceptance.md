@@ -60,8 +60,12 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 ## 未完成
 
 - 反思冷却与灰度开关（当前固定间隔，无暂停/回放）；技能只写 PG `skill` 表，未进 Qdrant 查重合并。
-- `delegate` 成本池只建了 config 上限，尚未记账/熔断；子智能体按触发源抢占无优先级。
-- 委托运行句柄只在内存，重启会丢取消能力；`callback` 送达失败无重试计数。
+- `delegate` 成本池按任务计数并在发起前查上限（拒绝写 `delegate_over_budget` 审计）；
+  只记次数、不记 token 用量；子智能体按触发源抢占无优先级。
+- 委托任务持久化 `preemptible` 与运行态 id：重启后取消/抢占可回落到库里最新 running 行，
+  启动恢复把遗留 running 统一标 `interrupted`。
+- `callback` 送达失败按次数退避重试（`DXKUMA_CALLBACK_MAX_ATTEMPTS`，默认 3），
+  超限置 dead 并写 `callback_dead` 审计。
 - 原生多模态无契约用例验证真实视觉模型；语音/视频是否存在 provider 原生块未验证；描述旁路走
   兜底模型但未做逐模型声明顺序。
 - 贴纸学习已加并发闸（默认 2）与每分钟速率上限（默认 20，超额丢弃）；

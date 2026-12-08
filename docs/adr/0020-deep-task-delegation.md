@@ -202,6 +202,15 @@ drive_tick 自发发起的 `delegate_task` 是同一类场景（智能体自主�
 [issue #188](https://code.srcz.one/ProjectKuma/arise/issues/188)（已从评估票转为
 实现票）。
 
+## 更新（2026-12-08）：句柄持久化与 callback 重试
+
+- 运行句柄不再只存内存：`delegate_task` 增 `preemptible` 列，取消/抢占在内存句柄缺失时
+  回落查库里最新 `running` 行，重启后仍可取消。
+- 启动恢复把遗留 `running` 统一标 `interrupted` 并写 `delegate_recovered` 审计，避免僵尸态。
+- Callback 送达失败有界退避重试（`DXKUMA_CALLBACK_MAX_ATTEMPTS`，默认 3；退避基数
+  `DXKUMA_CALLBACK_RETRY_BASE_SECONDS`），超限置 `dead` 并写 `callback_dead` 审计。
+- 委托发起被成本上限拒绝时写 `delegate_over_budget` 审计。
+
 ## 底物差异（本仓）
 - 委托变独立后台 SDK 作业（自进程、独立预算、完成回投）；每 chat 并发 1、全局 8。
 - 隔离任务上下文、蒸馏返回、Callback 重入、自然语言取消、按触发源抢占全部保留。

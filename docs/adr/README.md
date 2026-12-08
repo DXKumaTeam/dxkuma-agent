@@ -40,3 +40,4 @@
 | [0030](0030-open-interaction-registry.md)                   | 交互原语开放化：ingress registry 取代 core 固定 kind                                               | 改形 |
 | [0031](0031-on-demand-memory-search.md)                     | 记忆深度搜索：习得贴纸形状的按需 search_memory 工具                                                | 保留 |
 | [0032](0032-group-slow-interrupt-opt-in.md)                 | 群内慢中断：能量窗口式插句嘴，opt-in 分层隐私                                                      | 保留 |
+| [0033](0033-non-prod-sqlite-backends.md)                    | 非生产环境默认 SQLite + sqlite-vec                                                                 | 新增 |

@@ -3,7 +3,7 @@
 以旧规格重建的 nonebot2 harness，Claude Agent SDK 的回合为运行底物。
 
 - **设计**：[`docs/design.md`](docs/design.md)（验收基准）
-- **ADR**：[`docs/adr/README.md`](docs/adr/README.md)（保留 16／改形 13／重写 1／作废 2）
+- **ADR**：[`docs/adr/README.md`](docs/adr/README.md)（保留 16／改形 13／重写 1／作废 2／新增 1）
 - **可执行契约（reef）**：[`docs/contract-cli.md`](docs/contract-cli.md)
 - **状态**：门 0 骨架验收通过（真机 QQ 待接入）；见 [`docs/gate0-acceptance.md`](docs/gate0-acceptance.md)
 
@@ -18,13 +18,16 @@ uv run ty check .
 
 - 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`；旁路用例另需 `DXKUMA_SIDE_MODEL`，
   embedding 契约另需 `DXKUMA_EMBEDDING_URL`/`KEY`，视觉网关不支持时 xfail。
-- 集成：需真实 Postgres／Qdrant；`DXKUMA_TEST_PG_DSN`、`DXKUMA_TEST_QDRANT_URL` 指向测试实例后
-  `uv run pytest -m integration`。CI 起服务双跑。
+- 集成：仍用真实 Postgres／Qdrant（`DXKUMA_ENV=prod`）；`DXKUMA_TEST_PG_DSN`、
+  `DXKUMA_TEST_QDRANT_URL` 指向测试实例后 `uv run python -m pytest -m integration`。CI 起服务跑。
 
 ## 环境
 
 - Python 3.15
-- 外置 Postgres／Qdrant
+- 存储：`DXKUMA_ENV` 默认 `dev`——结构化库用 `data/dxkuma.db`（SQLite，启动自动建表），向量用
+  `data/dxkuma-vec.db`（sqlite-vec）；`DXKUMA_ENV=prod` 强制 `DXKUMA_PG_DSN` 为 PostgreSQL 且必须设
+  `DXKUMA_QDRANT_URL`。dev 下也可显式设 `DXKUMA_PG_DSN`／`DXKUMA_QDRANT_URL` 单独切回外部服务；
+  `DXKUMA_VEC_DB_PATH` 可改本地向量库路径。SQLite 依赖在 dev 组。
 - `DXKUMA_CC_BIN` 指向可执行文件（默认 `claude`）
 - 运行时 `ANTHROPIC_BASE_URL`／`apiKeyHelper`
 - embedding（any-llm）：`DXKUMA_EMBEDDING_URL`（api_base；未设则 embed 阶段空过）、

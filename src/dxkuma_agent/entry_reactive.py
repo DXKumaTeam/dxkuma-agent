@@ -19,7 +19,7 @@ from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.gating.minimal import MinimalGate
 from dxkuma_agent.memory.media import sticker_refs
 from dxkuma_agent.memory.recall import RecallWeights
-from dxkuma_agent.memory.vectors import QdrantStore
+from dxkuma_agent.memory.vectors import QdrantStore, SqliteVecStore
 from dxkuma_agent.ops.audit_view import render as render_audit
 from dxkuma_agent.ops.audit_view import render_jsonl
 from dxkuma_agent.ops.cost import render as render_cost
@@ -69,7 +69,7 @@ driver = get_driver()
 logger = logging.getLogger(__name__)
 _service: RoundService | None = None
 _db: Database | None = None
-_vectors: QdrantStore | None = None
+_vectors: QdrantStore | SqliteVecStore | None = None
 _embedder: AnyLlmEmbedder | None = None
 _gate: MinimalGate | None = None
 _cleanup_task: asyncio.Task | None = None
@@ -109,14 +109,29 @@ async def _start() -> None:
     global _delegator
     global _slow
     global _status
+    SETTINGS.validate()
     enforce_sandbox(SETTINGS.sandbox)
+    if SETTINGS.pg_dsn.startswith("sqlite"):
+        sqlite_path = SETTINGS.pg_dsn.split("///", 1)[-1]
+        if sqlite_path and sqlite_path != ":memory:":
+            Path(sqlite_path).parent.mkdir(parents=True, exist_ok=True)
     _db = Database(SETTINGS.pg_dsn)
-    _vectors = QdrantStore(
-        SETTINGS.qdrant_url,
-        episodic=SETTINGS.episodic_collection,
-        checkpoint=SETTINGS.checkpoint_collection,
-        dim=SETTINGS.embedding_dim,
-    )
+    if _db.dialect == "sqlite":
+        await _db.create_all()
+    if SETTINGS.qdrant_url:
+        _vectors = QdrantStore(
+            SETTINGS.qdrant_url,
+            episodic=SETTINGS.episodic_collection,
+            checkpoint=SETTINGS.checkpoint_collection,
+            dim=SETTINGS.embedding_dim,
+        )
+    else:
+        _vectors = SqliteVecStore(
+            SETTINGS.vec_db_path,
+            episodic=SETTINGS.episodic_collection,
+            checkpoint=SETTINGS.checkpoint_collection,
+            dim=SETTINGS.embedding_dim,
+        )
     await _vectors.ensure_collections()
     if SETTINGS.embedding_url:
         _embedder = AnyLlmEmbedder(

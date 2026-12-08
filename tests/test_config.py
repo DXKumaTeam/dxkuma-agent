@@ -1,0 +1,37 @@
+import pytest
+
+from dxkuma_agent.config import Settings
+
+
+def test_prod_requires_postgres() -> None:
+    s = Settings(
+        environment="prod",
+        pg_dsn="sqlite+aiosqlite:///data/x.db",
+        qdrant_url="http://localhost:6333",
+    )
+    with pytest.raises(ValueError):
+        s.validate()
+
+
+def test_prod_requires_qdrant() -> None:
+    s = Settings(
+        environment="prod",
+        pg_dsn="postgresql+asyncpg://u:p@localhost/db",
+        qdrant_url="",
+    )
+    with pytest.raises(ValueError):
+        s.validate()
+
+
+def test_dev_allows_sqlite_and_mixed() -> None:
+    Settings(environment="dev", pg_dsn="sqlite+aiosqlite://", qdrant_url="").validate()
+    Settings(
+        environment="dev",
+        pg_dsn="postgresql+asyncpg://u:p@localhost/db",
+        qdrant_url="",
+    ).validate()
+
+
+def test_unknown_environment() -> None:
+    with pytest.raises(ValueError):
+        Settings(environment="staging").validate()

@@ -34,6 +34,14 @@ def _fallbacks() -> list[dict[str, Any]]:
     ]
 
 
+ENVIRONMENT = os.environ.get("DXKUMA_ENV", "dev")
+_DEFAULT_PG_DSN = (
+    "postgresql+asyncpg://dxkuma:dxkuma@localhost:5432/dxkuma"
+    if ENVIRONMENT == "prod"
+    else "sqlite+aiosqlite:///data/dxkuma.db"
+)
+_DEFAULT_QDRANT_URL = "http://localhost:6333" if ENVIRONMENT == "prod" else ""
+
 DEFAULT_SANDBOX: dict[str, Any] = {
     "enabled": True,
     "failIfUnavailable": True,
@@ -60,11 +68,10 @@ class Settings:
     retention_days: int = _int("DXKUMA_RETENTION_DAYS", 30)
     embedding_batch_limit: int = _int("DXKUMA_EMBEDDING_BATCH_LIMIT", 16)
     delegate_concurrency: int = _int("DXKUMA_DELEGATE_CONCURRENCY", 8)
-    pg_dsn: str = os.environ.get(
-        "DXKUMA_PG_DSN",
-        "postgresql+asyncpg://dxkuma:dxkuma@localhost:5432/dxkuma",
-    )
-    qdrant_url: str = os.environ.get("DXKUMA_QDRANT_URL", "http://localhost:6333")
+    environment: str = ENVIRONMENT
+    pg_dsn: str = os.environ.get("DXKUMA_PG_DSN") or _DEFAULT_PG_DSN
+    qdrant_url: str = os.environ.get("DXKUMA_QDRANT_URL") or _DEFAULT_QDRANT_URL
+    vec_db_path: str = os.environ.get("DXKUMA_VEC_DB_PATH", "data/dxkuma-vec.db")
     episodic_collection: str = os.environ.get("DXKUMA_EPISODIC_COLLECTION", "episodic")
     checkpoint_collection: str = os.environ.get(
         "DXKUMA_CHECKPOINT_COLLECTION", "checkpoint"
@@ -232,6 +239,16 @@ class Settings:
     sandbox: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)
     )
+
+    def validate(self) -> None:
+        """生产必须 PG+Qdrant；非生产可自由混用 SQLite。"""
+        if self.environment not in {"dev", "prod"}:
+            raise ValueError(f"DXKUMA_ENV 只能是 dev/prod：{self.environment}")
+        if self.environment == "prod":
+            if not self.pg_dsn.startswith("postgresql"):
+                raise ValueError("prod 环境的 DXKUMA_PG_DSN 必须是 PostgreSQL")
+            if not self.qdrant_url:
+                raise ValueError("prod 环境必须设置 DXKUMA_QDRANT_URL")
 
 
 SETTINGS = Settings()

@@ -320,6 +320,12 @@ ADR 原决策的 any-llm：embedding、媒体描述、贴纸识别、反思/漂�
   `DXKUMA_SIDE_*`/`DXKUMA_EMBEDDING_*` 配置；未配置 side 时回退既有 SdkReflector。
 - 旁路调用仍按池计次/计 token，并受对应成本上限约束。
 
+## 更新（2026-12-08）：非生产后端默认改为 SQLite + sqlite-vec
+
+本 ADR 的 PG+Qdrant 选型保留为**生产默认**（`DXKUMA_ENV=prod` 强制校验）；非生产（默认 `dev`）
+改走本地 SQLite 与 sqlite-vec，省掉开箱前的服务编排。边界与拒绝项见
+[ADR-0033](0033-non-prod-sqlite-backends.md)。
+
 ## 底物差异（本仓）
 
 - 保留 Postgres/Qdrant/embedding 维度冻结/TTS 可选/三层阈值治理。

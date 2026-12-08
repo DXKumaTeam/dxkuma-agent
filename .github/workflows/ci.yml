@@ -8,32 +8,11 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:19
-        env:
-          POSTGRES_USER: dxkuma
-          POSTGRES_PASSWORD: dxkuma
-          POSTGRES_DB: dxkuma
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      qdrant:
-        image: qdrant/qdrant:v1.20.3
-        ports: ["6333:6333"]
-    env:
-      DXKUMA_PG_DSN: postgresql+asyncpg://dxkuma:dxkuma@localhost:5432/dxkuma
-      DXKUMA_QDRANT_URL: http://localhost:6333
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv python install 3.15
       - run: uv sync --frozen
-      - run: until curl -sf http://localhost:6333/healthz; do sleep 1; done
-      - run: uv run alembic upgrade head
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run ty check .
@@ -68,7 +47,9 @@ jobs:
           DXKUMA_PG_DSN: postgresql+asyncpg://dxkuma:dxkuma@localhost:5432/dxkuma_test
       - run: uv run python -m pytest -m integration
         env:
+          DXKUMA_ENV: prod
           DXKUMA_PG_DSN: postgresql+asyncpg://dxkuma:dxkuma@localhost:5432/dxkuma_test
+          DXKUMA_QDRANT_URL: http://localhost:6333
           DXKUMA_TEST_PG_DSN: postgresql+asyncpg://dxkuma:dxkuma@localhost:5432/dxkuma_test
           DXKUMA_TEST_QDRANT_URL: http://localhost:6333
 

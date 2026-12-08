@@ -13,6 +13,8 @@ from nonebot.adapters import Event
 from nonebot.adapters.onebot.v11 import Bot
 from nonebot.internal.matcher import Matcher
 
+from dxkuma_agent.adapters.interactions import REGISTRY as INTERACTIONS
+from dxkuma_agent.adapters.interactions import to_interaction
 from dxkuma_agent.adapters.onebot11 import CAPABILITIES, OneBot11Sender
 from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
 from dxkuma_agent.config import SETTINGS
@@ -1059,7 +1061,6 @@ async def _on_notice(bot: Bot, event: Event) -> None:
     if _service is None:
         return
     raw = event.model_dump()
-    data = raw.get("data") or raw
     actor = str(raw.get("user_id") or "")
     if not actor:
         return
@@ -1071,39 +1072,35 @@ async def _on_notice(bot: Bot, event: Event) -> None:
         str(group_id or actor),
     )
 
-    async def interaction(text: str) -> None:
+    async def interaction(ev: Any, text: str) -> None:
         assert _service is not None
-        if chat.scope is Scope.GROUP:
-            await _ambient_beat(str(chat))
+        if ev.chat.scope is Scope.GROUP:
+            await _ambient_beat(str(ev.chat))
         await _service.submit(
             InboundEvent(
                 message_id=f"interaction:{uuid.uuid4().hex}",
-                chat=chat,
-                sender_id=actor,
+                chat=ev.chat,
+                sender_id=ev.actor_id,
                 sender_name=str((raw.get("sender") or {}).get("nickname", "")),
                 text=text,
             )
         )
 
-    if (
-        notice == "notify"
-        and data.get("sub_type") == "poke"
-        and str(data.get("target_id")) == str(bot.self_id)
-    ):
-        await interaction("[戳一戳]")
+    ev = to_interaction(raw, bot.self_id)
+    if ev is not None:
+        text = INTERACTIONS.render(ev.kind, ev.payload)
+        if text is None:
+            return
+        if ev.kind == "reaction" and ev.target_id:
+            own = await _service.sent_log.by_message(ev.target_id)
+            ev.target_is_self = own is not None
+        if ev.target_is_self:
+            await interaction(ev, text)
+        else:
+            if ev.chat.scope is Scope.GROUP:
+                await _ambient_beat(str(ev.chat))
+            await _service.environment_tick(ev.chat, ev.actor_id, text)
         return
-    if notice == "group_msg_emoji_like":
-        if data.get("is_add") is False:
-            return
-        message_id = data.get("message_id")
-        own = (
-            await _service.sent_log.by_message(str(message_id))
-            if message_id is not None
-            else None
-        )
-        if own is not None:
-            await interaction("[表情回应]")
-            return
     if SETTINGS.read_status and chat.scope is Scope.PRIVATE:
         if notice in {"typing", "input_status"}:
             await _service.typing_notice(actor)

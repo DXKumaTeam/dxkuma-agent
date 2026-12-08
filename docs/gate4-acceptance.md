@@ -34,6 +34,8 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 - 环境信号：群内旁观 poke（目标非本人）、群消息表情回应 → `EnvironmentSignal` 分型；级一固定
   0.8 显著分，走独立低优先级预算池、全上下文事件回合；普通 notice 丢弃；不产生记忆（易逝）。
   戳本人不走环境信号，直接进 reactive 主路径（ADR-0023/0029，级一满分、冷启动 floor 生效）。
+  入站 poke/reaction 均已由 `adapters/interactions.REGISTRY` 渲染；未注册 kind 在入口整条丢弃，
+  不进环境信号。
 - tier-1：任意群消息与群内 notice 到达即更新 per-chat 速率 EMA（无内容、零 LLM、恒开），按偏差
   只给快态 energy 微 nudge（夹 ±0.02）；不进快照文本。
 - 决策快照记录 `drive_tick`/`immediate_followup` 的 trigger_path 与预算裁决结果；callback
@@ -44,8 +46,9 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
   成功发言会刷新能量窗（默认 120s，`slow_interrupt_energy_boost` 按 60s 半衰期叠加到 energy），
   窗内非 @ 群消息走 `trigger_kind=event` 的统一门与全上下文；未接话内容不落库。
 - `/setslowinterrupt` 的群管理员判定走 `get_group_member_info` 的 role（admin/owner），失败即拒绝。
-- reaction 命中本人（`message_id` 在 `sent` 里）与 poke 本人一样走 reactive；reaction 取下
-  `is_add=True`，撤回表情不触发；旁观 reaction 仍走环境信号。
+- reaction 命中本人（`sent` 有 `message_id`）与 poke 本人一样走 reactive；reaction 取
+  `is_add=True`，撤回表情不触发；旁观 reaction 走环境信号。命中判定在入口查 `sent_log`，
+  事件形状与渲染均来自开放 registry（ADR-0030）。
 - 实时状态（ADR-0026，私聊）：`typing`/`input_status` notice 记 10s TTL 的输入事实，注入快照
   “对方正在输入…”；`online`/`presence` notice 只把冷场计时缩短为基准的 0.2，仍走既有门。
   `DXKUMA_READ_STATUS=0` 整体关闭。

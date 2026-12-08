@@ -144,6 +144,28 @@ egress 模式：
 - 同一更新追加 `poke` 工具：群里走 `group_poke`、私聊走 `friend_poke`，`user_id` 缺省取
   当前发言人；成功写 `poke_sent` 审计。与 `react` 相同，仅 sender 有 `poke` 时注册。
 
+## 更新（2026-12-08）：入站 registry 落地
+
+重建版此前只有出站四件（见上一节），入站仍是 `entry_reactive._on_notice` 里写死的
+poke/reaction 分支。本次按本 ADR 补齐：
+
+- 新增 `adapters/interactions.py`：`InteractionEvent{chat, kind, actor_id, target_id,
+  target_is_self, payload}` 开放形状、`InteractionRegistry.render(kind, payload) -> str | None`、
+  `to_interaction(raw, self_id) -> InteractionEvent | None`（OneBot notice 转换）。
+- 入口改走 registry：`to_interaction` 命中后再 `REGISTRY.render`，渲染为 `None` 即丢弃；
+  `target_is_self=True` 走 reactive `submit`，否则转 `environment_tick`。未注册 kind 与
+  `is_add=False` 的撤回都不触发回合。
+- 出站不动：`executor_sdk` 的 `react`/`poke` 工具与 `runner/interactions.target_ok` 照旧；
+  `adapters/interactions.py` 只注入站。
+- `onebot12.environment_signal` 保留：普通 notice 的旁观信号仍经它，poke/reaction 分支
+  在 registry 命中后已提前返回，形成兼容兜底。
+
+**一处偏离**：reaction 的 `target_is_self` 不是适配器独立判定的——OneBot 的
+`group_msg_emoji_like` 只给 `message_id`，是否本人所发只有 core 的 sent log 知道。因此
+`to_interaction` 对 reaction 恒报 `False`，由入口在渲染后查 `sent_log.by_message` 覆写。
+poke 的 `target_id` 与 `self_id` 都在事件里，适配器直接判。这与本 ADR「适配器上报布尔值」
+的字面不符，但符合其分工：判定需要 core 状态时，core 补判。
+
 ## 底物差异（本仓）
 
 - `kind` 由适配器能力＋MCP 工具承载；`target_is_self` 由适配器判，旁观转 EnvironmentSignal。

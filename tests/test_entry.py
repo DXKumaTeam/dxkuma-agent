@@ -124,6 +124,85 @@ async def test_reaction_on_own_message_goes_reactive(monkeypatch) -> None:
     assert got and got[0].text == "[表情回应]"
 
 
+async def test_other_interactions_go_environment(monkeypatch) -> None:
+    got = []
+
+    class Log:
+        async def by_message(self, message_id: str):
+            return None
+
+    class Service:
+        sent_log = Log()
+        presence = None
+
+        async def submit(self, inbound) -> None:
+            raise AssertionError("他人交互不应走 reactive")
+
+        async def environment_tick(self, chat, actor, text) -> None:
+            got.append((str(chat), actor, text))
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._ambient", None)
+    for raw in (
+        {
+            "notice_type": "notify",
+            "group_id": "g1",
+            "user_id": "u1",
+            "data": {"sub_type": "poke", "target_id": "u2"},
+        },
+        {
+            "notice_type": "group_msg_emoji_like",
+            "group_id": "g1",
+            "user_id": "u1",
+            "data": {"message_id": "other1", "is_add": True},
+        },
+    ):
+        await _on_notice(FakeBot(), FakeEvent(raw))
+    assert got == [
+        ("onebot12:group:g1", "u1", "[戳一戳]"),
+        ("onebot12:group:g1", "u1", "[表情回应]"),
+    ]
+
+
+async def test_unregistered_notices_are_dropped(monkeypatch) -> None:
+    calls = []
+
+    class Service:
+        sent_log = None
+        presence = None
+
+        async def submit(self, inbound) -> None:
+            calls.append(("submit", inbound.text))
+
+        async def environment_tick(self, *args) -> None:
+            calls.append(("tick", args))
+
+        async def typing_notice(self, user_id) -> None:
+            calls.append(("typing", user_id))
+
+        async def online_notice(self, chat) -> None:
+            calls.append(("online", str(chat)))
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._ambient", None)
+    await _on_notice(
+        FakeBot(),
+        FakeEvent({"notice_type": "group_upload", "group_id": "g1", "user_id": "u1"}),
+    )
+    await _on_notice(
+        FakeBot(),
+        FakeEvent(
+            {
+                "notice_type": "group_msg_emoji_like",
+                "group_id": "g1",
+                "user_id": "u1",
+                "data": {"message_id": "m1", "is_add": False},
+            }
+        ),
+    )
+    assert calls == []
+
+
 async def test_status_notices_are_private_only(monkeypatch) -> None:
     calls = []
 

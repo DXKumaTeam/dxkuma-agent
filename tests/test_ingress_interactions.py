@@ -76,3 +76,21 @@ def test_unknown_or_actorless_is_none() -> None:
         to_interaction({"notice_type": "group_upload", "user_id": "u1"}, SELF) is None
     )
     assert interactions.REGISTRY.render("group_upload", {}) is None
+
+
+def test_is_bot_reported() -> None:
+    ev = to_interaction(
+        {
+            "notice_type": "notify",
+            "user_id": "u1",
+            "sender": {"is_bot": True},
+            "data": {"sub_type": "poke", "target_id": SELF},
+        },
+        SELF,
+    )
+    assert ev is not None and ev.is_bot
+    ev = to_interaction(
+        {"notice_type": "notify", "user_id": "u1", "data": {"sub_type": "poke"}},
+        SELF,
+    )
+    assert ev is not None and not ev.is_bot

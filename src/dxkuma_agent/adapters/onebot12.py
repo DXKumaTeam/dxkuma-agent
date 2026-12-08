@@ -64,6 +64,12 @@ def _media(segments: list[dict[str, Any]]) -> list[MediaRef]:
     return refs
 
 
+def is_bot(raw: dict[str, Any]) -> bool:
+    """适配器能判就上报；OB11 多数实现没有该字段，缺省按真人源。"""
+    sender = raw.get("sender") or {}
+    return bool(sender.get("is_bot", raw.get("is_bot", False)))
+
+
 def normalize(raw: dict[str, Any]) -> InboundEvent | None:
     detail = raw.get("detail_type")
     if detail == "group":
@@ -96,6 +102,7 @@ def normalize(raw: dict[str, Any]) -> InboundEvent | None:
         media=_media(segments),
         reply_to=reply_to,
         at=float(raw.get("time") or time.time()),
+        is_bot=is_bot(raw),
     )
 
 
@@ -114,7 +121,11 @@ def environment_signal(raw: dict[str, Any], self_id: str) -> EnvironmentSignal |
     if notice == "notify" and data.get("sub_type") == "poke":
         if str(data.get("target_id")) == self_id:
             return None
-        return EnvironmentSignal(chat, str(actor), "poke", text="[戳一戳]")
+        return EnvironmentSignal(
+            chat, str(actor), "poke", text="[戳一戳]", is_bot=is_bot(raw)
+        )
     if notice == "group_msg_emoji_like":
-        return EnvironmentSignal(chat, str(actor), "reaction", text="[表情回应]")
+        return EnvironmentSignal(
+            chat, str(actor), "reaction", text="[表情回应]", is_bot=is_bot(raw)
+        )
     return None

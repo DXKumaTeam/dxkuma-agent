@@ -72,6 +72,7 @@ class InboundEvent:
     media: list[MediaRef] = field(default_factory=list)
     transport: Any = None
     at: float = field(default_factory=time.time)
+    is_bot: bool = False
 
 
 @dataclass(frozen=True, slots=True)

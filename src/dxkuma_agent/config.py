@@ -80,6 +80,7 @@ class Settings:
     )
     brake_layer1: int = _int("DXKUMA_BRAKE_LAYER1", 6)
     brake_layer2: int = _int("DXKUMA_BRAKE_LAYER2", 10)
+    loop_breaker_threshold: int = _int("DXKUMA_LOOP_BREAKER_THRESHOLD", 5)
     max_turns_safety: int = _int("DXKUMA_MAX_TURNS_SAFETY", 50)
     debounce_seconds: float = _float("DXKUMA_DEBOUNCE_SECONDS", 0.8)
     retention_days: int = _int("DXKUMA_RETENTION_DAYS", 30)

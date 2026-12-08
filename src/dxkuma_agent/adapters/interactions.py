@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from dxkuma_agent.adapters.onebot12 import is_bot
 from dxkuma_agent.domain import ChatKey, Scope
 
 PLATFORM = "onebot12"
@@ -24,6 +25,7 @@ class InteractionEvent:
     target_id: str | None
     target_is_self: bool
     payload: dict[str, Any] = field(default_factory=dict)
+    is_bot: bool = False
 
 
 class InteractionRegistry:
@@ -65,6 +67,7 @@ def to_interaction(raw: dict[str, Any], self_id: str) -> InteractionEvent | None
             target_id=target or None,
             target_is_self=target == str(self_id),
             payload={"target_id": target},
+            is_bot=is_bot(raw),
         )
     if notice == "group_msg_emoji_like":
         message_id = str(data.get("message_id") or "")
@@ -79,6 +82,7 @@ def to_interaction(raw: dict[str, Any], self_id: str) -> InteractionEvent | None
                 "emoji": data.get("emoji_id"),
                 "is_add": data.get("is_add"),
             },
+            is_bot=is_bot(raw),
         )
     return None
 

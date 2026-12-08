@@ -1,9 +1,11 @@
+from dataclasses import replace
 from typing import Any, cast
 
 import nonebot
 
 nonebot.init(driver="~none")
 
+from dxkuma_agent.config import SETTINGS  # noqa: E402
 from dxkuma_agent.entry_reactive import (  # noqa: E402
     _on_message,
     _on_notice,
@@ -69,6 +71,103 @@ async def test_handler_submits(monkeypatch) -> None:
     assert got[0].chat.scope.value == "group"
 
 
+async def test_bot_loop_breaker_resets_on_human(monkeypatch) -> None:
+    got = []
+
+    class Service:
+        sent_log = None
+        presence = None
+
+        async def submit(self, inbound) -> None:
+            got.append(inbound)
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._gate", None)
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._bot_streak", {})
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._ambient", None)
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._learner", None)
+    monkeypatch.setattr(
+        "dxkuma_agent.entry_reactive.SETTINGS",
+        replace(SETTINGS, loop_breaker_threshold=2),
+    )
+    for i in range(3):
+        raw = event()
+        raw["message_id"] = f"b{i}"
+        raw["sender"] = {"nickname": "bot", "is_bot": True}
+        await _on_message(FakeBot(), FakeEvent(raw))
+    assert len(got) == 2
+    await _on_message(FakeBot(), FakeEvent(event()))  # 人源清零
+    raw = event()
+    raw["message_id"] = "b9"
+    raw["sender"] = {"nickname": "bot", "is_bot": True}
+    await _on_message(FakeBot(), FakeEvent(raw))
+    assert len(got) == 4
+
+
+async def test_bot_loop_breaker_covers_interactions(monkeypatch) -> None:
+    got = []
+    ticks = []
+
+    class Service:
+        sent_log = None
+        presence = None
+
+        async def submit(self, inbound) -> None:
+            got.append(inbound)
+
+        async def environment_tick(self, chat, actor, text, **kwargs) -> None:
+            ticks.append((str(chat), text, kwargs))
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._bot_streak", {})
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._ambient", None)
+    monkeypatch.setattr(
+        "dxkuma_agent.entry_reactive.SETTINGS",
+        replace(SETTINGS, loop_breaker_threshold=1),
+    )
+    bot = {"nickname": "bot", "is_bot": True}
+    for _ in range(2):
+        await _on_notice(
+            FakeBot(),
+            FakeEvent(
+                {
+                    "notice_type": "notify",
+                    "group_id": "g1",
+                    "user_id": "u1",
+                    "sender": bot,
+                    "data": {"sub_type": "poke", "target_id": "10000"},
+                }
+            ),
+        )
+    assert len(got) == 1
+    await _on_notice(
+        FakeBot(),
+        FakeEvent(
+            {
+                "notice_type": "notify",
+                "group_id": "g1",
+                "user_id": "u1",
+                "data": {"sub_type": "poke", "target_id": "10000"},
+            }
+        ),
+    )  # 人源清零
+    assert len(got) == 2
+    for _ in range(2):
+        await _on_notice(
+            FakeBot(),
+            FakeEvent(
+                {
+                    "notice_type": "notify",
+                    "group_id": "g1",
+                    "user_id": "u1",
+                    "sender": bot,
+                    "data": {"sub_type": "poke", "target_id": "u2"},
+                }
+            ),
+        )
+    assert ticks == [("onebot12:group:g1", "[戳一戳]", {"is_bot": True})]
+
+
 async def test_self_poke_goes_reactive(monkeypatch) -> None:
     got = []
 
@@ -79,7 +178,7 @@ async def test_self_poke_goes_reactive(monkeypatch) -> None:
         async def submit(self, inbound) -> None:
             got.append(inbound)
 
-        async def environment_tick(self, *args) -> None:
+        async def environment_tick(self, *args, **kwargs) -> None:
             raise AssertionError("self poke 不应走环境回合")
 
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
@@ -109,7 +208,7 @@ async def test_reaction_on_own_message_goes_reactive(monkeypatch) -> None:
         async def submit(self, inbound) -> None:
             got.append(inbound)
 
-        async def environment_tick(self, *args) -> None:
+        async def environment_tick(self, *args, **kwargs) -> None:
             raise AssertionError("回应自己的消息不应走环境回合")
 
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
@@ -138,7 +237,7 @@ async def test_other_interactions_go_environment(monkeypatch) -> None:
         async def submit(self, inbound) -> None:
             raise AssertionError("他人交互不应走 reactive")
 
-        async def environment_tick(self, chat, actor, text) -> None:
+        async def environment_tick(self, chat, actor, text, **kwargs) -> None:
             got.append((str(chat), actor, text))
 
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
@@ -174,7 +273,7 @@ async def test_unregistered_notices_are_dropped(monkeypatch) -> None:
         async def submit(self, inbound) -> None:
             calls.append(("submit", inbound.text))
 
-        async def environment_tick(self, *args) -> None:
+        async def environment_tick(self, *args, **kwargs) -> None:
             calls.append(("tick", args))
 
         async def typing_notice(self, user_id) -> None:

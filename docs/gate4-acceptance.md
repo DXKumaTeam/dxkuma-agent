@@ -35,7 +35,8 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
   0.8 显著分，走独立低优先级预算池、全上下文事件回合；普通 notice 丢弃；不产生记忆（易逝）。
   戳本人不走环境信号，直接进 reactive 主路径（ADR-0023/0029，级一满分、冷启动 floor 生效）。
   入站 poke/reaction 均已由 `adapters/interactions.REGISTRY` 渲染；未注册 kind 在入口整条丢弃，
-  不进环境信号。
+  不进环境信号。智能体源事件（`is_bot`）不进 tier-1 氛围，与消息共用连续计数：超过
+  `DXKUMA_LOOP_BREAKER_THRESHOLD` 即丢弃，人源事件清零。
 - tier-1：任意群消息与群内 notice 到达即更新 per-chat 速率 EMA（无内容、零 LLM、恒开），按偏差
   只给快态 energy 微 nudge（夹 ±0.02）；不进快照文本。
 - 决策快照记录 `drive_tick`/`immediate_followup` 的 trigger_path 与预算裁决结果；callback

@@ -178,6 +178,24 @@ Bot API 这类原生带 `User.is_bot` 字段的平台，适配器只需如实转
 这条本身价值低，但它暴露的机制问题值得单独记一句：本仓"取代/关系"节是**单向登记**，
 被取代方不一定知道自己被取代了——写新 ADR 时若涉及取代/统一某条既有决策，双向补链接。
 
+## 更新（2026-12-08，重建版补齐）：`is_bot` 上报与共享熔断接线
+
+重建版此前只有 `InboundEvent.is_bot`/`EnvironmentSignal.is_bot` 两个恒 `False` 的字段，既没有
+适配器上报，也没有熔断计数。本次按 2026-08-12 两节补齐：
+
+- `onebot12.is_bot(raw)` 读 `sender.is_bot`（缺省再看顶层），`normalize`、`environment_signal`
+  与 `to_interaction` 统一转发；`InteractionEvent` 新增 `is_bot` 字段，封掉当时"交互原语
+  携带不了来源"的残余缺口。
+- `target_is_self=True` 交互建 `InboundEvent` 时带 `is_bot`，`target_is_self=False` 交给
+  `environment_tick(..., is_bot=)` 落到合成事件；`_note_source(chat, is_bot)` 由反应式消息与
+  两条交互分支共用——人源清零、智能体源连续累加，超过
+  `DXKUMA_LOOP_BREAKER_THRESHOLD`（默认 5，0 关闭）即丢弃，计数按 chat 内存保存。
+- 智能体源同时跳过 tier-1 群氛围 EMA（`_ambient_beat`），兑现"真人源才喂速率"。
+
+**边界照旧**：OB11 协议通常没有 `is_bot`，缺省按真人源，所以纯 QQ 部署下熔断基本打不着；
+这是 2026-08-12 用户 grill 已定的能力门控局限，不是本次实现缺陷。状态 notice（typing/online）
+与 `AmbientTelemetrySignal` 暂不计入熔断。
+
 ## 更新（2026-08-18，issue #108 grill Q3）：环境遥测拆独立类型，堵住 chat_id 误标泄漏
 
 「更新（2026-07-11 第三方项目对照 grill 第三轮）」节原计划给 per-user 环境遥测新建独立信号类别、

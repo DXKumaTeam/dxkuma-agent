@@ -1,5 +1,22 @@
-from dxkuma_agent.adapters.onebot12 import normalize
+from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
 from dxkuma_agent.domain import Scope
+
+
+def test_is_bot_reported_from_sender() -> None:
+    raw = {
+        "detail_type": "group",
+        "group_id": "g1",
+        "message_id": "m1",
+        "user_id": "u1",
+        "sender": {"nickname": "bot", "is_bot": True},
+        "message": [{"type": "text", "data": {"text": "x"}}],
+    }
+    ev = normalize(raw)
+    assert ev is not None and ev.is_bot
+    raw["sender"] = {"nickname": "人"}
+    ev = normalize(raw)
+    assert ev is not None and not ev.is_bot
+    assert normalize({**raw, "detail_type": "x"}) is None
 
 
 def test_private() -> None:
@@ -37,6 +54,21 @@ def test_group_and_reply() -> None:
     assert ev.chat.scope is Scope.GROUP
     assert ev.reply_to == "m0"
     assert ev.text == "看这个[图片]"
+
+
+def test_environment_signal_carries_is_bot() -> None:
+    raw = {
+        "notice_type": "notify",
+        "group_id": "g1",
+        "user_id": "u1",
+        "sender": {"is_bot": True},
+        "data": {"sub_type": "poke", "target_id": "u2"},
+    }
+    signal = environment_signal(raw, "10000")
+    assert signal is not None and signal.is_bot
+    raw["sender"] = {}
+    signal = environment_signal(raw, "10000")
+    assert signal is not None and not signal.is_bot
 
 
 def test_bad_event_dropped() -> None:

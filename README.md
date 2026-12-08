@@ -67,6 +67,7 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
   `DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS` 作为单条兜底兼容。
 - 管理/护栏：`DXKUMA_ADMIN_IDS`（逗号分隔的初始监护人 QQ，仅名单为空时播种；两侧都空则任何人可管理，用 `/admin add|remove` 增删）、
   `DXKUMA_RECALL_WINDOW_SECONDS`（默认 120）、`DXKUMA_SELF_RECALL_PER_MINUTE`（默认 10）、
+  `DXKUMA_LOOP_BREAKER_THRESHOLD`（连续智能体源事件上限，默认 5，人源事件清零，0 关闭）、
   `DXKUMA_EDIT_PER_MINUTE`（默认 10）、`DXKUMA_EDIT_MAX_PER_MESSAGE`（默认 3，0 为不限）、
   `DXKUMA_SKILL_LIST_LIMIT`（默认 10）、`DXKUMA_SKILL_FULL_TEXT_MAX_CHARS`（默认 1200，超限且平台可发文件时转文件，否则截断）、
   `DXKUMA_TOOL_MODULES`（逗号分隔的 Python 模块，模块须提供 `register(registry)`）、

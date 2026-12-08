@@ -398,13 +398,16 @@ class RoundService:
             )
 
     @staticmethod
-    def _synthetic(chat: ChatKey, actor: str, prefix: str, text: str) -> InboundEvent:
+    def _synthetic(
+        chat: ChatKey, actor: str, prefix: str, text: str, *, is_bot: bool = False
+    ) -> InboundEvent:
         return InboundEvent(
             message_id=f"{prefix}:{uuid.uuid4().hex}",
             chat=chat,
             sender_id=actor,
             sender_name="",
             text=text,
+            is_bot=is_bot,
         )
 
     async def callback_tick(self, chat: ChatKey, content: str) -> bool:
@@ -425,11 +428,13 @@ class RoundService:
             extra="后台任务结果：\n" + content,
         )
 
-    async def environment_tick(self, chat: ChatKey, actor: str, text: str) -> None:
+    async def environment_tick(
+        self, chat: ChatKey, actor: str, text: str, *, is_bot: bool = False
+    ) -> None:
         """平台显著信号（poke/reaction）：全上下文、过统一门。"""
         if self._dispatcher.busy(str(chat)):
             return
-        event = self._synthetic(chat, actor, "env", text)
+        event = self._synthetic(chat, actor, "env", text, is_bot=is_bot)
         batch = Batch(str(chat), [event])
         await self._run(
             batch,

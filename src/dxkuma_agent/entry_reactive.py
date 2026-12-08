@@ -104,6 +104,7 @@ _cost: SqlCost | None = None
 _memory: SqlMemory | None = None
 _weights: RecallWeights | None = None
 _audit: SqlAudit | None = None
+_bot_streak: dict[str, int] = {}
 _ambient: SqlAmbient | None = None
 _affect: SqlAffect | None = None
 
@@ -743,6 +744,21 @@ async def _ambient_beat(chat_id: str) -> None:
     await _affect.apply_ambient(chat_id, delta=nudge)
 
 
+def _note_source(chat_id: str, is_bot: bool) -> bool:
+    """连续智能体源计数；返回 True 表示已熔断、本事件应丢弃。
+
+    人源事件清零；阈值 <=0 关闭。反应式消息与交互原语共用同一份计数。
+    """
+    if SETTINGS.loop_breaker_threshold <= 0:
+        return False
+    if not is_bot:
+        _bot_streak[chat_id] = 0
+        return False
+    streak = _bot_streak.get(chat_id, 0) + 1
+    _bot_streak[chat_id] = streak
+    return streak > SETTINGS.loop_breaker_threshold
+
+
 def _ensure_gate(self_id: str) -> MinimalGate:
     global _gate
     if _gate is None or _gate.self_id != self_id:
@@ -1107,7 +1123,7 @@ async def _on_notice(bot: Bot, event: Event) -> None:
 
     async def interaction(ev: Any, text: str) -> None:
         assert _service is not None
-        if ev.chat.scope is Scope.GROUP:
+        if ev.chat.scope is Scope.GROUP and not ev.is_bot:
             await _ambient_beat(str(ev.chat))
         await _service.submit(
             InboundEvent(
@@ -1116,6 +1132,7 @@ async def _on_notice(bot: Bot, event: Event) -> None:
                 sender_id=ev.actor_id,
                 sender_name=str((raw.get("sender") or {}).get("nickname", "")),
                 text=text,
+                is_bot=ev.is_bot,
             )
         )
 
@@ -1128,11 +1145,17 @@ async def _on_notice(bot: Bot, event: Event) -> None:
             own = await _service.sent_log.by_message(ev.target_id)
             ev.target_is_self = own is not None
         if ev.target_is_self:
+            if _note_source(str(ev.chat), ev.is_bot):
+                return
             await interaction(ev, text)
         else:
-            if ev.chat.scope is Scope.GROUP:
+            if _note_source(str(ev.chat), ev.is_bot):
+                return
+            if ev.chat.scope is Scope.GROUP and not ev.is_bot:
                 await _ambient_beat(str(ev.chat))
-            await _service.environment_tick(ev.chat, ev.actor_id, text)
+            await _service.environment_tick(
+                ev.chat, ev.actor_id, text, is_bot=ev.is_bot
+            )
         return
     if SETTINGS.read_status and chat.scope is Scope.PRIVATE:
         if notice in {"typing", "input_status"}:
@@ -1144,9 +1167,13 @@ async def _on_notice(bot: Bot, event: Event) -> None:
     signal = environment_signal(raw, bot.self_id)
     if signal is None or not signal.significant:
         return
-    if signal.chat.scope is Scope.GROUP:
+    if _note_source(str(signal.chat), signal.is_bot):
+        return
+    if signal.chat.scope is Scope.GROUP and not signal.is_bot:
         await _ambient_beat(str(signal.chat))
-    await _service.environment_tick(signal.chat, signal.actor_id, signal.text)
+    await _service.environment_tick(
+        signal.chat, signal.actor_id, signal.text, is_bot=signal.is_bot
+    )
 
 
 @matcher.handle()
@@ -1158,7 +1185,9 @@ async def _on_message(bot: Bot, event: Event) -> None:
     inbound = normalize(to_onebot12(event))
     if inbound is None:
         return
-    if inbound.chat.scope is Scope.GROUP:
+    if _note_source(str(inbound.chat), inbound.is_bot):
+        return
+    if inbound.chat.scope is Scope.GROUP and not inbound.is_bot:
         await _ambient_beat(str(inbound.chat))
     inbound.transport = bot
     if _learner:

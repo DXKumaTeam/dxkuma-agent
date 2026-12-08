@@ -1,0 +1,52 @@
+# 单机部署示例：bot + Postgres + Qdrant。
+# 先 cp .env.example .env，至少填 ONEBOT_V11_ACCESS_TOKEN 与 ANTHROPIC_AUTH_TOKEN。
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: dxkuma
+      POSTGRES_PASSWORD: dxkuma
+      POSTGRES_DB: dxkuma
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "dxkuma"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DXKUMA_ENV: prod
+      HOST: 0.0.0.0
+      DXKUMA_PG_DSN: postgresql+asyncpg://dxkuma:dxkuma@postgres:5432/dxkuma
+      DXKUMA_QDRANT_URL: http://qdrant:6333
+    ports:
+      - "8080:8080"
+    volumes:
+      - bot-data:/app/data
+      - claude-config:/home/dxkuma/.claude
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+
+volumes:
+  pg-data:
+  qdrant-data:
+  bot-data:
+  claude-config:

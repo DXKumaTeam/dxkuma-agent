@@ -23,6 +23,20 @@ uv run ty check .
 - 集成：仍用真实 Postgres／Qdrant（`DXKUMA_ENV=prod`）；`DXKUMA_TEST_PG_DSN`、
   `DXKUMA_TEST_QDRANT_URL` 指向测试实例后 `uv run python -m pytest -m integration`。CI 起服务跑。
 
+## 容器
+
+镜像发布到 GHCR（`ghcr.io/dxkumateam/dxkuma-agent`，main／tag／手动触发构建，PR 只构建冒烟）。
+镜像内置 `claude` 原生二进制、以非 root `dxkuma` 运行、默认 `DXKUMA_ENV=prod`；入口在启动前
+执行 `alembic upgrade head`（多副本时除一个外设 `DXKUMA_SKIP_MIGRATE=1`），数据卷 `/app/data`。
+
+```bash
+cp .env.example .env   # 至少填 ONEBOT_V11_ACCESS_TOKEN、ANTHROPIC_AUTH_TOKEN
+docker compose up -d --build
+```
+
+compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提供 `DXKUMA_PG_DSN`
+（`postgresql+asyncpg://`）与 `DXKUMA_QDRANT_URL`，并把 `PORT` 暴露给 OneBot 反向 WS。
+
 ## 环境
 
 - Python 3.15

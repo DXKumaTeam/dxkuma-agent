@@ -57,6 +57,7 @@ from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.sent_log import SqlSentLog
 from dxkuma_agent.storage.skills import SqlSkills
 from dxkuma_agent.storage.slow_interrupt import SqlSlowInterrupt
+from dxkuma_agent.storage.status import SqlTyping
 from dxkuma_agent.storage.stickers import SqlStickers
 
 driver = get_driver()
@@ -74,6 +75,7 @@ _drive_task: asyncio.Task | None = None
 _drive: SqlDrive | None = None
 _delegator: Delegator | None = None
 _slow: SqlSlowInterrupt | None = None
+_status: SqlTyping | None = None
 
 
 @driver.on_startup
@@ -84,6 +86,7 @@ async def _start() -> None:
     global _puller, _cost, _memory, _weights, _audit, _ambient, _affect
     global _delegator
     global _slow
+    global _status
     enforce_sandbox(SETTINGS.sandbox)
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
@@ -122,6 +125,7 @@ async def _start() -> None:
     _cost = SqlCost(_db)
     _stickers = SqlStickers(_db)
     _slow = SqlSlowInterrupt(_db)
+    _status = SqlTyping(_db)
     _drive = SqlDrive(_db)
     _offsets = SqlOffset(_db)
     _decisions = SqlDecisions(
@@ -259,6 +263,9 @@ async def _start() -> None:
         slow_peak_boost=SETTINGS.slow_interrupt_peak_boost,
         slow_half_life=SETTINGS.slow_interrupt_half_life_seconds,
         slow_window=SETTINGS.slow_interrupt_window_seconds,
+        status=_status,
+        typing_ttl=SETTINGS.typing_status_ttl_seconds,
+        online_ratio=SETTINGS.online_reconnect_ratio,
         lore=[
             (
                 int(item.get("priority", 8)),
@@ -745,28 +752,55 @@ async def _on_notice(bot: Bot, event: Event) -> None:
     raw = event.model_dump()
     data = raw.get("data") or raw
     actor = str(raw.get("user_id") or "")
-    self_poke = (
-        raw.get("notice_type") == "notify"
-        and data.get("sub_type") == "poke"
-        and str(data.get("target_id")) == str(bot.self_id)
-        and actor
+    if not actor:
+        return
+    notice = raw.get("notice_type")
+    group_id = raw.get("group_id")
+    chat = ChatKey(
+        "onebot12",
+        Scope.GROUP if group_id else Scope.PRIVATE,
+        str(group_id or actor),
     )
-    if self_poke:
-        native = raw.get("group_id") or actor
-        scope = Scope.GROUP if raw.get("group_id") else Scope.PRIVATE
-        chat = ChatKey("onebot12", scope, str(native))
-        if scope is Scope.GROUP:
+
+    async def interaction(text: str) -> None:
+        if chat.scope is Scope.GROUP:
             await _ambient_beat(str(chat))
         await _service.submit(
             InboundEvent(
-                message_id=f"poke:{uuid.uuid4().hex}",
+                message_id=f"interaction:{uuid.uuid4().hex}",
                 chat=chat,
                 sender_id=actor,
                 sender_name=str((raw.get("sender") or {}).get("nickname", "")),
-                text="[戳一戳]",
+                text=text,
             )
         )
+
+    if (
+        notice == "notify"
+        and data.get("sub_type") == "poke"
+        and str(data.get("target_id")) == str(bot.self_id)
+    ):
+        await interaction("[戳一戳]")
         return
+    if notice == "group_msg_emoji_like":
+        if data.get("is_add") is False:
+            return
+        message_id = data.get("message_id")
+        own = (
+            await _service.sent_log.by_message(str(message_id))
+            if message_id is not None
+            else None
+        )
+        if own is not None:
+            await interaction("[表情回应]")
+            return
+    if SETTINGS.read_status and chat.scope is Scope.PRIVATE:
+        if notice in {"typing", "input_status"}:
+            await _service.typing_notice(actor)
+            return
+        if notice in {"online", "presence", "friend_online"}:
+            await _service.online_notice(chat)
+            return
     signal = environment_signal(raw, bot.self_id)
     if signal is None or not signal.significant:
         return

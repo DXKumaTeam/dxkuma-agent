@@ -20,6 +20,7 @@ class SnapshotData:
     period: str | None = None
     cold_start: bool = False
     light: bool = False
+    typing: bool = False
     recent_events: list[EventRow] = field(default_factory=list)
     recent_sent: list[str] = field(default_factory=list)
     recalled: list[EventRow] = field(default_factory=list)
@@ -89,6 +90,8 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
                 break
     if data.affective:
         w.section(data.affective)
+    if data.typing:
+        w.section("对方正在输入…")
     if data.light:
         if data.period:
             w.section(f"当前时段：{data.period}")

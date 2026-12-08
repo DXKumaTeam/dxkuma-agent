@@ -57,6 +57,7 @@ from dxkuma_agent.storage.offset import SqlOffset
 from dxkuma_agent.storage.presence import SqlPresence
 from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.slow_interrupt import SqlSlowInterrupt
+from dxkuma_agent.storage.status import SqlTyping
 from dxkuma_agent.storage.tables import event as event_t
 
 
@@ -141,6 +142,9 @@ class RoundService:
         slow_peak_boost: float = 0.1,
         slow_half_life: float = 60.0,
         slow_window: float = 120.0,
+        status: SqlTyping | None = None,
+        typing_ttl: float = 10.0,
+        online_ratio: float = 0.2,
         cost=None,
     ) -> None:
         self._executor = executor
@@ -196,6 +200,9 @@ class RoundService:
         self._slow_peak = slow_peak_boost
         self._slow_half_life = slow_half_life
         self._slow_window = slow_window
+        self._status = status
+        self._typing_ttl = typing_ttl
+        self._online_ratio = online_ratio
         self._dispatcher = Dispatcher(
             self._handle,
             concurrency=concurrency,
@@ -234,9 +241,13 @@ class RoundService:
             await memory.last_interaction(actor_id),
             min_seconds=self._time_since_min,
         )
+        typing = False
+        if chat.scope is Scope.PRIVATE and self._status:
+            typing = await self._status.active(actor_id, ttl_seconds=self._typing_ttl)
         data = SnapshotData(
             affective=render_affective_state(affect),
             time_since=since or None,
+            typing=typing,
             cold_start=is_cold_start(unlock, self._recall_unlock),
             profiles=await memory.profiles(
                 senders,
@@ -309,10 +320,14 @@ class RoundService:
         """Drive Tick 的 isolated/light context：不背全量历史。"""
         memory = self._memory
         now = datetime.now(UTC)
+        typing = False
+        if chat.scope is Scope.PRIVATE and self._status:
+            typing = await self._status.active(actor, ttl_seconds=self._typing_ttl)
         data = SnapshotData(
             affective=render_affective_state(affect),
             period=day_period(now.hour),
             light=True,
+            typing=typing,
             intents=intents if intents is not None else [],
         )
         if memory:
@@ -357,7 +372,11 @@ class RoundService:
         trigger = (
             TriggerKind.FOLLOWUP
             if path is TriggerPath.IMMEDIATE_FOLLOWUP
-            else TriggerKind.DRIVE
+            else (
+                TriggerKind.ENVIRONMENT
+                if path is TriggerPath.ENVIRONMENT_SIGNAL
+                else TriggerKind.DRIVE
+            )
         )
         proceeded = await self._run(
             batch,
@@ -453,6 +472,31 @@ class RoundService:
             skip_delay=False,
             energy_boost=boost,
         )
+
+    async def typing_notice(self, user_id: str) -> None:
+        if self._status:
+            await self._status.touch(user_id)
+
+    async def online_notice(self, chat: ChatKey) -> None:
+        """沉寂后上线：只缩短冷场计时，仍走既有门。"""
+        if chat.scope is not Scope.PRIVATE or not self._drive:
+            return
+        await self._drive.partial(
+            str(chat),
+            now=datetime.now(UTC),
+            base_seconds=self._reconnect_base,
+            ratio=self._online_ratio,
+        )
+
+    async def telemetry_tick(self, user_id: str, text: str) -> None:
+        """per-user 常驻遥测：作为 drive 的事件候选。"""
+        chat = ChatKey("onebot11", Scope.PRIVATE, user_id)
+        intents = (
+            await self._drive.due_intents(str(chat), datetime.now(UTC))
+            if self._drive
+            else []
+        )
+        await self.drive_tick(chat, user_id, TriggerPath.ENVIRONMENT_SIGNAL, intents)
 
     async def _handle(self, batch: Batch) -> None:
         chat = batch.events[0].chat

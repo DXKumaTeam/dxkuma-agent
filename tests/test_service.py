@@ -113,6 +113,7 @@ def service(
     offsets=None,
     slow=None,
     slow_window: float = 120.0,
+    status=None,
 ) -> tuple[RoundService, MemoryAudit]:
     audit = MemoryAudit()
     return (
@@ -142,6 +143,7 @@ def service(
             offsets=offsets,
             slow=slow,
             slow_window=slow_window,
+            status=status,
         ),
         audit,
     )
@@ -515,6 +517,61 @@ async def test_callback_tick_injects_result_and_full_context() -> None:
     trigger, preamble = seen[0]
     assert str(trigger) == "callback"
     assert "后台任务结果" in preamble and "62%" in preamble
+
+
+async def test_online_notice_shortens_reconnect() -> None:
+    from datetime import UTC, timedelta
+
+    from dxkuma_agent.storage.drive import SqlDrive
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    drive = SqlDrive(db)
+    try:
+        svc, _ = service(Committer(), db=db, drive=drive)
+        await svc.online_notice(event().chat)
+        rows = await drive.due(datetime.now(UTC) + timedelta(minutes=4))
+    finally:
+        await db.dispose()
+    assert any(r["chat_id"] == str(event().chat) for r in rows)
+
+
+async def test_telemetry_runs_environment_path() -> None:
+    seen = []
+
+    class C(Committer):
+        async def execute(self, round, *a, **kw) -> None:
+            seen.append(round.trigger)
+            await super().execute(round, *a, **kw)
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    from dxkuma_agent.storage.drive import SqlDrive
+
+    try:
+        svc, _ = service(C(), db=db, drive=SqlDrive(db))
+        await svc.telemetry_tick("u1", "[设备] 刚打开电脑")
+    finally:
+        await db.dispose()
+    assert seen == ["environment"]
+
+
+async def test_light_snapshot_marks_typing() -> None:
+    from dxkuma_agent.memory.affect import AffectState
+    from dxkuma_agent.storage.status import SqlTyping
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    status = SqlTyping(db)
+    await status.touch("u1")
+    try:
+        svc, _ = service(Committer(), db=db, status=status)
+        text = await svc._assemble_light(
+            event().chat, "u1", unlock=1.0, affect=AffectState(), intents=[]
+        )
+    finally:
+        await db.dispose()
+    assert "对方正在输入" in text
 
 
 async def test_decision_snapshot_prunes_per_chat() -> None:

@@ -428,6 +428,13 @@ pull_consent = Table(
     _updated(),
 )
 
+typing_status = Table(
+    "typing_status",
+    metadata,
+    Column("user_id", String(128), primary_key=True),
+    Column("at", DateTime(timezone=True), nullable=False),
+)
+
 slow_interrupt = Table(
     "slow_interrupt",
     metadata,

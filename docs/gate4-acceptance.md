@@ -12,7 +12,7 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 213 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 219 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（迁移 0004 往返、50 并发回合此前项保留） |
 | 契约（真 claude） | `uv run pytest -m contract` | 13 passed |
 | 迁移 0004 往返 | upgrade head → downgrade base | 通过（0011 单独往返亦通过） |
@@ -44,13 +44,21 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
   成功发言会刷新能量窗（默认 120s，`slow_interrupt_energy_boost` 按 60s 半衰期叠加到 energy），
   窗内非 @ 群消息走 `trigger_kind=event` 的统一门与全上下文；未接话内容不落库。
 - `/setslowinterrupt` 的群管理员判定走 `get_group_member_info` 的 role（admin/owner），失败即拒绝。
+- reaction 命中本人（`message_id` 在 `sent` 里）与 poke 本人一样走 reactive；reaction 取下
+  `is_add=True`，撤回表情不触发；旁观 reaction 仍走环境信号。
+- 实时状态（ADR-0026，私聊）：`typing`/`input_status` notice 记 10s TTL 的输入事实，注入快照
+  “对方正在输入…”；`online`/`presence` notice 只把冷场计时缩短为基准的 0.2，仍走既有门。
+  `DXKUMA_READ_STATUS=0` 整体关闭。
+- 环境遥测（`AmbientTelemetrySignal`）：`service.telemetry_tick(user, text)` 以私聊事件候选进
+  drive 扫描，`trigger_path=environment_signal`、`round.trigger=environment`。
 
 ## 未完成
 
 - 平台信号入口：旁观 poke、群表情回应、tier-1 群消息/notice 速率 EMA 已接；命中本人的 reaction
   尚无法判定（payload 无自消息比对）；其他插件事件未接。**平行感知已裁定不做**（2026-12-08）。
-- 交互原语（ADR-0023 reaction/引用表达）与实时在线/输入状态（ADR-0026）未接；poke 本人已按
-  reactive 处理。
+- 交互原语（ADR-0023 的引用/表态表达）未接；poke/reaction 命中本人与状态事件已按上述处理。
+- 在线/输入状态实际依赖适配器是否推送对应 notice（OneBot 11 无标准 push），本仓按归一化通知名
+  支持，未做平台能力探测；遥测入口只有 service API，适配器侧尚无真实采集源。
 - tier-1 速率 EMA 落了一张 `ambient_rate` 表，与 ADR-0014“无新存储”的表述有偏差（存的是速率与
   时刻，不是内容）；若要严格无存储需把速率寄到既有快态行上，留待后续。
 - 群内插句嘴已接；突发无节流、与 @ 提问共享沉默预算（ADR-0032 2026-08-21 已知，待 issue #180）。

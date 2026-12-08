@@ -83,6 +83,8 @@ class Puller:
         hints = await self.platforms(user_id, chat)
         if not hints:
             return False
+        if self._cost is not None:
+            await self._cost.add("delegate", chat_id=str(chat))
         self._tasks[user_id] = asyncio.create_task(self._work(chat, user_id, hints))
         self._tasks[user_id].add_done_callback(
             lambda _t: self._tasks.pop(user_id, None)
@@ -109,6 +111,13 @@ class Puller:
                 f"请拉取其公开资料并输出 JSON。"
             )
             facts = json.loads(strip_fence(raw)).get("facts") or []
+            if self._cost is not None and getattr(raw, "tokens", 0):
+                await self._cost.add(
+                    "delegate",
+                    amount=0.0,
+                    tokens=getattr(raw, "tokens", 0),
+                    chat_id=str(chat),
+                )
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -122,14 +131,18 @@ class Puller:
             if not key or not value:
                 continue
             try:
-                verdict = json.loads(
-                    strip_fence(
-                        await self._reflector.judge(
-                            f"人设：{self._persona}\n候选画像 {key}: {value}\n"
-                            '是否冲突？只输出 {"conflict": bool, "reason": "..."}'
-                        )
-                    )
+                raw = await self._reflector.judge(
+                    f"人设：{self._persona}\n候选画像 {key}: {value}\n"
+                    '是否冲突？只输出 {"conflict": bool, "reason": "..."}'
                 )
+                if self._cost is not None and getattr(raw, "tokens", 0):
+                    await self._cost.add(
+                        "delegate",
+                        amount=0.0,
+                        tokens=getattr(raw, "tokens", 0),
+                        chat_id=str(chat),
+                    )
+                verdict = json.loads(strip_fence(raw))
             except Exception:
                 continue
             if verdict.get("conflict"):

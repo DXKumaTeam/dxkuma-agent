@@ -141,6 +141,7 @@ async def _start() -> None:
         cost=_cost,
         concurrency=SETTINGS.sticker_learn_concurrency,
         per_minute=SETTINGS.sticker_learn_per_minute,
+        cap=SETTINGS.cost_cap_multimodal,
     )
     _puller = Puller(
         _db,
@@ -273,6 +274,12 @@ async def _start() -> None:
             slow_half_life=SETTINGS.slow_interrupt_half_life_seconds,
             slow_window=SETTINGS.slow_interrupt_window_seconds,
             slow_max_per_window=SETTINGS.slow_interrupt_max_per_window,
+            cap_reply=SETTINGS.cost_cap_reply,
+            cap_proactive=SETTINGS.cost_cap_proactive,
+            cap_reflection=SETTINGS.cost_cap_reflection,
+            cap_multimodal=SETTINGS.cost_cap_multimodal,
+            cap_embedding=SETTINGS.cost_cap_embedding,
+            cap_delegate=SETTINGS.cost_cap_delegate,
             typing_ttl=SETTINGS.typing_status_ttl_seconds,
             online_ratio=SETTINGS.online_reconnect_ratio,
             lore=[
@@ -431,6 +438,7 @@ async def _reflection_loop() -> None:
         offset_ceiling=SETTINGS.proactivity_offset_ceiling,
         cost=_cost,
         audit=_audit,
+        cap=SETTINGS.cost_cap_reflection,
     )
     while True:
         await asyncio.sleep(SETTINGS.reflection_interval_seconds)
@@ -685,6 +693,7 @@ async def _on_cost(bot: Bot, event: Event) -> None:
             await _cost.summary(),
             caps,
             month=await _cost.summary(days=30),
+            tokens=await _cost.token_summary(),
         )
     )
 
@@ -756,8 +765,10 @@ async def _on_audit(bot: Bot, event: Event) -> None:
             chat_id = token[5:].strip() or None
         elif token.startswith("kind="):
             value = token[5:].strip()
-            if value and len(value) <= 32 and all(
-                c.isalnum() or c == "_" for c in value
+            if (
+                value
+                and len(value) <= 32
+                and all(c.isalnum() or c == "_" for c in value)
             ):
                 kind = value
         else:

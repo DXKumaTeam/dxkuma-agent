@@ -137,5 +137,12 @@ class Delegator:
                 )
                 return
             text = result.strip()[: self._result_chars] or "（没有产出结果）"
+            if self._cost is not None and getattr(result, "tokens", 0):
+                await self._cost.add(
+                    "delegate",
+                    amount=0.0,
+                    tokens=getattr(result, "tokens", 0),
+                    chat_id=chat_id,
+                )
             await self._db.finish(task_id, state="done", result=text)
             await self._callbacks.add(chat_id, content=text)

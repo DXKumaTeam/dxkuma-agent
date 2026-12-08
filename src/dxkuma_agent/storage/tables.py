@@ -271,7 +271,6 @@ callback = Table(
     Column("fire_at", DateTime(timezone=True)),
     _created(),
 )
-
 intent = Table(
     "intent",
     metadata,
@@ -355,6 +354,7 @@ cost = Table(
     _pk(),
     Column("pool", String(16), nullable=False, index=True),
     Column("amount", Float, nullable=False),
+    Column("tokens", Integer, nullable=False, server_default="0"),
     _chat(),
     _created(),
 )

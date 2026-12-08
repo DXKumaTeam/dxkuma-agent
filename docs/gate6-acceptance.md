@@ -5,7 +5,7 @@
 ## 范围
 
 六池成本记账与查询：`/cost` 私聊只读汇总、`delegate` 池超限拒绝、`reflection`/`reply`/`proactive`
-计数、30 天与 `/forget` 清理。计数按次（接入真实 usage 前的代理指标）。`/why_query` 假设性
+计数与 token 用量、30 天与 `/forget` 清理。上限口径为“点数”（1 次 = 1 点，1k tokens = 1 点）。`/why_query` 假设性
 检索：给定 query 与可选模拟情感坐标，召回候选并展示 recency/importance/relevance/mood 分维度
 得分（不产生回合）。沙盒配置 fail-closed：启动前校验，`enabled+failIfUnavailable` 下缺网络
 白名单/未开 strict 直接拒绝启动，非致命问题按列表返回。reef 契约入口：套件本身已按
@@ -24,9 +24,12 @@
 
 ## 已定行为
 
-- 六池常量 reply/proactive/reflection/multimodal/embedding/delegate；上限走静态 config，0 为无限。
-- `/cost` 只私聊、只读、不回显历史明细；每池带“上限/无上限”。
-- 委托与跨平台拉取在 `delegate` 池到上限时拒绝起任务；委托工具返回明确文案。
+- 六池常量 reply/proactive/reflection/multimodal/embedding/delegate；上限走静态 config，0 为无限；
+  比较口径为 `次数 + tokens/1000`。
+- `/cost` 只私聊、只读、不回显历史明细；每池带“上限/无上限”与当日 token 数。
+- 委托、跨平台拉取、reply/proactive、reflection、multimodal（贴纸识别与媒体描述）、embedding
+  在各自池到上限时跳过或拒绝，均写 `cost_rejected` 审计（delegate 另有 `delegate_over_budget`）。
+- token 用量取自 SDK `ResultMessage.usage`（input/output/cache 合计）；embedding 无 usage 时只计次。
 - 成本行带 `chat_id`，进 30 天清理与 `/forget` 短表。
 - 默认沙盒声明 `network.allow=[api.anthropic.com]` + `strictAllowlist=true`；校验是纯函数，
   平台是否真的提供沙盒仍由 SDK 在回合内报错（Windows 即如此）。
@@ -42,5 +45,5 @@
 - reef 本地环境无二进制，双跑脚本本次实际只跑了 claude；CI reef job 依赖 `vars.REEF_CC_BIN`。
 - 沙盒只在配置层 fail-closed，未在 Linux 目标机实测；Windows 无能力位，已知会在回合内报错。
 - reef 未实测：缺二进制；CI job 只在 workflow_dispatch 且找不到二进制时静默跳过。
-- 成本只有次数没有 token 用量；reply/proactive 计数在预算拒绝后的事故路径未单独标记。
+- embedding 无 token usage 上报，只按调用计次；turn 超时时已拿到的 usage 仍会入账。
 - `/why_query` 无 embedding 时不可用，未给离线回退；不展示候选 id。

@@ -116,6 +116,9 @@ def service(
     slow_window: float = 120.0,
     slow_max_per_window: int = 3,
     status=None,
+    cost=None,
+    cap_reply: int = 0,
+    cap_embedding: int = 0,
 ) -> tuple[RoundService, MemoryAudit]:
     audit = MemoryAudit()
     return (
@@ -140,6 +143,7 @@ def service(
             offsets=offsets,
             slow=slow,
             status=status,
+            cost=cost,
             config=RoundConfig(
                 embed_batch_limit=2,
                 read_delay_base=read_delay_base,
@@ -148,6 +152,8 @@ def service(
                 read_delay_ceiling_cold=5,
                 slow_window=slow_window,
                 slow_max_per_window=slow_max_per_window,
+                cap_reply=cap_reply,
+                cap_embedding=cap_embedding,
             ),
         ),
         audit,
@@ -161,6 +167,45 @@ async def test_committed_round_archives() -> None:
     kinds = [r["kind"] for r in audit.rows]
     assert kinds[:2] == ["round_ack", "commit"]
     assert kinds[-1] == "round_archived"
+
+
+async def test_cost_cap_rejects_and_audits() -> None:
+    from dxkuma_agent.storage.cost import SqlCost
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    cost = SqlCost(db)
+    await cost.add("reply")
+    try:
+        svc, audit = service(Committer(), cost=cost, cap_reply=1)
+        await svc.submit(event())
+        await svc._dispatcher.join()
+        assert [r["kind"] for r in audit.rows] == ["cost_rejected"]
+        assert audit.rows[0]["pool"] == "reply"
+        assert await cost.used("reply") == 1
+    finally:
+        await db.dispose()
+
+
+async def test_round_tokens_charged() -> None:
+    from dxkuma_agent.storage.cost import SqlCost
+
+    class TokenCommitter(Committer):
+        async def execute(self, round, *args, **kwargs) -> None:
+            round.tokens = 321
+            await super().execute(round, *args, **kwargs)
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    cost = SqlCost(db)
+    try:
+        svc, _ = service(TokenCommitter(), cost=cost)
+        await svc.submit(event())
+        await svc._dispatcher.join()
+        assert await cost.used_tokens("reply") == 321
+        assert await cost.used("reply") == 1
+    finally:
+        await db.dispose()
 
 
 async def test_wall_clock_degrades() -> None:

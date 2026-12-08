@@ -25,7 +25,7 @@ from dxkuma_agent.memory.write import write_profile
 from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.interactions import target_ok
-from dxkuma_agent.runner.sdk_text import collect_text
+from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_tokens
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.memory_read import SqlMemory
@@ -752,7 +752,11 @@ class SdkRoundExecutor:
                 except Exception:
                     described = ""
                 if described and self._cost is not None:
-                    await self._cost.add("multimodal", chat_id=str(events[-1].chat))
+                    await self._cost.add(
+                        "multimodal",
+                        tokens=getattr(described, "tokens", 0),
+                        chat_id=str(events[-1].chat),
+                    )
                 if described:
                     extra.append(f"[媒体描述] {described}")
                 else:
@@ -786,7 +790,7 @@ class SdkRoundExecutor:
                     await self._drain(stream)
                     break
                 try:
-                    await asyncio.wait_for(anext(stream), remaining)
+                    message = await asyncio.wait_for(anext(stream), remaining)
                 except TimeoutError:
                     await client.interrupt()
                     timed_out = True
@@ -794,6 +798,7 @@ class SdkRoundExecutor:
                     break
                 except StopAsyncIteration:
                     break
+                round.tokens += usage_tokens(message)
         if timed_out:
             await tx.degrade("wall_clock")
         if dirty:
@@ -833,7 +838,8 @@ class SdkRoundExecutor:
                 yield {"type": "user", "message": {"role": "user", "content": items}}
 
             await client.query(stream())
-            return (await collect_text(client.receive_response())).strip()
+            text = await collect_text(client.receive_response())
+            return RunText(text.strip(), text.tokens)
 
     @staticmethod
     async def _drain(stream: Any) -> None:

@@ -71,7 +71,9 @@ async def env():
     await db.dispose()
 
 
-def build(env, reflector, audit=None) -> tuple[ReflectionLoop, SqlDecisions]:
+def build(
+    env, reflector, audit=None, cost=None, cap=0
+) -> tuple[ReflectionLoop, SqlDecisions]:
     db, drive, offsets = env
     dec = SqlDecisions(db)
     loop = ReflectionLoop(
@@ -84,6 +86,8 @@ def build(env, reflector, audit=None) -> tuple[ReflectionLoop, SqlDecisions]:
         reflector=reflector,
         persona="猫娘，口癖喵",
         audit=audit,
+        cost=cost,
+        cap=cap,
     )
     return loop, dec
 
@@ -162,3 +166,16 @@ async def test_veto_and_judge_failure_exported_to_audit(env) -> None:
     await loop.run_once()
     assert audit.rows[0]["kind"] == "drift_veto"
     assert audit.rows[0]["judge_failed"] is True
+
+
+async def test_cost_cap_skips_run(env) -> None:
+    from dxkuma_agent.storage.cost import SqlCost
+
+    db, _drive, _ = env
+    cost = SqlCost(db)
+    await cost.add("reflection")
+    audit = MemoryAudit()
+    loop, _ = build(env, FakeReflector([]), audit, cost=cost, cap=1)
+    assert await loop.run_once() == 0
+    assert audit.rows[0]["kind"] == "cost_rejected"
+    assert await cost.used("reflection") == 1

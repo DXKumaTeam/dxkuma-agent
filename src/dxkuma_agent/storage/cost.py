@@ -24,11 +24,22 @@ class SqlCost:
     def __init__(self, db: Database) -> None:
         self._db = db
 
-    async def add(self, pool: str, *, amount: float = 1.0, chat_id: str = "") -> None:
+    async def add(
+        self,
+        pool: str,
+        *,
+        amount: float = 1.0,
+        tokens: int = 0,
+        chat_id: str = "",
+    ) -> None:
         async with self._db.session() as s:
             await s.execute(
                 cost_t.insert().values(
-                    id=uuid.uuid4().hex, pool=pool, amount=amount, chat_id=chat_id
+                    id=uuid.uuid4().hex,
+                    pool=pool,
+                    amount=amount,
+                    tokens=max(0, tokens),
+                    chat_id=chat_id,
                 )
             )
 
@@ -44,8 +55,30 @@ class SqlCost:
             ).scalar_one()
         return float(value)
 
+    async def used_tokens(self, pool: str, *, days: float = 1.0) -> int:
+        since = datetime.now(UTC) - timedelta(days=days)
+        async with self._db.session() as s:
+            value = (
+                await s.execute(
+                    select(func.coalesce(func.sum(cost_t.c.tokens), 0.0))
+                    .where(cost_t.c.pool == pool)
+                    .where(cost_t.c.created_at >= since)
+                )
+            ).scalar_one()
+        return int(value)
+
+    async def weighted(self, pool: str, *, days: float = 1.0) -> float:
+        """上限口径：1 次 = 1 点，1k tokens = 1 点。"""
+        return (
+            await self.used(pool, days=days)
+            + await self.used_tokens(pool, days=days) / 1000
+        )
+
     async def summary(self, *, days: float = 1.0) -> dict[str, float]:
         return {pool: await self.used(pool, days=days) for pool in POOLS}
 
+    async def token_summary(self, *, days: float = 1.0) -> dict[str, int]:
+        return {pool: await self.used_tokens(pool, days=days) for pool in POOLS}
+
     async def over(self, pool: str, cap: int) -> bool:
-        return cap > 0 and await self.used(pool) >= cap
+        return cap > 0 and await self.weighted(pool) >= cap

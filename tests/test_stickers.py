@@ -29,11 +29,15 @@ class Fake:
 
 
 class Costs:
-    def __init__(self):
+    def __init__(self, over: bool = False):
         self.pools = []
+        self.over_flag = over
 
     async def add(self, pool: str, **kw) -> None:
         self.pools.append(pool)
+
+    async def over(self, pool: str, cap: int) -> bool:
+        return self.over_flag
 
 
 class SlowFake(Fake):
@@ -139,6 +143,16 @@ async def test_per_minute_cap(store: SqlStickers) -> None:
     learner.submit("c", ["u9"])
     await drain(learner)
     assert len(await store.all("c")) == 3
+
+
+async def test_multimodal_cap_skips(store: SqlStickers) -> None:
+    await store.set_enabled("c", True)
+    fake, costs = Fake(), Costs(over=True)
+    learner = StickerLearner(store, fake, "猫娘", cost=costs, cap=1)
+    learner.submit("c", ["u1"])
+    await drain(learner)
+    assert fake.analyzed == []
+    assert costs.pools == []
 
 
 async def test_url_sticker_uses_vision_and_cost(store: SqlStickers) -> None:

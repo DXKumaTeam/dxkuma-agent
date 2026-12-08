@@ -48,3 +48,9 @@ class RoundConfig:
     slow_max_per_window: int = 3
     typing_ttl: float = 10.0
     online_ratio: float = 0.2
+    cap_reply: int = 0
+    cap_proactive: int = 0
+    cap_reflection: int = 0
+    cap_multimodal: int = 0
+    cap_embedding: int = 0
+    cap_delegate: int = 0

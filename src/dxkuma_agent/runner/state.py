@@ -86,6 +86,7 @@ class Round:
     state: RoundState = RoundState.QUEUED
     counter: BrakeCounter = field(default_factory=BrakeCounter)
     sends: int = 0
+    tokens: int = 0
     committed: bool = False
     braked: bool = False
     degraded: bool = False

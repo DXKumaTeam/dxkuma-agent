@@ -48,6 +48,7 @@ class ReflectionLoop:
         offset_ceiling: float = 0.3,
         cost=None,
         audit: AuditSink | None = None,
+        cap: int = 0,
     ) -> None:
         self._db = db
         self._drive = drive
@@ -63,23 +64,35 @@ class ReflectionLoop:
         self._ceiling = offset_ceiling
         self._cost = cost
         self._audit = audit
+        self._cap = cap
 
     async def _audit_write(self, kind: str, **fields) -> None:
         if self._audit is not None:
             await self._audit.write(kind, **fields)
 
-    async def _judge(self, lesson: Lesson) -> tuple[bool, str, bool]:
-        """返回 (放行, 理由, 判断调用是否失败)。"""
+    async def _charge(self, tokens: int, chat_id: str) -> None:
+        if tokens and self._cost is not None:
+            await self._cost.add(
+                "reflection", amount=0.0, tokens=tokens, chat_id=chat_id
+            )
+
+    async def _judge(self, lesson: Lesson) -> tuple[bool, str, bool, int]:
+        """返回 (放行, 理由, 判断调用是否失败, token 用量)。"""
         if self._reflector is None:
-            return False, "未配置反思模型", True
+            return False, "未配置反思模型", True, 0
         try:
             raw = await self._reflector.judge(
                 judge_prompt(self._persona, lesson.kind, lesson.name, lesson.value)
             )
             data = json.loads(strip_fence(raw))
-            return not bool(data.get("conflict")), str(data.get("reason", "")), False
+            return (
+                not bool(data.get("conflict")),
+                str(data.get("reason", "")),
+                False,
+                getattr(raw, "tokens", 0),
+            )
         except Exception:
-            return False, "判断失败", True
+            return False, "判断失败", True, 0
 
     async def _commit(self, chat_id: str, lesson: Lesson, round_id: str) -> None:
         if lesson.kind == "profile":
@@ -100,6 +113,9 @@ class ReflectionLoop:
     async def run_once(self, now: datetime | None = None) -> int:
         now = now or datetime.now(UTC)
         if self._reflector is None:
+            return 0
+        if self._cost is not None and await self._cost.over("reflection", self._cap):
+            await self._audit_write("cost_rejected", chat_id="", pool="reflection")
             return 0
         cutoff = now - timedelta(seconds=self._window)
         await self._drive.prune_attempts(cutoff)
@@ -130,7 +146,9 @@ class ReflectionLoop:
                     profiles,
                     hit_rate([str(r["outcome"]) for r in rows]),
                 )
-                lessons = parse_lessons(await self._reflector.analyze(prompt))
+                raw = await self._reflector.analyze(prompt)
+                await self._charge(getattr(raw, "tokens", 0), chat_id)
+                lessons = parse_lessons(raw)
             except LessonError as exc:
                 await self._decisions.write(
                     chat_id,
@@ -152,7 +170,8 @@ class ReflectionLoop:
                 )
                 continue
             for lesson in lessons:
-                ok, reason, failed = await self._judge(lesson)
+                ok, reason, failed, judge_tokens = await self._judge(lesson)
+                await self._charge(judge_tokens, chat_id)
                 if not ok:
                     await self._decisions.write(
                         chat_id,

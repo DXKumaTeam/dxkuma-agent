@@ -180,6 +180,14 @@ class RoundService:
         self._status = status
         self._typing_ttl = cfg.typing_ttl
         self._online_ratio = cfg.online_ratio
+        self._caps = {
+            "reply": cfg.cap_reply,
+            "proactive": cfg.cap_proactive,
+            "reflection": cfg.cap_reflection,
+            "multimodal": cfg.cap_multimodal,
+            "embedding": cfg.cap_embedding,
+            "delegate": cfg.cap_delegate,
+        }
         self._dispatcher = Dispatcher(
             self._handle,
             concurrency=concurrency,
@@ -450,6 +458,17 @@ class RoundService:
             energy_boost=boost,
         )
 
+    async def _cost_allow(self, pool: str, chat: ChatKey, path: TriggerPath) -> bool:
+        if self._cost is None:
+            return True
+        if await self._cost.over(pool, self._caps.get(pool, 0)):
+            await self._audit.write(
+                "cost_rejected", chat_id=str(chat), pool=pool, path=path.value
+            )
+            return False
+        await self._cost.add(pool, chat_id=str(chat))
+        return True
+
     def _slow_allow(self, chat_id: str) -> bool:
         """同一窗口内最多插嘴 N 次，避免短时刷屏。"""
         if self._slow_max <= 0:
@@ -612,6 +631,7 @@ class RoundService:
             affect = replace(
                 affect, energy=min(1.0, max(-1.0, affect.energy + energy_boost))
             )
+        pool = "proactive" if kind is GateKind.PERIODIC else "reply"
         if self._presence and kind is not None:
             verdict = await self._gate(
                 chat, actor, kind, path, unlock=unlock, affect=affect
@@ -621,16 +641,13 @@ class RoundService:
                     "gate_silent", chat_id=str(chat), verdict=verdict.value
                 )
                 return False
-            if self._cost is not None:
-                await self._cost.add(
-                    "proactive" if kind is GateKind.PERIODIC else "reply",
-                    chat_id=str(chat),
-                )
+            if not await self._cost_allow(pool, chat, path):
+                return False
             await self._presence.touch(str(chat))
             await self._presence.clear_unanswered(str(chat))
         elif kind is None:
-            if self._cost is not None:
-                await self._cost.add("reply", chat_id=str(chat))
+            if not await self._cost_allow(pool, chat, path):
+                return False
             if self._decisions:
                 await self._decisions.write(
                     str(chat),
@@ -647,6 +664,9 @@ class RoundService:
                         },
                     },
                 )
+        else:
+            if not await self._cost_allow(pool, chat, path):
+                return False
         if not skip_delay:
             pipeline.enter(Phase.DELAY)
             ceiling = (
@@ -694,6 +714,8 @@ class RoundService:
             await tx.degrade("wall_clock")
         except Exception as exc:
             await tx.degrade(f"executor:{type(exc).__name__}")
+        if rnd.tokens and self._cost is not None:
+            await self._cost.add(pool, amount=0.0, tokens=rnd.tokens, chat_id=str(chat))
         records = await self._sent_log.by_round(rnd.id)
         batch_ids = {e.message_id for e in batch.events}
         quoted = {
@@ -744,28 +766,43 @@ class RoundService:
             and self._embedder
             and self._vectors
         ):
-            try:
-                async with asyncio.timeout(self._embed_seconds):
-                    n = await embed_commit(
-                        tx.payload,
-                        round_id=rnd.id,
+            embed_ok = True
+            if self._cost is not None:
+                if await self._cost.over("embedding", self._caps.get("embedding", 0)):
+                    await self._audit.write(
+                        "cost_rejected",
                         chat_id=rnd.chat_id,
-                        vectors=self._vectors,
-                        embedder=self._embedder,
-                        collection=self._embedding_collection,
-                        batch_limit=self._embed_batch_limit,
+                        pool="embedding",
+                        path=path.value,
                     )
-                if n and self._db:
-                    async with self._db.session() as s:
-                        await s.execute(
-                            event_t.update()
-                            .where(
-                                event_t.c.id.in_([e.id for e in tx.payload.events[:n]])
-                            )
-                            .values(embedded=True)
+                    embed_ok = False
+                else:
+                    await self._cost.add("embedding", chat_id=rnd.chat_id)
+            if embed_ok:
+                try:
+                    async with asyncio.timeout(self._embed_seconds):
+                        n = await embed_commit(
+                            tx.payload,
+                            round_id=rnd.id,
+                            chat_id=rnd.chat_id,
+                            vectors=self._vectors,
+                            embedder=self._embedder,
+                            collection=self._embedding_collection,
+                            batch_limit=self._embed_batch_limit,
                         )
-            except Exception as exc:
-                await tx.degrade(f"embed:{type(exc).__name__}")
+                    if n and self._db:
+                        async with self._db.session() as s:
+                            await s.execute(
+                                event_t.update()
+                                .where(
+                                    event_t.c.id.in_(
+                                        [e.id for e in tx.payload.events[:n]]
+                                    )
+                                )
+                                .values(embedded=True)
+                            )
+                except Exception as exc:
+                    await tx.degrade(f"embed:{type(exc).__name__}")
         pipeline.enter(Phase.ARCHIVE)
         if self._db and self._vectors and self._embedder:
             chat = batch.events[0].chat

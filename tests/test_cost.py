@@ -29,7 +29,22 @@ async def test_over_ignores_zero_cap(cost: SqlCost) -> None:
     assert await cost.over("reply", 1) is False
 
 
+async def test_tokens_count_toward_weight(cost: SqlCost) -> None:
+    await cost.add("reply", tokens=500)
+    assert await cost.used_tokens("reply") == 500
+    assert await cost.weighted("reply") == pytest.approx(1.5)
+    assert await cost.over("reply", 2) is False
+    await cost.add("reply", amount=0, tokens=600)
+    assert await cost.over("reply", 2) is True
+    summary = await cost.token_summary()
+    assert summary["reply"] == 1100
+
+
 def test_render() -> None:
-    text = render({p: 0 for p in POOLS} | {"delegate": 3}, {"delegate": 5})
-    assert "委托：3 / 上限 5" in text
-    assert "回复：0（无上限）" in text
+    text = render(
+        {p: 0 for p in POOLS} | {"delegate": 3},
+        {"delegate": 5},
+        tokens={"delegate": 1200},
+    )
+    assert "委托：3 / 1200 tokens / 上限 5" in text
+    assert "回复：0 / 0 tokens（无上限）" in text

@@ -28,3 +28,10 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
 
 - 真实 QQ 冒烟（与门 0 同一开放项）。
 - 真实 embedding 服务未接入验证（any-llm `aembedding` 实现已就绪，本机无可用 embedding 模型）。
+
+## 复核（2026-12-08）
+
+- 当前证据：单测 264 passed、集成 7 passed、契约 15 passed（1 skip、1 xfail）；
+  `ruff check`、`ruff format --check`、`ty check .` 全绿；pytest 统一用 `uv run python -m pytest`。
+- 开发/单测默认后端已改 SQLite + sqlite-vec（ADR-0033）；本门真实 PG/Qdrant 路径由集成套件保留。
+- 未完成项不变：真实 QQ、真实 embedding。

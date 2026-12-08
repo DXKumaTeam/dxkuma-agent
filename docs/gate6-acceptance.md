@@ -35,15 +35,24 @@
 - `/audit` 只私聊、只读、按时间倒序；payload 截 120 字；可按 `chat=`/`kind=` 过滤，
   `export` 把同样过滤结果写成 JSONL 到本地目录；审计仍 30 天清理、绝不进模型上下文。
 - `/why_query` 只私聊；query 截 200 字；`@valence,energy` 可显式给坐标，缺省取当前有效情感态；
-  可见性过滤与正式召回同源；只读 top 10，不改任何状态。无 embedding 时按空白切词做
-  description 字面匹配（同样过可见性），并明确标注是离线回退。
+  可见性过滤与正式召回同源；只读 top 10，不改任何状态。无 embedding 或调用失败时按空白切词做
+  description 字面匹配（同样过可见性），并明确标注是离线回退；在线/离线候选都展示 id。
+- 监护人名单落 `guardian` 表，`/admin [list|add <qq>|remove <qq>]` 增删；仅名单为空时用
+  `DXKUMA_ADMIN_IDS` 播种，两侧都空则开放管理（先 add 一个锁定）。
+- reef 双跑入口 `scripts/contract_both.py` 已备；CI reef job 只在 workflow_dispatch 触发，
+  找不到二进制时如实 notice 跳过。
 
 ## 未完成
 
-- 监护人名单落 `guardian` 表，`/admin [list|add <qq>|remove <qq>]` 增删；仅名单为空时用
-  `DXKUMA_ADMIN_IDS` 播种，两侧都空则开放管理（先 add 一个锁定）。
-- reef 本地环境无二进制，双跑脚本本次实际只跑了 claude；CI reef job 依赖 `vars.REEF_CC_BIN`。
+- reef 本地环境无二进制，双跑脚本本次实际只跑了 claude；CI job 也未有真实 reef 可执行文件验证。
 - 沙盒只在配置层 fail-closed，未在 Linux 目标机实测；Windows 无能力位，已知会在回合内报错。
-- reef 未实测：缺二进制；CI job 只在 workflow_dispatch 且找不到二进制时静默跳过。
 - embedding 无 token usage 上报，只按调用计次；turn 超时时已拿到的 usage 仍会入账。
-- `/why_query` 无 embedding 或调用失败时回退到字面匹配；在线/离线候选都展示 id。
+- 门 5 委托的 token 用量、reflection 冷却/灰度等其余开放项见门 5 文档。
+- 真实 QQ 冒烟。
+
+## 复核（2026-12-08）
+
+- 本节旧“未完成”里的监护人管理与 reef 双跑脚本实为已交付，已移入“已定行为”。
+- 当前证据：单测 264 passed、集成 7 passed、契约 15 passed（1 skip、1 xfail）；
+  `ruff check`、`ruff format --check`、`ty check .` 全绿。
+- 仍开放：reef 实测、Linux 沙盒实测、embedding usage、真实 QQ。

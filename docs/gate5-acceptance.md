@@ -1,7 +1,6 @@
-# 门 5 验收（进行中）：反思 offset 骨架
+# 门 5 验收（进行中）：反思 offset 与氛围能力
 
-日期：2026-12-07。已交付切片与未完成项记录；本门其余能力（漂移守护/委托/跨平台/贴纸/多模态/
-LLM 反思）尚未开始。
+日期：2026-12-07。已交付切片与未完成项记录。
 
 ## 范围
 
@@ -56,27 +55,34 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   人设组织发送（子智能体不直接说话）。
 - `/why` 只读最近一条快照：静默/通过渲染 trigger_path、得分/阈值/offset、情感态；outcome 渲染
   发出数与 addressed/skipped；群聊不发（私聊专属），无记录如实说明。
+- `callback` 送达失败按次数退避重试（`DXKUMA_CALLBACK_MAX_ATTEMPTS`，默认 3），
+  超限置 dead 并写 `callback_dead` 审计。
+- 漂移否决/反思错误除 decisions 快照外已同步导出 audit；无独立的 drift_veto 表。
+- 贴纸学习有并发闸（默认 2）与每分钟速率上限（默认 20，超额丢弃）；识别支持 URL 与 base64
+  （data URI）并计 multimodal 池。
+- 原生多模态可选契约 `tests/contract/test_contract_vision.py`：网关不支持视觉时 xfail；
+  底物裁定为仅文本与图像，语音/视频恒走文本占位；描述兜底用
+  `DXKUMA_MULTIMODAL_FALLBACKS` 有序链取第一个支持者。
+- 委托成本池按任务计数并在发起前查上限（拒绝写 `delegate_over_budget` 审计），但不记 token。
+- 委托任务持久化 `preemptible` 与运行态 id：重启后取消/抢占可回落到库里最新 running 行，
+  启动恢复把遗留 running 统一标 `interrupted`。
 
 ## 未完成
 
 - 反思冷却与灰度开关（当前固定间隔，无暂停/回放）；技能只写 PG `skill` 表，未进 Qdrant 查重合并。
-- `delegate` 成本池按任务计数并在发起前查上限（拒绝写 `delegate_over_budget` 审计）；
-  只记次数、不记 token 用量；子智能体按触发源抢占无优先级。
-- 委托任务持久化 `preemptible` 与运行态 id：重启后取消/抢占可回落到库里最新 running 行，
-  启动恢复把遗留 running 统一标 `interrupted`。
-- `callback` 送达失败按次数退避重试（`DXKUMA_CALLBACK_MAX_ATTEMPTS`，默认 3），
-  超限置 dead 并写 `callback_dead` 审计。
-- 原生多模态新增可选契约 `tests/contract/test_contract_vision.py`（设 `DXKUMA_VISION_MODEL`
-  或 `DXKUMA_MULTIMODAL_MODEL` 才跑；网关不支持视觉时 xfail）。底物裁定：Claude Code 与
-  Anthropic Messages API 只支持文本与图像，语音/视频恒走文本占位，原生/描述路由仅对 image 生效；
-  描述兜底用 `DXKUMA_MULTIMODAL_FALLBACKS` 有序链取第一个支持者，图片可走 URL 或 base64
-  （data URI）。
-- 贴纸学习已加并发闸（默认 2）与每分钟速率上限（默认 20，超额丢弃）；
-  识别支持 URL 与 base64（data URI）并计 multimodal 池；真实视觉仅靠可选契约，本机网关可能 xfail。
-- 漂移否决/反思错误除 decisions 快照外已同步导出 audit；无独立的 drift_veto 表。
-- 跨平台拉取未接主模型轮内决策（当前由 drive 循环直接起任务）；无工具港，抓取靠子智能体 Bash/WebFetch；
-  无关卡/频控上限，无 persona_id 维度；失败不重试。
-- 反思写 profile 一律 chat scope，未按发言人归属；漂移否决只在 decision 快照可查，无独立审计表。
+- `delegate` 只记次数、不记 token 用量；子智能体按触发源抢占无优先级。
 - hit-rate 尚未参与除逐次 offset 外的聚合裁决（如把 rate 直接折算为批量步长）。
-- 漂移守护、深挖委托、跨平台拉取、贴纸、多模态、`/cost`、`/why_query`。
+- 跨平台拉取未接主模型轮内决策（当前由 drive 循环直接起任务）；无工具港，抓取靠子智能体
+  Bash/WebFetch；无关卡/频控上限，无 persona_id 维度；失败不重试。
+- 反思写 profile 一律 chat scope，未按发言人归属。
+- 真实视觉仅靠可选契约，本机网关可能 xfail。
 - 真实 QQ 冒烟。
+
+## 复核（2026-12-08）
+
+- 本节旧“其余能力尚未开始”已过期；漂移守护、委托、跨平台、贴纸、多模态、`/why` 均已交付，
+  上面已按现状重排“已定行为/未完成”。
+- 当前证据：单测 264 passed、集成 7 passed、契约 15 passed（1 skip、1 xfail）；
+  `ruff check`、`ruff format --check`、`ty check .` 全绿。
+- 仍开放：reflection 冷却/灰度、skill 向量合并、delegate token 计量与优先级、hit-rate 聚合、
+  跨平台轮内决策与频控、profile 归属、真实 QQ。

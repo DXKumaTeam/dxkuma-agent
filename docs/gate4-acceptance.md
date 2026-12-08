@@ -55,7 +55,7 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 ## 未完成
 
 - 平台信号入口：旁观 poke、群表情回应、tier-1 群消息/notice 速率 EMA 已接；命中本人的 reaction
-  尚无法判定（payload 无自消息比对）；其他插件事件未接。**平行感知已裁定不做**（2026-12-08）。
+  已用 `sent.by_message` 判定；其他插件事件未接。**平行感知已裁定不做**（2026-12-08）。
 - 发侧交互已接：`reply` 的 `quote_message_id` 带本会话校验；`react` 经 OneBot
   `set_msg_emoji_like` 发表情回应（数字 id 或 unicode）；`poke` 经 `group_poke`/`friend_poke`
   戳人（默认当前发言人）。三者刹车第二层均放行，成功写 `reaction_sent`/`poke_sent` 审计；
@@ -68,7 +68,16 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
   沉默预算独立成池（`DXKUMA_SLOW_INTERRUPT_BUDGET_CAPACITY` 默认 2、回填
   `DXKUMA_SLOW_INTERRUPT_BUDGET_REFILL_PER_SECOND` 默认 1/1800），与 @ 提问的默认池互不挤占。
 - 自发目标候选仅由 intent 到点驱动；“熟人久未联系”启发式候选与主模型轮内拟目标未接。
-- 反思 hit-rate 与 proactivity offset（含衰减/不对称步长）属门 5，未接；周期路径已留
+- 反思 hit-rate 与 proactivity offset（含衰减/不对称步长）属门 5，已接；周期路径留
   `reflection_offset` 入参。
 - 跨平台拉取（ADR-0027）、委托（ADR-0020）属门 5。
 - 真实 QQ 冒烟。
+
+## 复核（2026-12-08）
+
+- 撤回旧说法：命中本人的 reaction 已可判定（`sent.by_message` 有记录即走 reactive），
+  见本文件“已定行为”与 `entry_reactive` 通知分支。
+- 插句嘴突发节流与预算分池均已落地（ADR-0029/0032 同日更新），issue #180 关闭。
+- 当前证据：单测 264 passed、集成 7 passed、契约 15 passed（1 skip、1 xfail）；
+  `ruff check`、`ruff format --check`、`ty check .` 全绿。
+- 仍开放：其他插件事件入口、适配器侧遥测采集源、熟人久未联系候选、轮内拟目标、真实 QQ。

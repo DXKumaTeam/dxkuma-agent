@@ -35,9 +35,16 @@ commit 事务落库（事件/画像/关系/知识/别名/intent/action、回指 
 ## 未完成
 
 - 真实 embedding 服务仍未接入（沿用门 1 开放项）。
-- 冷启动渐进解锁（门 3/7）未接：`search_memory` 当前始终可见。
+- 冷启动渐进解锁属门 3，已接：`unlock < 0.25` 时 `search_memory` 不注册（复核见文末）。
 - 相对时间（“上周三”）未解析，`occurred_at` 只看模型显式值。
 - archive 产出方仅回合末，未接 SDK `PreCompact`；archive 未接入召回。
 - embedding 积压只留 `embedded=false`，补扫作业未写。
 - `update_profile` 的可变尾部只体现在工具结果，未单独插 system 消息。
 - 真实 QQ 冒烟。
+
+## 复核（2026-12-08）
+
+- 撤回旧说法：`search_memory` 并非始终可见，`unlock < 0.25` 时不注册（见门 3 已定行为）。
+- 当前证据：单测 264 passed、集成 7 passed、契约 15 passed（1 skip、1 xfail）；
+  `ruff check`、`ruff format --check`、`ty check .` 全绿。
+- 真实 embedding、archive 召回、embedding 补扫、相对时间仍未接；真实 QQ 仍开放。

@@ -42,3 +42,4 @@
 | [0032](0032-group-slow-interrupt-opt-in.md)                 | 群内慢中断：能量窗口式插句嘴，opt-in 分层隐私                                                      | 保留 |
 | [0033](0033-non-prod-sqlite-backends.md)                    | 非生产环境默认 SQLite + sqlite-vec                                                                 | 新增 |
 | [0034](0034-trial-session-gate.md)                          | 测试期会话闸门：默认丢弃，仅管理员私聊与白名单放行                                                 | 新增 |
+| [0035](0035-session-workspace-isolation.md)                 | 会话级工作目录隔离：每 chat 一个 cwd，沙盒写入边界跟随                                            | 新增 |

@@ -16,7 +16,7 @@ async def test_cancel_after_restart_uses_persisted_handle() -> None:
     store, calls = SqlDelegate(db), SqlCallbacks(db)
     gate = asyncio.Event()
 
-    async def run(prompt: str) -> str:
+    async def run(prompt: str, chat_id: str) -> str:
         await gate.wait()
         return "ok"
 
@@ -40,7 +40,7 @@ async def test_preempt_after_restart_reads_preemptible() -> None:
     store, calls = SqlDelegate(db), SqlCallbacks(db)
     gate = asyncio.Event()
 
-    async def run(prompt: str) -> str:
+    async def run(prompt: str, chat_id: str) -> str:
         await gate.wait()
         return "ok"
 

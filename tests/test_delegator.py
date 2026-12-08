@@ -25,7 +25,7 @@ async def drain(d: Delegator) -> None:
 async def test_success_creates_callback(env) -> None:
     _db, store, calls = env
 
-    async def run(prompt: str) -> str:
+    async def run(prompt: str, chat_id: str) -> str:
         return f"结果:{prompt}"
 
     d = Delegator(store, calls, run)
@@ -44,7 +44,7 @@ async def test_one_per_chat_and_cancel(env) -> None:
     _, store, calls = env
     gate = asyncio.Event()
 
-    async def run(prompt: str) -> str:
+    async def run(prompt: str, chat_id: str) -> str:
         await gate.wait()
         return "ok"
 
@@ -67,7 +67,7 @@ async def test_one_per_chat_and_cancel(env) -> None:
 async def test_failure_notifies(env) -> None:
     _, store, calls = env
 
-    async def run(prompt: str) -> str:
+    async def run(prompt: str, chat_id: str) -> str:
         raise RuntimeError("down")
 
     d = Delegator(store, calls, run)

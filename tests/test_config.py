@@ -35,3 +35,9 @@ def test_dev_allows_sqlite_and_mixed() -> None:
 def test_unknown_environment() -> None:
     with pytest.raises(ValueError):
         Settings(environment="staging").validate()
+
+
+def test_workspace_root_required_when_isolated() -> None:
+    with pytest.raises(ValueError, match="WORKSPACE"):
+        Settings(workspace_isolation=True, workspace_root=" ").validate()
+    Settings(workspace_isolation=False, workspace_root=" ").validate()

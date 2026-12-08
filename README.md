@@ -45,6 +45,9 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
   `data/dxkuma-vec.db`（sqlite-vec）；`DXKUMA_ENV=prod` 强制 `DXKUMA_PG_DSN` 为 PostgreSQL 且必须设
   `DXKUMA_QDRANT_URL`。dev 下也可显式设 `DXKUMA_PG_DSN`／`DXKUMA_QDRANT_URL` 单独切回外部服务；
   `DXKUMA_VEC_DB_PATH` 可改本地向量库路径。SQLite 依赖在 dev 组。
+- 会话隔离：`DXKUMA_WORKSPACE_ROOT`（默认 `data/workspaces`）下每 chat 一个 cwd，
+  沙盒写入边界跟随；`DXKUMA_WORKSPACE_ISOLATION=0` 回退进程 cwd；`/forget` 删目录、
+  30 天清理按 mtime prune（ADR-0035）。
 - `DXKUMA_CC_BIN` 指向可执行文件（默认 `claude`）
 - 运行时 `ANTHROPIC_BASE_URL`／`apiKeyHelper`
 - embedding（any-llm）：`DXKUMA_EMBEDDING_URL`（api_base；未设则 embed 阶段空过）、

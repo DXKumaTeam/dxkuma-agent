@@ -61,7 +61,7 @@ def chat() -> ChatKey:
 async def build(env, conflict=False, fail=False, gate=None):
     db, store = env
 
-    async def run(prompt: str) -> str:
+    async def run(prompt: str, chat_id: str) -> str:
         if gate is not None:
             await gate.wait()
         if fail:

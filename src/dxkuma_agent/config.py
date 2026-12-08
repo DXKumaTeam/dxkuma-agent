@@ -90,6 +90,8 @@ class Settings:
     pg_dsn: str = os.environ.get("DXKUMA_PG_DSN") or _DEFAULT_PG_DSN
     qdrant_url: str = os.environ.get("DXKUMA_QDRANT_URL") or _DEFAULT_QDRANT_URL
     vec_db_path: str = os.environ.get("DXKUMA_VEC_DB_PATH", "data/dxkuma-vec.db")
+    workspace_root: str = os.environ.get("DXKUMA_WORKSPACE_ROOT", "data/workspaces")
+    workspace_isolation: bool = os.environ.get("DXKUMA_WORKSPACE_ISOLATION", "1") != "0"
     episodic_collection: str = os.environ.get("DXKUMA_EPISODIC_COLLECTION", "episodic")
     checkpoint_collection: str = os.environ.get(
         "DXKUMA_CHECKPOINT_COLLECTION", "checkpoint"
@@ -266,6 +268,10 @@ class Settings:
 
     def validate(self) -> None:
         """生产必须 PG+Qdrant；非生产可自由混用 SQLite。"""
+        if self.workspace_isolation and not self.workspace_root.strip():
+            raise ValueError(
+                "启用 DXKUMA_WORKSPACE_ISOLATION 时 WORKSPACE_ROOT 不能为空"
+            )
         if self.environment not in {"dev", "prod"}:
             raise ValueError(f"DXKUMA_ENV 只能是 dev/prod：{self.environment}")
         if self.environment == "prod":

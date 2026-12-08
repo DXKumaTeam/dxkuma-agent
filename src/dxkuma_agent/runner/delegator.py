@@ -8,12 +8,14 @@ from typing import Any, cast
 
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, SandboxSettings
 
+from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.ops.audit import AuditSink
 from dxkuma_agent.runner.sdk_text import collect_text
+from dxkuma_agent.runner.workspace import ensure as ensure_workspace
 from dxkuma_agent.storage.callbacks import SqlCallbacks
 from dxkuma_agent.storage.delegate import SqlDelegate
 
-Runner = Callable[[str], Awaitable[str]]
+Runner = Callable[[str, str], Awaitable[str]]
 
 SUBAGENT_PROMPT = """你是后台深挖子智能体。只钻研任务并产出蒸馏结果，
 不带人设、不对用户说话。可用工具：Bash/Read/Write/Glob/Grep。结论用简洁中文给出，重要数据附出处。"""
@@ -27,8 +29,14 @@ def sdk_runner(
     max_turns: int = 30,
     system_prompt: str = SUBAGENT_PROMPT,
     tools: list[str] | None = None,
+    workspace_root: str | None = None,
 ) -> Runner:
-    async def run(prompt: str) -> str:
+    async def run(prompt: str, chat_id: str) -> str:
+        cwd = (
+            ensure_workspace(workspace_root, ChatKey.parse(chat_id))
+            if workspace_root
+            else None
+        )
         options = ClaudeAgentOptions(
             cli_path=cc_bin,
             setting_sources=[],
@@ -39,6 +47,7 @@ def sdk_runner(
             max_turns=max_turns,
             extra_args={"permission-prompts": "none"},
             sandbox=cast("SandboxSettings | None", sandbox),
+            cwd=cwd,
         )
         async with ClaudeSDKClient(options=options) as client:
             await client.query(prompt)
@@ -127,7 +136,7 @@ class Delegator:
     async def _work(self, chat_id: str, task_id: str, prompt: str) -> None:
         async with self._sem:
             try:
-                result = await self._run(prompt)
+                result = await self._run(prompt, chat_id)
             except asyncio.CancelledError:
                 await self._db.finish(task_id, state="cancelled", result=None)
                 raise

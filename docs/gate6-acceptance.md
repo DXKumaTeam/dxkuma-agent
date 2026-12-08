@@ -32,6 +32,8 @@
 - 成本行带 `chat_id`，进 30 天清理与 `/forget` 短表。
 - 默认沙盒声明 `network.allow=[api.anthropic.com]` + `strictAllowlist=true`；校验是纯函数，
   平台是否真的提供沙盒仍由 SDK 在回合内报错（Windows 即如此）。
+- 会话工作目录（ADR-0035）：每 chat 一个 `data/workspaces/<sha256>` 作为 cwd，沙盒写入边界
+  跟随该目录；`/forget` 删除、30 天 prune，`DXKUMA_WORKSPACE_ISOLATION=0` 回退进程 cwd。
 - `/audit` 只私聊、只读、按时间倒序；payload 截 120 字；可按 `chat=`/`kind=` 过滤，
   `export` 把同样过滤结果写成 JSONL 到本地目录；审计仍 30 天清理、绝不进模型上下文。
 - `/why_query` 只私聊；query 截 200 字；`@valence,energy` 可显式给坐标，缺省取当前有效情感态；

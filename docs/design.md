@@ -101,6 +101,7 @@ flowchart TD
 
 - **权限**：`permission_mode=auto`；`permission_prompts=none`；无 `allowedTools` 白名单；只停用原生 Cron 三件。被模型问到的调用（沙盒外写、非沙盒重试、`curl|bash` 等）一律自动拒绝，模型自行降级或说"弄不了"。无监护、无超时、无先答生效。
 - **沙盒**：`sandbox.enabled`、`failIfUnavailable`、`autoAllowBashIfSandboxed`、`enableWeakerNestedSandbox`、网络白名单＋`strictAllowlist`；容器 `security_opt: seccomp=unconfined`。
+- **会话工作目录**：每 chat 一个 `data/workspaces/<sha256>` 目录作为回合/委托/拉取的 cwd，沙盒写入边界跟随；`/forget` 删除，30 天 prune；`DXKUMA_WORKSPACE_ISOLATION=0` 可关（ADR-0035）。
 - **Auto mode 分类器**：`CLAUDE_CODE_AUTO_MODE_MODEL=deepseek-flash`、`CLAUDE_CODE_AUTO_MODE_SERVER=0`；不可用时回落 Manual＋全拒绝。
 - **安全基线**（ADR-0022）：固定文本置自定义系统提示最前、零部署定制；反虚构条款保留。SDK 的 62 字前言在其前，接受。
 - **防注入/角色连续**：基线防外部输入；漂移守护防自身偏离；不合并。

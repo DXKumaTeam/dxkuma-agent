@@ -35,6 +35,7 @@ from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_tokens
 from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
+from dxkuma_agent.runner.workspace import ensure as ensure_workspace
 from dxkuma_agent.storage.memory_read import SqlMemory
 from dxkuma_agent.tools.port import ToolRegistry, wrap_tool
 
@@ -112,6 +113,7 @@ class SdkRoundExecutor:
         tool_registry: ToolRegistry | None = None,
         mcp_servers: dict[str, Any] | None = None,
         tool_timeout_seconds: float = 30.0,
+        workspace_root: str | None = None,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -151,6 +153,7 @@ class SdkRoundExecutor:
         self._tool_registry = tool_registry
         self._mcp_servers = mcp_servers or {}
         self._tool_timeout = tool_timeout_seconds
+        self._workspace_root = workspace_root
 
     async def execute(
         self,
@@ -1202,6 +1205,11 @@ class SdkRoundExecutor:
 
         server = create_sdk_mcp_server(MCP_SERVER, tools=tools)
         servers = {MCP_SERVER: server, **self._mcp_servers}
+        cwd = (
+            ensure_workspace(self._workspace_root, events[-1].chat)
+            if self._workspace_root
+            else None
+        )
         options = ClaudeAgentOptions(
             cli_path=self._cc_bin,
             setting_sources=[],
@@ -1218,6 +1226,7 @@ class SdkRoundExecutor:
                 "Stop": [HookMatcher(hooks=[stop_hook])],
             },
             sandbox=self._sandbox,
+            cwd=cwd,
         )
 
         timed_out = False

@@ -121,7 +121,8 @@ class Puller:
         try:
             raw = await self._run(
                 f"用户（{user_id}）在其他平台的可达信息：\n{hints}\n"
-                f"请拉取其公开资料并输出 JSON。"
+                f"请拉取其公开资料并输出 JSON。",
+                str(chat),
             )
             facts = json.loads(strip_fence(raw)).get("facts") or []
             if self._cost is not None and getattr(raw, "tokens", 0):

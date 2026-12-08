@@ -45,6 +45,8 @@ from dxkuma_agent.runner.sandbox import enforce as enforce_sandbox
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.runner.side_llm import AnyLlmEmbedder, AnyLlmSide
 from dxkuma_agent.runner.sticker_learner import StickerLearner
+from dxkuma_agent.runner.workspace import prune as prune_workspaces
+from dxkuma_agent.runner.workspace import remove as remove_workspace
 from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.ambient import SqlAmbient
 from dxkuma_agent.storage.audit import SqlAudit
@@ -129,6 +131,9 @@ async def _start() -> None:
         if sqlite_path and sqlite_path != ":memory:":
             Path(sqlite_path).parent.mkdir(parents=True, exist_ok=True)
     _db = Database(SETTINGS.pg_dsn)
+    workspace_root = SETTINGS.workspace_root if SETTINGS.workspace_isolation else None
+    if workspace_root:
+        await asyncio.to_thread(Path(workspace_root).mkdir, parents=True, exist_ok=True)
     if _db.dialect == "sqlite":
         await _db.create_all()
     if SETTINGS.qdrant_url:
@@ -219,6 +224,7 @@ async def _start() -> None:
             sandbox=SETTINGS.sandbox,
             system_prompt=PULL_PROMPT,
             tools=["Bash", "Read", "Write", "WebFetch", "Grep", "Glob"],
+            workspace_root=workspace_root,
         ),
         side_reflector,
         load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
@@ -239,6 +245,7 @@ async def _start() -> None:
                 model=SETTINGS.model,
                 sandbox=SETTINGS.sandbox,
                 max_turns=SETTINGS.delegate_max_rounds,
+                workspace_root=workspace_root,
             ),
             concurrency=SETTINGS.delegate_concurrency,
             result_chars=SETTINGS.delegate_result_chars,
@@ -260,6 +267,7 @@ async def _start() -> None:
         max_turns=SETTINGS.max_turns_safety,
         persona_path=Path(SETTINGS.persona_path) if SETTINGS.persona_path else None,
         sandbox=SETTINGS.sandbox,
+        workspace_root=workspace_root,
         memory=memory,
         embedder=_embedder,
         recall_weights=weights,
@@ -394,6 +402,13 @@ async def _cleanup_loop() -> None:
     while True:
         try:
             await cleanup(_db, _vectors, SETTINGS.retention_days)
+            if SETTINGS.workspace_isolation:
+                from datetime import UTC, datetime, timedelta
+
+                prune_workspaces(
+                    SETTINGS.workspace_root,
+                    datetime.now(UTC) - timedelta(days=SETTINGS.retention_days),
+                )
         except Exception:
             logger.debug("cleanup failed", exc_info=True)
         await asyncio.sleep(86400)
@@ -776,6 +791,8 @@ async def _on_forget(bot: Bot, event: Event) -> None:
     if _db is None or _vectors is None:
         await forget_cmd.finish("还没准备好。")
     await forget_chat(_db, _vectors, str(inbound.chat))
+    if SETTINGS.workspace_isolation:
+        remove_workspace(SETTINGS.workspace_root, inbound.chat)
     await forget_cmd.finish(
         "清掉了本会话的短期上下文；画像和长期记忆只是降权，不物理删除。"
     )

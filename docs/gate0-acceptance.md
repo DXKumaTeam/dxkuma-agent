@@ -4,15 +4,15 @@
 
 ## 结果
 
-| 项                     | 命令                                                      | 结果                         |
-| ---------------------- | --------------------------------------------------------- | ---------------------------- |
-| 单测                   | `pytest -m "not contract and not integration"`            | 35 passed                    |
-| 集成（真实 PG/Qdrant） | `pytest -m integration`                                   | 2 passed                     |
-| 契约（真实 claude）    | `pytest -m contract`                                      | 9 passed                     |
-| lint/format            | `ruff check .` / `ruff format --check .`                  | 干净                         |
+| 项                     | 命令                                                      | 结果                            |
+| ---------------------- | --------------------------------------------------------- | ------------------------------- |
+| 单测                   | `pytest -m "not contract and not integration"`            | 35 passed                       |
+| 集成（真实 PG/Qdrant） | `pytest -m integration`                                   | 2 passed                        |
+| 契约（真实 claude）    | `pytest -m contract`                                      | 9 passed                        |
+| lint/format            | `ruff check .` / `ruff format --check .`                  | 干净                            |
 | 迁移                   | `alembic upgrade head` → `\dt` → `alembic downgrade base` | 当时 18 表建立/拆除（现 38 表） |
-| 入口                   | nonebug 投递 `PrivateMessageEvent`                        | matcher 收到并归一化         |
-| import-contract        | `tests/test_import_contract.py`                           | 核心零 nonebot/适配器 import |
+| 入口                   | nonebug 投递 `PrivateMessageEvent`                        | matcher 收到并归一化            |
+| import-contract        | `tests/test_import_contract.py`                           | 核心零 nonebot/适配器 import    |
 
 ## 门 0 清单对照
 
@@ -26,7 +26,8 @@
 
 ## 未覆盖
 
-- **真实 QQ 冒烟**：无机器人账号，暂以 nonebug 入口冒烟替代；首个接入时补。
+- **真实 QQ 冒烟**：无机器人账号，暂以 nonebug 入口冒烟替代；清单已备
+  [`smoke-real-platform.md`](smoke-real-platform.md)，首个接入时按清单执行并回填。
 - **reef 本体**：尚无可执行文件，契约只对 `claude` 跑过；reef 实现后必须双跑。
 - **沙盒 fail-closed**：Windows 上只验证状态上报；Linux 容器内需复验 `failIfUnavailable`。
 

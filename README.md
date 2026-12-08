@@ -16,6 +16,8 @@ uv run ruff check .
 uv run ty check .
 ```
 
+- 真机冒烟：按 [`docs/smoke-real-platform.md`](docs/smoke-real-platform.md) 执行；入口
+  `uv run python bot.py`（OneBot 11 反向 WS `/onebot/v11/ws`）。
 - 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`；旁路用例另需 `DXKUMA_SIDE_MODEL`，
   embedding 契约另需 `DXKUMA_EMBEDDING_URL`/`KEY`，视觉网关不支持时 xfail。
 - 集成：仍用真实 Postgres／Qdrant（`DXKUMA_ENV=prod`）；`DXKUMA_TEST_PG_DSN`、

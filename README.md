@@ -26,8 +26,9 @@ uv run ty check .
 ## 容器
 
 镜像发布到 GHCR（`ghcr.io/dxkumateam/dxkuma-agent`，main／tag／手动触发构建，PR 只构建冒烟）。
-镜像内置 `claude` 原生二进制、以非 root `dxkuma` 运行、默认 `DXKUMA_ENV=prod`；入口在启动前
-执行 `alembic upgrade head`（多副本时除一个外设 `DXKUMA_SKIP_MIGRATE=1`），数据卷 `/app/data`。
+包默认私有，直接拉取前先 `docker login ghcr.io`；下面的 compose 在本地构建，无需拉包。镜像内置
+`claude` 原生二进制、以非 root `dxkuma` 运行、默认 `DXKUMA_ENV=prod`；入口在启动前执行
+`alembic upgrade head`（多副本时除一个外设 `DXKUMA_SKIP_MIGRATE=1`），数据卷 `/app/data`。
 
 ```bash
 cp .env.example .env   # 至少填 ONEBOT_V11_ACCESS_TOKEN、ANTHROPIC_AUTH_TOKEN

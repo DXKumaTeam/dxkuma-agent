@@ -44,6 +44,8 @@ class ReplySender(Protocol):
 
     async def react(self, message_id: str, emoji_id: str) -> None: ...
 
+    async def poke(self, chat: ChatKey, user_id: str) -> None: ...
+
 
 class SdkRoundExecutor:
     def __init__(
@@ -205,6 +207,34 @@ class SdkRoundExecutor:
                 emoji_id=emoji_id,
             )
             return ok("已表态")
+
+        poke_send = getattr(sender, "poke", None)
+
+        @tool(
+            "poke",
+            "戳一戳某人（私聊戳对方，群里戳指定人）。user_id 省略时戳当前发言人。",
+            {
+                "type": "object",
+                "properties": {"user_id": {"type": "string"}},
+            },
+        )
+        async def poke(args: dict[str, Any]) -> dict[str, Any]:
+            user_id = str(args.get("user_id", "")).strip() or events[-1].sender_id
+            if not user_id:
+                return fail("没有可戳的 user_id")
+            if poke_send is None:
+                return fail("当前平台不支持戳一戳")
+            try:
+                await poke_send(events[-1].chat, user_id)
+            except Exception as exc:
+                return fail(f"戳一戳失败：{type(exc).__name__}: {exc}")
+            await tx.audit.write(
+                "poke_sent",
+                round_id=round.id,
+                chat_id=round.chat_id,
+                user_id=user_id,
+            )
+            return ok(f"已戳 {user_id}")
 
         @tool(
             "commit_memory",
@@ -632,6 +662,9 @@ class SdkRoundExecutor:
         if react_send is not None:
             tools.append(react)
             allowed.append(f"mcp__{MCP_SERVER}__react")
+        if poke_send is not None:
+            tools.append(poke)
+            allowed.append(f"mcp__{MCP_SERVER}__poke")
         if self._memory is not None and unlock >= self._relations_unlock:
             tools.append(lookup_relation)
             allowed.append(f"mcp__{MCP_SERVER}__lookup_relation")
@@ -670,7 +703,7 @@ class SdkRoundExecutor:
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "deny",
-                        "permissionDecisionReason": "只剩 reply/react/commit，请收尾",
+                        "permissionDecisionReason": "只剩回复类工具，请收尾",
                     }
                 }
             if level == 1:

@@ -57,8 +57,9 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 - 平台信号入口：旁观 poke、群表情回应、tier-1 群消息/notice 速率 EMA 已接；命中本人的 reaction
   尚无法判定（payload 无自消息比对）；其他插件事件未接。**平行感知已裁定不做**（2026-12-08）。
 - 发侧交互已接：`reply` 的 `quote_message_id` 带本会话校验；`react` 经 OneBot
-  `set_msg_emoji_like` 发表情回应（数字 id 或 unicode），刹车第二层仍放行，成功写
-  `reaction_sent` 审计。poke 发送及其它开放原语未接，收侧仍按上述处理。
+  `set_msg_emoji_like` 发表情回应（数字 id 或 unicode）；`poke` 经 `group_poke`/`friend_poke`
+  戳人（默认当前发言人）。三者刹车第二层均放行，成功写 `reaction_sent`/`poke_sent` 审计；
+  sender 无对应方法时不注册工具，模型可见集自然降级。
 - 在线/输入状态实际依赖适配器是否推送对应 notice（OneBot 11 无标准 push），本仓按归一化通知名
   支持，未做平台能力探测；遥测入口只有 service API，适配器侧尚无真实采集源。
 - tier-1 速率 EMA 寄在既有 `chat_activity.ambient_rate` 列上，不再单独建表（对齐 ADR-0014

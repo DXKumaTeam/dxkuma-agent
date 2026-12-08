@@ -91,6 +91,25 @@ async def test_onebot11_sender_react() -> None:
     ]
 
 
+async def test_onebot11_sender_poke() -> None:
+    from dxkuma_agent.adapters.onebot11 import OneBot11Sender
+    from dxkuma_agent.domain import ChatKey, Scope
+
+    calls = []
+
+    class Bot:
+        async def call_api(self, action, **params):
+            calls.append((action, params))
+
+    sender = OneBot11Sender(Bot())
+    await sender.poke(ChatKey("onebot11", Scope.GROUP, "123"), "42")
+    await sender.poke(ChatKey("onebot11", Scope.PRIVATE, "42"), "42")
+    assert calls == [
+        ("group_poke", {"group_id": 123, "user_id": 42}),
+        ("friend_poke", {"user_id": 42}),
+    ]
+
+
 def test_environment_signal_poke_and_reaction() -> None:
     from dxkuma_agent.adapters.onebot12 import environment_signal
 

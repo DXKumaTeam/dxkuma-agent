@@ -32,6 +32,7 @@ EXEMPT_TOOLS = frozenset(
     {
         "reply",
         "react",
+        "poke",
         "send",
         "send_sticker",
         "send_voice",
@@ -47,8 +48,8 @@ EXEMPT_TOOLS = frozenset(
     }
 )
 
-# 第二层只许这三个。
-LAYER2_ALLOWED = frozenset({"reply", "react", "commit_memory"})
+# 第二层只许这几个。
+LAYER2_ALLOWED = frozenset({"reply", "react", "poke", "commit_memory"})
 
 
 @dataclass(slots=True)

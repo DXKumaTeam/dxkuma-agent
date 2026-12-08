@@ -55,6 +55,16 @@ class OneBot11Sender:
             emoji_type=1 if emoji_id.isdigit() else 2,
         )
 
+    async def poke(self, chat: ChatKey, user_id: str) -> None:
+        if chat.scope is Scope.GROUP:
+            await self._bot.call_api(
+                "group_poke",
+                group_id=_id(chat.native_id),
+                user_id=_id(user_id),
+            )
+        else:
+            await self._bot.call_api("friend_poke", user_id=_id(user_id))
+
     async def send(
         self, chat: ChatKey, text: str, *, reply_to: str | None = None
     ) -> str:

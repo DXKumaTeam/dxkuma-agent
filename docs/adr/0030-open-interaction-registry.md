@@ -142,6 +142,8 @@ egress 模式：
 - 新增 `react` 工具（仅 sender 有 `react` 时注册）：OneBot 走 `set_msg_emoji_like`，
   数字 id 走 `emoji_type=1`、unicode 走 2；目标同样限本会话；成功写 `reaction_sent` 审计。
 - `react` 计入豁免轮且刹车第二层仍放行，可与 `reply`/`commit_memory` 一起收尾。
+- 同一更新追加 `poke` 工具：群里走 `group_poke`、私聊走 `friend_poke`，`user_id` 缺省取
+  当前发言人；成功写 `poke_sent` 审计。与 `react` 相同，仅 sender 有 `poke` 时注册。
 
 ## 底物差异（本仓）
 - `kind` 由适配器能力＋MCP 工具承载；`target_is_self` 由适配器判，旁观转 EnvironmentSignal。

@@ -30,12 +30,16 @@ CHAT = ChatKey("onebot11", Scope.PRIVATE, "42")
 class FakeSender:
     def __init__(self) -> None:
         self.sent: list[tuple[str, str | None]] = []
+        self.deleted: list[str] = []
 
     async def send(
         self, chat: ChatKey, text: str, *, reply_to: str | None = None
     ) -> str:
         self.sent.append((text, reply_to))
         return f"m{len(self.sent)}"
+
+    async def delete(self, message_id: str) -> None:
+        self.deleted.append(message_id)
 
 
 async def test_reply_then_commit_archives() -> None:
@@ -66,6 +70,59 @@ async def test_reply_then_commit_archives() -> None:
     assert not r.degraded
     records = await log.by_round(r.id)
     assert records and all(rec.message_id for rec in records)
+
+
+async def test_reply_then_self_recall() -> None:
+    sender = FakeSender()
+    audit = MemoryAudit()
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), audit)
+    executor = SdkRoundExecutor(
+        lambda _t: sender,
+        cc_bin=cast(str, BIN),
+        model=os.environ.get("DXKUMA_MODEL") or None,
+        wall_seconds=120,
+        max_turns=12,
+    )
+    event = InboundEvent(
+        message_id="in3",
+        chat=CHAT,
+        sender_id="u1",
+        sender_name="甲",
+        text="先用 reply 回一句“在呢”，再调用 self_recall 撤回它，然后 commit_memory。",
+        transport=object(),
+    )
+    await executor.execute(r, [event], tx, None)
+    assert sender.deleted == ["m1"]
+    assert r.committed, "撤回后仍须 commit"
+    records = await tx.sent_log.by_round(r.id)
+    assert records and records[0].recalled
+
+
+async def test_reply_then_edit_resends() -> None:
+    sender = FakeSender()
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    executor = SdkRoundExecutor(
+        lambda _t: sender,
+        cc_bin=cast(str, BIN),
+        model=os.environ.get("DXKUMA_MODEL") or None,
+        wall_seconds=120,
+        max_turns=12,
+    )
+    event = InboundEvent(
+        message_id="in4",
+        chat=CHAT,
+        sender_id="u1",
+        sender_name="甲",
+        text="先用 reply 回“在呢”，再用 edit 把它改成“在呢在呢”，然后 commit_memory。",
+        transport=object(),
+    )
+    await executor.execute(r, [event], tx, None)
+    assert sender.sent == [("在呢", None), ("在呢在呢", None)]
+    assert sender.deleted == ["m1"]
+    records = await tx.sent_log.by_round(r.id)
+    assert len(records) == 2 and records[0].recalled and records[0].edit_count == 1
 
 
 async def test_wall_clock_degrades() -> None:

@@ -65,6 +65,12 @@ class OneBot11Sender:
         else:
             await self._bot.call_api("friend_poke", user_id=_id(user_id))
 
+    async def delete(self, message_id: str) -> None:
+        await self._bot.call_api("delete_msg", message_id=_id(message_id))
+
+    async def like(self, user_id: str) -> None:
+        await self._bot.call_api("send_like", user_id=_id(user_id), times=1)
+
     async def send(
         self, chat: ChatKey, text: str, *, reply_to: str | None = None
     ) -> str:

@@ -86,6 +86,35 @@ class SqlSentLog:
             )
             return self._record(row) if row else None
 
+    async def by_key(self, key: str) -> SentRecord | None:
+        async with self._db.session() as s:
+            row = (
+                (await s.execute(select(sent).where(sent.c.key == key)))
+                .mappings()
+                .first()
+            )
+            return self._record(row) if row else None
+
+    async def mark_recalled(self, key: str) -> None:
+        async with self._db.session() as s:
+            await s.execute(
+                sent.update().where(sent.c.key == key).values(recalled=True)
+            )
+
+    async def update_content(self, key: str, content: str) -> None:
+        async with self._db.session() as s:
+            await s.execute(
+                sent.update().where(sent.c.key == key).values(content=content)
+            )
+
+    async def bump_edit(self, key: str) -> None:
+        async with self._db.session() as s:
+            await s.execute(
+                sent.update()
+                .where(sent.c.key == key)
+                .values(edit_count=sent.c.edit_count + 1)
+            )
+
     @staticmethod
     def _record(row: RowMapping) -> SentRecord:
         return SentRecord(
@@ -96,4 +125,7 @@ class SqlSentLog:
             content=row["content"],
             expects_reply=row["expects_reply"],
             quote_message_id=row.get("quote_message_id"),
+            sent_at=row["created_at"],
+            recalled=bool(row["recalled"]),
+            edit_count=int(row["edit_count"]),
         )

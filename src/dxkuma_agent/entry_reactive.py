@@ -266,6 +266,11 @@ async def _start() -> None:
         ],
         side=_side,
         cost=_cost,
+        decisions=_decisions,
+        recall_window_seconds=SETTINGS.recall_window_seconds,
+        self_recall_per_minute=SETTINGS.self_recall_per_minute,
+        edit_per_minute=SETTINGS.edit_per_minute,
+        edit_max_per_message=SETTINGS.edit_max_per_message,
     )
     _weights = weights
     _service = RoundService(

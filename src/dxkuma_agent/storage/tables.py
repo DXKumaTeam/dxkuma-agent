@@ -295,6 +295,8 @@ sent = Table(
     Column("content", Text, nullable=False),
     Column("expects_reply", Boolean, nullable=False, default=False),
     Column("quote_message_id", String(128)),
+    Column("recalled", Boolean, nullable=False, default=False),
+    Column("edit_count", Integer, nullable=False, default=0),
     _created(),
     Index("ix_sent_chat_created", "chat_id", "created_at"),
 )

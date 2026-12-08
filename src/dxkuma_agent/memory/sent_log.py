@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Protocol
 
 
@@ -24,6 +25,9 @@ class SentRecord:
     content: str
     expects_reply: bool = False
     quote_message_id: str | None = None
+    sent_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    recalled: bool = False
+    edit_count: int = 0
 
 
 class SentLog(Protocol):
@@ -45,6 +49,14 @@ class SentLog(Protocol):
     async def by_round(self, round_id: str) -> list[SentRecord]: ...
 
     async def by_message(self, message_id: str) -> SentRecord | None: ...
+
+    async def by_key(self, key: str) -> SentRecord | None: ...
+
+    async def mark_recalled(self, key: str) -> None: ...
+
+    async def update_content(self, key: str, content: str) -> None: ...
+
+    async def bump_edit(self, key: str) -> None: ...
 
     async def latest_message(self, chat_id: str) -> str | None: ...
 
@@ -92,6 +104,18 @@ class InMemorySentLog:
         return next(
             (r for r in self._rows.values() if r.message_id == message_id), None
         )
+
+    async def by_key(self, key: str) -> SentRecord | None:
+        return self._rows.get(key)
+
+    async def mark_recalled(self, key: str) -> None:
+        self._rows[key].recalled = True
+
+    async def update_content(self, key: str, content: str) -> None:
+        self._rows[key].content = content
+
+    async def bump_edit(self, key: str) -> None:
+        self._rows[key].edit_count += 1
 
     async def latest_message(self, chat_id: str) -> str | None:
         for rec in reversed(list(self._rows.values())):

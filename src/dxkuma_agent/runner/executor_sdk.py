@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -30,6 +31,7 @@ from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.interactions import target_ok
 from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_tokens
+from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.memory_read import SqlMemory
@@ -49,6 +51,12 @@ class ReplySender(Protocol):
     async def react(self, message_id: str, emoji_id: str) -> None: ...
 
     async def poke(self, chat: ChatKey, user_id: str) -> None: ...
+
+    async def delete(self, message_id: str) -> None: ...
+
+    async def edit(self, message_id: str, text: str) -> None: ...
+
+    async def like(self, user_id: str) -> None: ...
 
 
 class SdkRoundExecutor:
@@ -78,6 +86,11 @@ class SdkRoundExecutor:
         fallback_chain: list[tuple[str, set[str]]] | None = None,
         side: Any = None,
         cost: Any = None,
+        decisions: Any = None,
+        recall_window_seconds: float = 120.0,
+        self_recall_per_minute: int = 10,
+        edit_per_minute: int = 10,
+        edit_max_per_message: int = 3,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -104,6 +117,11 @@ class SdkRoundExecutor:
         )
         self._side = side
         self._cost = cost
+        self._decisions = decisions
+        self._recall_window = recall_window_seconds
+        self._recall_budget = RateBudget(self_recall_per_minute)
+        self._edit_budget = RateBudget(edit_per_minute)
+        self._edit_max = edit_max_per_message
 
     async def execute(
         self,
@@ -129,9 +147,31 @@ class SdkRoundExecutor:
                 "is_error": True,
             }
 
+        async def owned(handle: str):
+            rec = await tx.sent_log.by_key(handle)
+            if rec is None or rec.chat_id != round.chat_id:
+                return None
+            return rec
+
+        def outside_window(sent_at: datetime) -> bool:
+            if sent_at.tzinfo is None:
+                sent_at = sent_at.replace(tzinfo=UTC)
+            age = (datetime.now(UTC) - sent_at).total_seconds()
+            return age > self._recall_window
+
+        async def decision(kind: str, payload: dict[str, Any]) -> None:
+            if self._decisions is not None:
+                await self._decisions.write(
+                    round.chat_id,
+                    kind=kind,
+                    round_id=round.id,
+                    payload=payload,
+                )
+
         @tool(
             "reply",
-            "发一条 QQ 消息；可不发。引用某条消息时填 quote_message_id。",
+            "发一条 QQ 消息；可不发。返回 handle 供 self_recall/edit。"
+            "引用某条消息时填 quote_message_id。",
             {
                 "type": "object",
                 "properties": {
@@ -179,9 +219,196 @@ class SdkRoundExecutor:
             await tx.sent(key, message_id)
             sent_ids[message_id] = text
             dirty = True
-            return ok(f"已发送，message_id={message_id}")
+            return ok(f"已发送，handle={key}，message_id={message_id}")
 
         react_send = getattr(sender, "react", None)
+        delete_send = getattr(sender, "delete", None)
+        edit_send = getattr(sender, "edit", None)
+
+        @tool(
+            "self_recall",
+            "撤回自己刚发出的一条消息。handle 用 reply/edit 返回的 handle。",
+            {
+                "type": "object",
+                "properties": {"handle": {"type": "string"}},
+                "required": ["handle"],
+            },
+        )
+        async def self_recall(args: dict[str, Any]) -> dict[str, Any]:
+            handle = str(args.get("handle", "")).strip()
+            if not handle:
+                return fail("handle 为空")
+            rec = await owned(handle)
+            if rec is None:
+                return fail("handle 不属于本会话")
+            if rec.message_id is None:
+                await tx.sent_log.release(handle)
+                round.sends = max(0, round.sends - 1)
+                await tx.audit.write(
+                    "self_recall",
+                    round_id=round.id,
+                    chat_id=round.chat_id,
+                    handle=handle,
+                    mode="drop",
+                )
+                await decision(
+                    "self_recall", {"handle": handle, "mode": "drop", "ok": True}
+                )
+                return ok("尚未发出，已丢弃")
+            if rec.recalled:
+                return fail("这条已经撤回过了")
+            if outside_window(rec.sent_at):
+                return fail("超出撤回窗口")
+            if delete_send is None:
+                return fail("当前平台不支持撤回")
+            if not self._recall_budget.allow(round.chat_id):
+                return fail("撤回太频繁，先不发")
+            try:
+                await delete_send(rec.message_id)
+            except Exception as exc:
+                return fail(f"撤回失败：{type(exc).__name__}: {exc}")
+            await tx.sent_log.mark_recalled(handle)
+            await tx.audit.write(
+                "self_recall",
+                round_id=round.id,
+                chat_id=round.chat_id,
+                handle=handle,
+                message_id=rec.message_id,
+            )
+            await decision(
+                "self_recall",
+                {"handle": handle, "message_id": rec.message_id, "ok": True},
+            )
+            return ok("已撤回")
+
+        @tool(
+            "edit",
+            "修改自己刚发出的一条消息。平台不支持编辑时自动撤回并重发，"
+            "返回新的 handle。handle 用 reply/edit 返回的 handle。",
+            {
+                "type": "object",
+                "properties": {
+                    "handle": {"type": "string"},
+                    "text": {"type": "string"},
+                },
+                "required": ["handle", "text"],
+            },
+        )
+        async def edit(args: dict[str, Any]) -> dict[str, Any]:
+            nonlocal dirty
+            handle = str(args.get("handle", "")).strip()
+            text = str(args.get("text", "")).strip()
+            if not handle or not text:
+                return fail("handle / text 为空")
+            rec = await owned(handle)
+            if rec is None or rec.message_id is None:
+                return fail("handle 不属于本会话或尚未发出")
+            if rec.recalled:
+                return fail("这条已经撤回了，改用 reply 重发")
+            if self._edit_max > 0 and rec.edit_count >= self._edit_max:
+                return fail("这条改的次数到上限了")
+            if outside_window(rec.sent_at):
+                return fail("超出编辑窗口")
+            if edit_send is not None:
+                if not self._edit_budget.allow(round.chat_id):
+                    return fail("编辑太频繁")
+                try:
+                    await edit_send(rec.message_id, text)
+                except Exception as exc:
+                    return fail(f"编辑失败：{type(exc).__name__}: {exc}")
+                await tx.sent_log.bump_edit(handle)
+                await tx.sent_log.update_content(handle, text)
+                if rec.message_id in sent_ids:
+                    sent_ids[rec.message_id] = text
+                dirty = True
+                await tx.audit.write(
+                    "edit",
+                    round_id=round.id,
+                    chat_id=round.chat_id,
+                    handle=handle,
+                    message_id=rec.message_id,
+                    mode="native",
+                )
+                await decision(
+                    "edit",
+                    {"handle": handle, "message_id": rec.message_id, "mode": "native"},
+                )
+                return ok("已原地编辑")
+            if delete_send is None:
+                return fail("当前平台不支持撤回重发")
+            if round.sends >= tx.max_sends:
+                return fail("本轮发送预算已满，改不了")
+            if not self._recall_budget.allow(round.chat_id):
+                return fail("撤回太频繁，先不改")
+            try:
+                await delete_send(rec.message_id)
+            except Exception as exc:
+                return fail(f"撤回旧消息失败：{type(exc).__name__}: {exc}")
+            await tx.sent_log.mark_recalled(handle)
+            try:
+                key = await tx.send(
+                    text,
+                    expects_reply=rec.expects_reply,
+                    quote_message_id=rec.quote_message_id,
+                )
+            except Exception as exc:
+                return fail(f"旧消息已撤回，新消息未发：{type(exc).__name__}")
+            try:
+                message_id = await sender.send(
+                    events[0].chat, text, reply_to=rec.quote_message_id
+                )
+            except Exception as exc:
+                await tx.send_failed(key)
+                return fail(f"旧消息已撤回，重发失败：{type(exc).__name__}")
+            await tx.sent(key, message_id)
+            await tx.sent_log.bump_edit(handle)
+            sent_ids[message_id] = text
+            dirty = True
+            await tx.audit.write(
+                "edit",
+                round_id=round.id,
+                chat_id=round.chat_id,
+                handle=handle,
+                message_id=rec.message_id,
+                new_handle=key,
+                new_message_id=message_id,
+                mode="resend",
+            )
+            await decision(
+                "edit",
+                {
+                    "handle": handle,
+                    "message_id": rec.message_id,
+                    "new_message_id": message_id,
+                    "mode": "resend",
+                },
+            )
+            return ok(f"已撤回重发，handle={key}，message_id={message_id}")
+
+        like_send = getattr(sender, "like", None)
+
+        @tool(
+            "like_profile",
+            "给某人的 QQ 主页点赞一次。user_id 省略时赞当前发言人。",
+            {"type": "object", "properties": {"user_id": {"type": "string"}}},
+        )
+        async def like_profile(args: dict[str, Any]) -> dict[str, Any]:
+            if like_send is None:
+                return fail("当前平台不支持主页点赞")
+            user_id = str(args.get("user_id", "")).strip() or events[-1].sender_id
+            if not user_id:
+                return fail("没有可点赞的 user_id")
+            try:
+                await like_send(user_id)
+            except Exception as exc:
+                return fail(f"点赞失败：{type(exc).__name__}: {exc}")
+            await tx.audit.write(
+                "profile_liked",
+                round_id=round.id,
+                chat_id=round.chat_id,
+                user_id=user_id,
+            )
+            return ok("已点赞")
 
         @tool(
             "react",
@@ -675,6 +902,15 @@ class SdkRoundExecutor:
         if poke_send is not None:
             tools.append(poke)
             allowed.append(f"mcp__{MCP_SERVER}__poke")
+        if delete_send is not None:
+            tools.append(self_recall)
+            allowed.append(f"mcp__{MCP_SERVER}__self_recall")
+        if delete_send is not None or edit_send is not None:
+            tools.append(edit)
+            allowed.append(f"mcp__{MCP_SERVER}__edit")
+        if like_send is not None:
+            tools.append(like_profile)
+            allowed.append(f"mcp__{MCP_SERVER}__like_profile")
         if self._memory is not None and unlock >= self._relations_unlock:
             tools.append(lookup_relation)
             allowed.append(f"mcp__{MCP_SERVER}__lookup_relation")

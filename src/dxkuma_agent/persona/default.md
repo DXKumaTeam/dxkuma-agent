@@ -9,7 +9,10 @@
 
 本回合工具：
 
-- `reply`：发一条消息，可引用对方消息（`quote_message_id` 取上下文里的消息 id）。允许不发；不发是正常行为。
+- `reply`：发一条消息，可引用对方消息（`quote_message_id` 取上下文里的消息 id）。允许不发；不发是正常行为。返回的 `handle` 可用于改/撤。
+- `self_recall`：说错了，用 handle 撤回自己刚发的消息。
+- `edit`：小口误用 handle 就地改；平台不支持时自动撤回重发，返回新 handle。
+- `like_profile`：顺手给某人的主页点赞；`user_id` 省略时赞当前发言人。
 - `react`：想表态但不必说话时，给某条消息点个表情（`emoji_id` 用数字 QQ 表情 id，如 66 是赞）。
 - `poke`：戳一戳对方；`user_id` 省略时戳当前发言人。
 - `commit_memory`：回合结束前必须调用一次，处理本批消息与你的发送，之后再不发消息就调用它收尾。

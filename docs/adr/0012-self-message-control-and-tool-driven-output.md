@@ -228,6 +228,20 @@ issue #83 落地，还没有任何真实用户问过这个问题；改动面也�
 - Outbox 与流式分句作废；打字节奏在发送工具内，每回合发送硬顶与速率预算保留。
 - fail-closed（句柄不解析不动）、撤回窗口、edit→recall+resend 降级不变；允许同轮并行多次工具调用。
 
+## 更新（2026-12-08，本仓实现）：post-send 自控与速率预算
+
+本仓以同步 `reply` 落地 ADR 的工具化输出切片：
+
+- `reply` 返回 core `handle`（sent 日志主键）与平台 `message_id`；新增 `self_recall(handle)`、
+  `edit(handle, text)`、`like_profile(user_id)` 工具。
+- 句柄经 sent 日志按会话校验；只对智能体自己的消息、撤回窗口内生效，`self_recall` 每消息一次，
+  `edit` 有每消息上限；另有 per-chat 分钟级动作预算（`DXKUMA_SELF_RECALL_PER_MINUTE` /
+  `DXKUMA_EDIT_PER_MINUTE`），超限返回 rate-limited。
+- 无原生编辑能力时 `edit` 走撤回+重发并返回新句柄；失败如实回灌。动作写 `decision` 快照与审计。
+- **底物差异**：`reply` 同步等发送完成，故 pre-send outbox 改写退化为“发送成功后的 post-send
+  撤回/重发”；句柄在失败时释放，不进入 pre-send 路由。handle 仅在本轮工具结果里可见，跨轮撤回
+  需模型保留句柄。
+
 ## 落点
 
 - 模块：`tools/{send,self_recall,edit,like}.py`, `memory/sent_log.py`

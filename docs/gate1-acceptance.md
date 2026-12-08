@@ -35,3 +35,6 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
   `ruff check`、`ruff format --check`、`ty check .` 全绿；pytest 统一用 `uv run python -m pytest`。
 - 开发/单测默认后端已改 SQLite + sqlite-vec（ADR-0033）；本门真实 PG/Qdrant 路径由集成套件保留。
 - 未完成项不变：真实 QQ、真实 embedding。
+- 2026-12-08 补 ADR-0012 自发消息控制切片：`reply` 返回 handle，新增
+  `self_recall`/`edit`/`like_profile` 工具、撤回窗口与动作速率预算、decision/审计留痕；
+  `edit` 无原生能力时撤回重发。`reply` 仍同步等发送完成，pre-send outbox 改写未做（见 ADR-0012 更新节）。

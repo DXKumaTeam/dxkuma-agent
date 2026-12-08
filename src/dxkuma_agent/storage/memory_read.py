@@ -19,9 +19,13 @@ from dxkuma_agent.memory.recall import (
     visible,
 )
 from dxkuma_agent.memory.vectors import VectorStore
+from dxkuma_agent.storage.archive import visible as archive_visible
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import (
     affect_fast as affect_t,
+)
+from dxkuma_agent.storage.tables import (
+    archive as archive_t,
 )
 from dxkuma_agent.storage.tables import (
     event as event_t,
@@ -74,6 +78,16 @@ class FactRow:
     updated_at: datetime
 
 
+@dataclass(slots=True)
+class ArchiveRow:
+    id: str
+    chat_id: str
+    role: str
+    content: str
+    sender_id: str | None
+    occurred_at: datetime
+
+
 def _event(row) -> EventRow:
     mood = row.mood if isinstance(row.mood, list | tuple) else None
     return EventRow(
@@ -101,9 +115,18 @@ def is_visible(row: EventRow, chat: ChatKey, actor_id: str) -> bool:
 
 
 class SqlMemory:
-    def __init__(self, db: Database, vectors: VectorStore) -> None:
+    def __init__(
+        self,
+        db: Database,
+        vectors: VectorStore,
+        *,
+        episodic: str = "episodic",
+        checkpoint: str = "checkpoint",
+    ) -> None:
         self._db = db
         self._vectors = vectors
+        self._episodic = episodic
+        self._checkpoint = checkpoint
 
     async def profiles(
         self,
@@ -315,7 +338,7 @@ class SqlMemory:
         now: datetime | None = None,
     ) -> list[dict[str, Any]]:
         now = now or datetime.now(UTC)
-        hits = await self._vectors.search(str(chat), vector, limit=pool)
+        hits = await self._vectors.search(self._episodic, vector, limit=pool)
         by_id = {str((h.payload or {}).get("id")): h.score for h in hits}
         by_id.pop("None", None)
         if not by_id:
@@ -438,7 +461,7 @@ class SqlMemory:
         now: datetime | None = None,
     ) -> list[EventRow]:
         now = now or datetime.now(UTC)
-        hits = await self._vectors.search(str(chat), vector, limit=pool)
+        hits = await self._vectors.search(self._episodic, vector, limit=pool)
         by_id = {str((h.payload or {}).get("id")): h.score for h in hits}
         by_id.pop("None", None)
         if not by_id:
@@ -471,6 +494,47 @@ class SqlMemory:
                     e,
                 )
             )
+        scored.sort(key=lambda x: (-x[0], -x[1].occurred_at.timestamp(), x[1].id))
+        return [e for _, e in scored[:limit]]
+
+    async def archive_recall(
+        self,
+        chat: ChatKey,
+        actor_id: str,
+        vector: list[float],
+        *,
+        limit: int,
+        pool: int,
+        weights: RecallWeights,
+        now: datetime | None = None,
+    ) -> list[ArchiveRow]:
+        """原始对话分条召回；无 importance，只用 recency+relevance 排序。"""
+        now = now or datetime.now(UTC)
+        hits = await self._vectors.search(self._checkpoint, vector, limit=pool)
+        by_id = {str((h.payload or {}).get("_id", h.id)): h.score for h in hits}
+        if not by_id:
+            return []
+        async with self._db.session() as s:
+            rows = (
+                await s.execute(select(archive_t).where(archive_t.c.id.in_(by_id)))
+            ).all()
+        private_owner = actor_id if chat.scope.value == "private" else None
+        scored: list[tuple[float, ArchiveRow]] = []
+        for row in rows:
+            entry = ArchiveRow(
+                id=row.id,
+                chat_id=row.chat_id,
+                role=row.role,
+                content=row.content,
+                sender_id=row.sender_id,
+                occurred_at=row.occurred_at,
+            )
+            if not archive_visible(entry, str(chat), private_owner):
+                continue
+            total = weights.recency * recency_decay(
+                e_age(entry.occurred_at, now), weights.half_life_seconds
+            ) + weights.relevance * max(0.0, by_id.get(entry.id, 0.0))
+            scored.append((total, entry))
         scored.sort(key=lambda x: (-x[0], -x[1].occurred_at.timestamp(), x[1].id))
         return [e for _, e in scored[:limit]]
 

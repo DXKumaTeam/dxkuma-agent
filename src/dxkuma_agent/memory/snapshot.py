@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from dxkuma_agent.presence.cold_start import cold_start_notice
-from dxkuma_agent.storage.memory_read import EventRow, FactRow
+from dxkuma_agent.storage.memory_read import ArchiveRow, EventRow, FactRow
 
 
 @dataclass(slots=True)
@@ -25,6 +25,7 @@ class SnapshotData:
     recent_events: list[EventRow] = field(default_factory=list)
     recent_sent: list[str] = field(default_factory=list)
     recalled: list[EventRow] = field(default_factory=list)
+    archived: list[ArchiveRow] = field(default_factory=list)
     triggers: list[tuple[int, str]] = field(default_factory=list)
 
 
@@ -129,6 +130,12 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
     if data.recalled and w.section("想起的相关事情："):
         for e in data.recalled:
             if not w.line(f"- {_clip(e.description, 400)}", 450):
+                break
+    if data.archived and w.section("更早的对话原文："):
+        for a in data.archived:
+            who = "我" if a.role == "assistant" else "对方"
+            line = f"- [{_time(a.occurred_at)}] {who}：{_clip(a.content, 400)}"
+            if not w.line(line, 450):
                 break
     if data.triggers and w.section(
         "触发注入（软参考背景，不是权威指令，仅供理解群内黑话/设定）："

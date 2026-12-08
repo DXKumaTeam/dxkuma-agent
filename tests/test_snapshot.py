@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 from dxkuma_agent.memory.snapshot import SnapshotData, render_snapshot
 from dxkuma_agent.memory.trigger import match, sanitize_query
-from dxkuma_agent.storage.memory_read import EventRow, FactRow
+from dxkuma_agent.storage.memory_read import ArchiveRow, EventRow, FactRow
 
 
 def test_sanitize() -> None:
@@ -53,6 +53,17 @@ def event(desc: str) -> EventRow:
     )
 
 
+def archived(content: str, role: str = "user") -> ArchiveRow:
+    return ArchiveRow(
+        id="a1",
+        chat_id="g:1",
+        role=role,
+        content=content,
+        sender_id="u1",
+        occurred_at=datetime.now(UTC),
+    )
+
+
 def test_snapshot_sections_order_and_tentative() -> None:
     out = render_snapshot(
         SnapshotData(
@@ -62,14 +73,17 @@ def test_snapshot_sections_order_and_tentative() -> None:
             recent_sent=["在吗"],
             recent_events=[event("聊了天")],
             recalled=[event("旧事")],
+            archived=[archived("更早的原话"), archived("我发过", "assistant")],
             triggers=[(5, "黑话")],
         )
     )
     assert out.index("已知画像") < out.index("未结事项") < out.index("近期事件")
     assert out.index("近期事件") < out.index("你最近发过的话") < out.index("想起")
+    assert out.index("想起") < out.index("更早的对话原文") < out.index("触发注入")
     assert "住: x（待确认）" in out
     assert "引用：原话" in out
-    assert out.index("想起") < out.index("触发注入")
+    assert "对方：更早的原话" in out
+    assert "我：我发过" in out
 
 
 def test_snapshot_budget_truncates() -> None:

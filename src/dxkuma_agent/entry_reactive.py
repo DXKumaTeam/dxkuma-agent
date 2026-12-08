@@ -22,6 +22,7 @@ from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.gating.minimal import MinimalGate
 from dxkuma_agent.memory.media import sticker_refs
 from dxkuma_agent.memory.recall import RecallWeights
+from dxkuma_agent.memory.sweep import sweep_embeddings
 from dxkuma_agent.memory.vectors import QdrantStore, SqliteVecStore
 from dxkuma_agent.ops.audit_view import render as render_audit
 from dxkuma_agent.ops.audit_view import render_jsonl
@@ -94,6 +95,7 @@ _decisions: SqlDecisions | None = None
 _skills: SqlSkills | None = None
 _reflection_task: asyncio.Task | None = None
 _callback_task: asyncio.Task | None = None
+_embedding_task: asyncio.Task | None = None
 _callbacks: SqlCallbacks | None = None
 _stickers: SqlStickers | None = None
 _learner: StickerLearner | None = None
@@ -111,6 +113,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
+    global _embedding_task
     global _skills
     global _guardians, _side
     global _trial
@@ -167,7 +170,12 @@ async def _start() -> None:
     await _guardians.seed(SETTINGS.admin_ids.split(","))
     _trial = SqlTrialWhitelist(_db)
     jobs = SqlIngestJobs(_db)
-    memory = SqlMemory(_db, _vectors)
+    memory = SqlMemory(
+        _db,
+        _vectors,
+        episodic=SETTINGS.episodic_collection,
+        checkpoint=SETTINGS.checkpoint_collection,
+    )
     _memory = memory
     weights = RecallWeights(
         recency=SETTINGS.recall_weight_recency,
@@ -377,6 +385,7 @@ async def _start() -> None:
     _drive_task = asyncio.create_task(_drive_loop())
     _reflection_task = asyncio.create_task(_reflection_loop())
     _callback_task = asyncio.create_task(_callback_loop())
+    _embedding_task = asyncio.create_task(_embedding_loop())
 
 
 async def _cleanup_loop() -> None:
@@ -569,6 +578,28 @@ async def _callback_loop() -> None:
         await asyncio.sleep(SETTINGS.callback_scan_interval_seconds)
 
 
+async def _embedding_loop() -> None:
+    assert _db is not None and _vectors is not None and _embedder is not None
+    while True:
+        await asyncio.sleep(SETTINGS.embedding_sweep_interval_seconds)
+        try:
+            async with asyncio.timeout(SETTINGS.embedding_timeout):
+                n = await sweep_embeddings(
+                    _db,
+                    _vectors,
+                    _embedder,
+                    episodic=SETTINGS.episodic_collection,
+                    checkpoint=SETTINGS.checkpoint_collection,
+                    batch_limit=SETTINGS.embedding_batch_limit,
+                )
+            if n and _audit is not None:
+                await _audit.write("embedding_swept", count=n)
+        except Exception as exc:
+            logger.debug("embedding sweep failed", exc_info=True)
+            if _audit is not None:
+                await _audit.write("embedding_sweep_failed", error=type(exc).__name__)
+
+
 @driver.on_shutdown
 async def _stop() -> None:
     if _cleanup_task:
@@ -583,6 +614,8 @@ async def _stop() -> None:
         _reflection_task.cancel()
     if _callback_task:
         _callback_task.cancel()
+    if _embedding_task:
+        _embedding_task.cancel()
     if _service:
         await _service.close()
     if _vectors:

@@ -676,7 +676,7 @@ class SdkRoundExecutor:
                                 "description": {"type": "string"},
                                 "occurred_at": {
                                     "type": "string",
-                                    "description": "ISO 8601，真实发生时间",
+                                    "description": "ISO 8601 或相对时间（昨天/上周三）",
                                 },
                                 "quotes": {
                                     "type": "array",

@@ -18,15 +18,18 @@ from dxkuma_agent.memory.commit import (
     SentEntry,
     SpeakerPolarity,
 )
+from dxkuma_agent.memory.relative_time import parse_relative
 
 
-def _time(value: Any) -> datetime:
+def _time(value: Any, now: datetime | None = None) -> datetime:
     if isinstance(value, str):
         try:
             return datetime.fromisoformat(value)
         except ValueError:
-            pass
-    return datetime.now(UTC)
+            parsed = parse_relative(value, now)
+            if parsed is not None:
+                return parsed
+    return now or datetime.now(UTC)
 
 
 def _sens(value: Any) -> Sensitivity:
@@ -40,7 +43,11 @@ def _mood(value: Any) -> tuple[float, float] | None:
 
 
 def parse_payload(
-    data: dict[str, Any], *, chat_id: str, sent_ids: dict[str, str]
+    data: dict[str, Any],
+    *,
+    chat_id: str,
+    sent_ids: dict[str, str],
+    now: datetime | None = None,
 ) -> CommitPayload:
     """sent_ids: 本回合 message_id → content，模型只需回 id。"""
     p = CommitPayload(resolved_subject=data.get("resolved_subject"))
@@ -50,7 +57,7 @@ def parse_payload(
             EventEntry(
                 participants=[str(x) for x in e.get("participants", [])],
                 description=str(e.get("description", "")),
-                occurred_at=_time(e.get("occurred_at")),
+                occurred_at=_time(e.get("occurred_at"), now),
                 resolved_subject=e.get("resolved_subject") or fallback,
                 quotes=[str(q) for q in e.get("quotes", [])],
                 importance=int(e.get("importance", 5)),
@@ -104,7 +111,7 @@ def parse_payload(
                 message_id=mid,
                 content=str(s.get("content") or sent_ids.get(mid, "")),
                 chat_id=chat_id,
-                sent_at=_time(s.get("sent_at")),
+                sent_at=_time(s.get("sent_at"), now),
                 expects_reply=bool(s.get("expects_reply", False)),
             )
         )
@@ -122,7 +129,7 @@ def parse_payload(
             IntentEntry(
                 chat_id=chat_id,
                 content=str(i.get("content", "")),
-                fire_at=_time(fire) if fire else None,
+                fire_at=_time(fire, now) if fire else None,
                 context_mode=bool(i.get("context_mode", False)),
             )
         )

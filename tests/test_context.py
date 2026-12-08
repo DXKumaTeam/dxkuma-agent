@@ -101,6 +101,33 @@ def test_parse_payload_sensitive_and_bad_time() -> None:
     assert datetime.fromisoformat("2026-01-02T00:00:00+00:00").tzinfo is UTC
 
 
+def test_parse_payload_relative_occurred_at() -> None:
+    from datetime import timedelta
+
+    from dxkuma_agent.memory.commit_parse import _time
+
+    now = datetime(2026, 12, 9, 10, 0, tzinfo=UTC)
+    p = parse_payload(
+        {
+            "events": [
+                {
+                    "participants": ["u1"],
+                    "description": "上周三升职了",
+                    "occurred_at": "上周三",
+                }
+            ]
+        },
+        chat_id="c",
+        sent_ids={},
+        now=now,
+    )
+    assert p.events[0].occurred_at.astimezone().date() == (
+        now.astimezone().date() - timedelta(days=7)
+    )
+    assert _time("昨天", now) < now
+    assert _time("不是时间", now) == now
+
+
 def test_parse_subjects_and_aliases() -> None:
     p = parse_payload(
         {

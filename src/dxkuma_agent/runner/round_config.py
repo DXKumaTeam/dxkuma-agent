@@ -15,11 +15,13 @@ class RoundConfig:
     recall_weights: RecallWeights = field(default_factory=RecallWeights)
     recall_top_k: int = 5
     recall_pool: int = 20
+    archive_recall_top_k: int = 3
     snapshot_chars: int = 6000
     knowledge_limit: int = 5
     lore: list[tuple[int, str, list[str]]] = field(default_factory=list)
     recent_event_days: int = 7
     archive_threshold: int = 3
+    profile_promotion_days: int = 2
     silence_capacity: float = 3.0
     silence_refill: float = 1 / 900
     interrupt_budget_capacity: float = 2.0

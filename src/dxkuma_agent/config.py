@@ -132,6 +132,11 @@ class Settings:
     profile_retention_half_life_seconds: float = _float(
         "DXKUMA_PROFILE_RETENTION_HALF_LIFE_SECONDS", 2592000.0
     )
+    profile_promotion_days: int = _int("DXKUMA_PROFILE_PROMOTION_DAYS", 2)
+    archive_recall_top_k: int = _int("DXKUMA_ARCHIVE_RECALL_TOP_K", 3)
+    embedding_sweep_interval_seconds: float = _float(
+        "DXKUMA_EMBEDDING_SWEEP_INTERVAL_SECONDS", 300.0
+    )
     search_memory_chars: int = _int("DXKUMA_SEARCH_MEMORY_CHARS", 200)
     search_memory_pool: int = _int("DXKUMA_SEARCH_MEMORY_POOL", 20)
     archive_failure_threshold: int = _int("DXKUMA_ARCHIVE_FAILURE_THRESHOLD", 3)

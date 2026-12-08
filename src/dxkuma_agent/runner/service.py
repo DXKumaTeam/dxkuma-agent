@@ -130,6 +130,8 @@ class RoundService:
         self._weights = cfg.recall_weights
         self._recall_top_k = cfg.recall_top_k
         self._recall_pool = cfg.recall_pool
+        self._archive_recall_top_k = cfg.archive_recall_top_k
+        self._promotion_days = cfg.profile_promotion_days
         self._snapshot_chars = cfg.snapshot_chars
         self._knowledge_limit = cfg.knowledge_limit
         self._lore = cfg.lore
@@ -288,6 +290,14 @@ class RoundService:
                         weights=self._weights,
                         current_mood=(affect.valence, affect.energy),
                         exclude={e.id for e in data.recent_events},
+                    )
+                    data.archived = await memory.archive_recall(
+                        chat,
+                        actor_id,
+                        vector,
+                        limit=self._archive_recall_top_k,
+                        pool=self._recall_pool,
+                        weights=self._weights,
                     )
             except Exception as exc:
                 await self._audit.write(
@@ -757,6 +767,7 @@ class RoundService:
                     rnd.chat_id,
                     round_id=rnd.id,
                     senders=[(e.sender_id, e.sender_name) for e in batch.events],
+                    promotion_days=self._promotion_days,
                 )
                 written = True
                 if self._presence:

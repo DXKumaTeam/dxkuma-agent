@@ -249,9 +249,12 @@ async def write_commit(
     *,
     round_id: str = "",
     senders: list[tuple[str, str]] | None = None,
+    promotion_days: int = 2,
+    today: date | None = None,
 ) -> WriteReport:
     report = WriteReport()
     touched: set[str] = set()
+    day = today or datetime.now(UTC).date()
     async with db.session() as s:
         for e in payload.events:
             participants = list(
@@ -297,7 +300,7 @@ async def write_commit(
             sens = _sensitive(f.sensitivity, None, f.key)
             old = (
                 await s.execute(
-                    select(fact_t.c.sensitivity)
+                    select(fact_t)
                     .where(
                         fact_t.c.scope == "user",
                         fact_t.c.scope_id == user_id,
@@ -306,8 +309,8 @@ async def write_commit(
                     )
                     .limit(1)
                 )
-            ).scalar_one_or_none()
-            if old == Sensitivity.SENSITIVE.value:
+            ).first()
+            if old is not None and old.sensitivity == Sensitivity.SENSITIVE.value:
                 sens = Sensitivity.SENSITIVE.value
             stmt = _insert(s, fact_t).values(
                 id=f.id,
@@ -322,6 +325,8 @@ async def write_commit(
                 sensitivity=sens,
                 source_ctx=chat_id,
                 round_id=round_id,
+                promotion_count=1,
+                promotion_last_date=day,
             )
             await s.execute(
                 stmt.on_conflict_do_update(
@@ -354,6 +359,49 @@ async def write_commit(
                 )
                 .values(sensitivity=Sensitivity.SENSITIVE.value)
             )
+            # 独立日期晋级：同一 tentative 命中 >= N 个不同日期即原地转正。
+            if promotion_days > 0:
+                count = 1
+                if old is not None:
+                    count = int(old.promotion_count or 0)
+                    if old.promotion_last_date != day:
+                        count += 1
+                if count >= promotion_days:
+                    confirmed = (
+                        await s.execute(
+                            select(fact_t.c.id)
+                            .where(
+                                fact_t.c.scope == "user",
+                                fact_t.c.scope_id == user_id,
+                                fact_t.c.key == f.key,
+                                fact_t.c.status == "confirmed",
+                            )
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    row_id = old.id if old is not None else f.id
+                    if confirmed is None:
+                        await s.execute(
+                            fact_t.update()
+                            .where(fact_t.c.id == row_id)
+                            .values(
+                                status="confirmed",
+                                source="auto_promoted",
+                                promotion_count=count,
+                                promotion_last_date=day,
+                                updated_at=datetime.now(UTC),
+                            )
+                        )
+                    elif old is not None:
+                        await s.execute(fact_t.delete().where(fact_t.c.id == old.id))
+                    else:
+                        await s.execute(fact_t.delete().where(fact_t.c.id == row_id))
+                elif old is not None:
+                    await s.execute(
+                        fact_t.update()
+                        .where(fact_t.c.id == old.id)
+                        .values(promotion_count=count, promotion_last_date=day)
+                    )
             report.facts += 1
             touched.add(user_id)
             if sens == Sensitivity.SENSITIVE.value:

@@ -1,0 +1,103 @@
+from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import insert, select
+
+from dxkuma_agent.memory.sweep import sweep_embeddings
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import archive as archive_t
+from dxkuma_agent.storage.tables import event as event_t
+
+
+class Vecs:
+    def __init__(self) -> None:
+        self.rows: list[tuple[str, str, dict]] = []
+
+    async def upsert(self, collection, id, vector, payload) -> None:
+        self.rows.append((collection, id, payload))
+
+    async def ensure_collections(self) -> None:
+        pass
+
+    async def delete(self, collection, id) -> None:
+        pass
+
+    async def search(self, collection, vector, *, limit=10) -> list:
+        return []
+
+
+class Emb:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.texts: list[str] = []
+
+    async def embed(self, texts):
+        if self.fail:
+            raise RuntimeError("down")
+        self.texts.extend(texts)
+        return [[1.0] for _ in texts]
+
+
+@pytest.fixture
+async def db() -> AsyncGenerator[Database]:
+    database = Database("sqlite+aiosqlite://")
+    await database.create_all()
+    yield database
+    await database.dispose()
+
+
+async def seed(db: Database) -> None:
+    now = datetime.now(UTC)
+    async with db.session() as s:
+        await s.execute(
+            insert(event_t).values(
+                id="e1",
+                chat_id="g:1",
+                participants=["u1"],
+                description="事件",
+                quotes=[],
+                importance=5,
+                sensitivity="normal",
+                source_ctx="g:1",
+                mood=None,
+                occurred_at=now,
+                embedded=False,
+            )
+        )
+        await s.execute(
+            insert(archive_t).values(
+                id="a1",
+                chat_id="g:1",
+                role="user",
+                sender_id="u1",
+                content="原文",
+                occurred_at=now,
+                embedded=False,
+            )
+        )
+
+
+async def test_sweep_embeds_both(db: Database) -> None:
+    await seed(db)
+    vecs = Vecs()
+    n = await sweep_embeddings(
+        db, vecs, Emb(), episodic="ep", checkpoint="ck", batch_limit=5
+    )
+    assert n == 2
+    assert [r[0] for r in vecs.rows] == ["ep", "ck"]
+    assert vecs.rows[0][2]["participants"] == ["u1"]
+    async with db.session() as s:
+        assert (await s.execute(select(event_t.c.embedded))).scalar_one() is True
+        assert (await s.execute(select(archive_t.c.embedded))).scalar_one() is True
+
+
+async def test_sweep_failure_leaves_flags(db: Database) -> None:
+    await seed(db)
+    with pytest.raises(RuntimeError):
+        await sweep_embeddings(
+            db, Vecs(), Emb(fail=True), episodic="ep", checkpoint="ck"
+        )
+    async with db.session() as s:
+        assert (await s.execute(select(event_t.c.embedded))).scalar_one() is False
+        assert (await s.execute(select(archive_t.c.embedded))).scalar_one() is False

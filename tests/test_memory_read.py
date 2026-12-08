@@ -15,6 +15,7 @@ from dxkuma_agent.storage.memory_read import SqlMemory
 class Vecs:
     def __init__(self) -> None:
         self.hits: dict[str, list[VectorHit]] = {}
+        self.calls: list[str] = []
 
     async def ensure_collections(self) -> None:
         pass
@@ -26,7 +27,8 @@ class Vecs:
         pass
 
     async def search(self, collection, vector, *, limit=10) -> list[VectorHit]:
-        return self.hits.get("all", [])[:limit]
+        self.calls.append(collection)
+        return (self.hits.get(collection) or self.hits.get("all", []))[:limit]
 
 
 @pytest.fixture
@@ -181,3 +183,70 @@ async def test_profiles_threshold(db: Database) -> None:
         now=datetime.now(UTC) + timedelta(days=100),
     )
     assert rows == []
+
+
+async def test_recall_searches_episodic_collection(db: Database) -> None:
+    vecs = Vecs()
+    mem = SqlMemory(db, vecs, episodic="ep", checkpoint="ck")
+    await mem.recall(chat(), "u1", [1.0], limit=1, pool=1, weights=RecallWeights())
+    assert vecs.calls == ["ep"]
+
+
+async def test_archive_recall_visibility_and_ranking(db: Database) -> None:
+    from sqlalchemy import insert
+
+    from dxkuma_agent.storage.tables import archive
+
+    now = datetime.now(UTC)
+    async with db.session() as s:
+        await s.execute(
+            insert(archive).values(
+                [
+                    {
+                        "id": "a1",
+                        "chat_id": "test:group:1",
+                        "role": "user",
+                        "sender_id": "u1",
+                        "content": "群里的旧话",
+                        "occurred_at": now - timedelta(days=1),
+                    },
+                    {
+                        "id": "a2",
+                        "chat_id": "test:group:2",
+                        "role": "user",
+                        "sender_id": "u1",
+                        "content": "别的群",
+                        "occurred_at": now,
+                    },
+                    {
+                        "id": "a3",
+                        "chat_id": "test:group:2",
+                        "role": "assistant",
+                        "sender_id": None,
+                        "content": "私聊可看",
+                        "occurred_at": now - timedelta(hours=1),
+                    },
+                ]
+            )
+        )
+    vecs = Vecs()
+    vecs.hits["ck"] = [
+        VectorHit("a1", 0.9, {"_id": "a1"}),
+        VectorHit("a2", 1.0, {"_id": "a2"}),
+    ]
+    mem = SqlMemory(db, vecs, episodic="ep", checkpoint="ck")
+    out = await mem.archive_recall(
+        chat(), "u1", [1.0], limit=5, pool=5, weights=RecallWeights(), now=now
+    )
+    assert [a.content for a in out] == ["群里的旧话"]
+    out = await mem.archive_recall(
+        chat(Scope.PRIVATE, "9"),
+        "u1",
+        [1.0],
+        limit=5,
+        pool=5,
+        weights=RecallWeights(),
+        now=now,
+    )
+    assert {a.content for a in out} == {"群里的旧话", "别的群"}
+    assert vecs.calls == ["ck", "ck"]

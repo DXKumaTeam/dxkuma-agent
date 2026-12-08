@@ -418,6 +418,32 @@ agent对抗式反驳后确认这个前提在写下当时就已经不成立：[AD
 论证矛盾。本条只如实记录这个论证缺口，不改变"向量必备"这个既有决策，也不排期新增降级路径
 ——是否需要为向量库补一条降级路径留待后续如有需要单独评估。
 
+## 更新（2026-12-08）：未实现三项补齐 + 归档召回接入
+
+重建版补齐本文件三处未实现决策，并接上 archive 召回。
+
+- **晋升通道**：`write_commit` 的 tentative upsert 在写入后按独立日期计数；
+  `promotion_count` 从 1 起（首次提炼即第一天），同日重复只归一次；达到
+  `DXKUMA_PROFILE_PROMOTION_DAYS`（默认 2）即原地 `status="confirmed"`、`source="auto_promoted"`。
+  同 key 已有 confirmed 行时删掉 tentative、保留用户亲口确认的版本与 `source="user_confirmed"`，
+  避免唯一约束冲突与两条并存。`promotion_days=0` 关闭。
+- **相对时间**：新增 `memory/relative_time.py`，白名单解析「今天/昨天/前天/N 天前/上周三/
+  本周一/周三/上周末/N 周前/N 年前」，锚定提交时刻、落在本地正午；`commit_parse._time`
+  先试 ISO 再试它，失败退回 now。commit 工具 schema 的 `occurred_at` 描述改为
+  「ISO 8601 或相对时间（昨天/上周三）」。
+- **embedding 补扫**：新增 `memory/sweep.py`，每
+  `DXKUMA_EMBEDDING_SWEEP_INTERVAL_SECONDS`（默认 300）补写 `event.embedded=False` 与
+  `archive.embedded=False` 的行，逐条 upsert 后才置真；失败整轮跳过、标记留待下次。
+- **archive 接入召回**：`SqlMemory.archive_recall` 查 checkpoint 向量，按
+  「同 chat 或私聊中的该 sender」过滤，只以 recency+relevance 排序（archive 行没有
+  importance/mood 标签），结果渲染成快照的「更早的对话原文」段，上限
+  `DXKUMA_ARCHIVE_RECALL_TOP_K`（默认 3），复用本轮事件召回的同一个 query 向量，不额外调用
+  embedding。`SqlMemory` 现在持有 episodic/checkpoint 两个 collection 名；顺带修掉重建版
+  `search(str(chat))` 把 chat key 当 collection 查的错误（生产 Qdrant 会直接报 collection 不存在）。
+
+**遗留**：检索质量评测集仍未建——前置的单一打分入口已有，但按 2026-08-17 的判定，
+仍需真实语料才值得养趋势记录。
+
 ## 底物差异（本仓）
 
 - 取消 message 表：用户侧不留原文，事件记录带选择性原话引用；助理发送记 `sent`。

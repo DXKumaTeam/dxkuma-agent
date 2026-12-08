@@ -38,3 +38,6 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
 - 2026-12-08 补 ADR-0012 自发消息控制切片：`reply` 返回 handle，新增
   `self_recall`/`edit`/`like_profile` 工具、撤回窗口与动作速率预算、decision/审计留痕；
   `edit` 无原生能力时撤回重发。`reply` 仍同步等发送完成，pre-send outbox 改写未做（见 ADR-0012 更新节）。
+- 2026-12-08 补 ADR-0009 记忆切片：`occurred_at` 支持中文相对时间解析（“上周三”→具体日期）、
+  tentative 独立日期自动晋升、archive 分条向量召回注入“更早的对话原文”、
+  event/archive 漏 embedding 的后台补扫；顺带修掉召回误把 chat key 当 Qdrant collection 的 bug。

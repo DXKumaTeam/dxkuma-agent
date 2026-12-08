@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import Any, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import CursorResult, RowMapping, select, update
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import scheduled_job as job_t
@@ -41,18 +42,21 @@ class SqlSchedule:
 
     async def cancel(self, chat_id: str, *, kind: str = "linger") -> int:
         async with self._db.session() as s:
-            result = await s.execute(
-                update(job_t)
-                .where(job_t.c.chat_id == chat_id)
-                .where(job_t.c.kind == kind)
-                .where(job_t.c.state == "pending")
-                .values(state="cancelled", updated_at=datetime.now(UTC))
+            result = cast(
+                "CursorResult[Any]",
+                await s.execute(
+                    update(job_t)
+                    .where(job_t.c.chat_id == chat_id)
+                    .where(job_t.c.kind == kind)
+                    .where(job_t.c.state == "pending")
+                    .values(state="cancelled", updated_at=datetime.now(UTC))
+                ),
             )
         return int(result.rowcount or 0)
 
-    async def due(self, now: datetime, *, kind: str = "linger") -> list:
+    async def due(self, now: datetime, *, kind: str = "linger") -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(job_t)
@@ -65,6 +69,7 @@ class SqlSchedule:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
     async def finish(self, job_id: str, state: str = "done") -> None:
         async with self._db.session() as s:

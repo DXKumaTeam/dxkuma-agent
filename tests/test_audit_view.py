@@ -1,3 +1,4 @@
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 
 import pytest
@@ -35,7 +36,7 @@ def test_render_jsonl() -> None:
 
 
 @pytest.fixture
-async def audit() -> SqlAudit:
+async def audit() -> AsyncGenerator[SqlAudit]:
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
     yield SqlAudit(db)

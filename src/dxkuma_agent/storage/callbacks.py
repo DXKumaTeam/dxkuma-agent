@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import RowMapping, select, update
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import callback as cb_t
@@ -31,9 +31,9 @@ class SqlCallbacks:
             )
         return callback_id
 
-    async def due(self, now: datetime) -> list:
+    async def due(self, now: datetime) -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(cb_t)
@@ -45,6 +45,7 @@ class SqlCallbacks:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
     async def done(self, callback_id: str) -> None:
         async with self._db.session() as s:

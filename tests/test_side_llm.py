@@ -1,17 +1,21 @@
 from types import SimpleNamespace
+from typing import Any
 
 from dxkuma_agent.runner import side_llm
 
 
-def completion(content: str, tokens: int = 7):
-    async def fake(**kwargs):
-        fake.kwargs = kwargs
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
-            usage=SimpleNamespace(total_tokens=tokens),
-        )
+def completion(content: str, tokens: int = 7) -> Any:
+    class Fake:
+        kwargs: dict[str, Any]
 
-    return fake
+        async def __call__(self, **kwargs: Any) -> Any:
+            self.kwargs = kwargs
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
+                usage=SimpleNamespace(total_tokens=tokens),
+            )
+
+    return Fake()
 
 
 async def test_analyze_image_builds_blocks(monkeypatch) -> None:

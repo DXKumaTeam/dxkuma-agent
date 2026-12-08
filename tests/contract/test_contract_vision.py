@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from typing import cast
 
 import pytest
 
@@ -29,7 +30,7 @@ pytestmark = [
 async def test_vision_describe() -> None:
     side = AnyLlmSide(
         provider=os.environ.get("DXKUMA_SIDE_PROVIDER", "anthropic"),
-        model=MODEL,
+        model=cast(str, MODEL),
         api_base=API_BASE,
         api_key=API_KEY,
         timeout=60,

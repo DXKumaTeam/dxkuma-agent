@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import RowMapping, select
 
 from dxkuma_agent.memory.embedding import Embedder
 from dxkuma_agent.memory.vectors import VectorStore
@@ -132,11 +132,12 @@ async def write_archive(
 
 async def get_archive_entries(
     db: Database, chat_id: str, *, after: str | None = None, limit: int = 100
-) -> list:
+) -> list[RowMapping]:
     async with db.session() as s:
         q = select(archive_t).where(archive_t.c.chat_id == chat_id)
         if after:
             q = q.where(archive_t.c.id > after)
-        return (
+        rows = (
             (await s.execute(q.order_by(archive_t.c.id).limit(limit))).mappings().all()
         )
+    return list(rows)

@@ -1,9 +1,11 @@
 import json
 from datetime import UTC, datetime
+from typing import cast
 
 import pytest
 from sqlalchemy import select
 
+from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.ops.audit import MemoryAudit
 from dxkuma_agent.reflection.parse import LessonError, parse_lessons
 from dxkuma_agent.runner.reflection import ReflectionLoop
@@ -79,7 +81,7 @@ def build(
     loop = ReflectionLoop(
         db,
         drive,
-        SqlMemory(db, object()),
+        SqlMemory(db, cast(VectorStore, object())),
         offsets,
         SqlSkills(db),
         dec,

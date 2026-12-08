@@ -53,7 +53,8 @@ async def test_slow_interrupt_service_path() -> None:
         )
         assert await svc.slow_interrupt(ev)
         assert seen == [TriggerKind.SLOW_INTERRUPT]
-        assert await slow.last_at(str(chat)) > started
+        last = await slow.last_at(str(chat))
+        assert last is not None and last > started
 
         stale = InboundEvent(
             message_id="m-stale",

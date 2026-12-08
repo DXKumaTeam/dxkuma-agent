@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import AsyncIterator
+from typing import Any, cast
 
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
+from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, SandboxSettings
 
 from dxkuma_agent.runner.sdk_text import collect_text
 
@@ -20,7 +21,7 @@ class SdkReflector:
     ) -> None:
         self._cc_bin = cc_bin
         self._model = model
-        self._sandbox = sandbox
+        self._sandbox: SandboxSettings | None = cast("SandboxSettings | None", sandbox)
         self._timeout = timeout
 
     async def _ask(self, prompt: str, blocks: list[dict] | None = None) -> str:
@@ -39,16 +40,17 @@ class SdkReflector:
             if blocks:
                 content = [{"type": "text", "text": prompt}, *blocks]
 
-                async def stream():
+                async def stream_input() -> AsyncIterator[dict[str, Any]]:
                     yield {
                         "type": "user",
                         "message": {"role": "user", "content": content},
                     }
 
-                await client.query(stream())
+                await client.query(stream_input())
             else:
                 await client.query(prompt)
             return await collect_text(client.receive_response())
+        raise AssertionError("unreachable")
 
     async def analyze(self, prompt: str) -> str:
         return await self._ask(prompt)

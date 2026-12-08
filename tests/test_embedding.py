@@ -23,8 +23,17 @@ class Vec:
     def __init__(self) -> None:
         self.rows: list[tuple[str, str, dict]] = []
 
+    async def ensure_collections(self) -> None:
+        pass
+
     async def upsert(self, collection: str, id: str, vector, payload) -> None:
         self.rows.append((collection, id, payload))
+
+    async def search(self, collection, vector, *, limit=10) -> list:
+        return []
+
+    async def delete(self, collection, id) -> None:
+        pass
 
 
 def payload() -> CommitPayload:

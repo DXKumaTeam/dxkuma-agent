@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
+from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, SandboxSettings
 
 from dxkuma_agent.ops.audit import AuditSink
 from dxkuma_agent.runner.sdk_text import collect_text
@@ -38,11 +38,12 @@ def sdk_runner(
             model=model,
             max_turns=max_turns,
             extra_args={"permission-prompts": "none"},
-            sandbox=sandbox,
+            sandbox=cast("SandboxSettings | None", sandbox),
         )
         async with ClaudeSDKClient(options=options) as client:
             await client.query(prompt)
             return await collect_text(client.receive_response())
+        raise AssertionError("unreachable")
 
     return run
 

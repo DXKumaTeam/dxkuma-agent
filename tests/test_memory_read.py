@@ -1,3 +1,4 @@
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -15,12 +16,21 @@ class Vecs:
     def __init__(self) -> None:
         self.hits: dict[str, list[VectorHit]] = {}
 
-    async def search(self, collection, vector, *, limit=10):
+    async def ensure_collections(self) -> None:
+        pass
+
+    async def upsert(self, collection, id, vector, payload) -> None:
+        pass
+
+    async def delete(self, collection, id) -> None:
+        pass
+
+    async def search(self, collection, vector, *, limit=10) -> list[VectorHit]:
         return self.hits.get("all", [])[:limit]
 
 
 @pytest.fixture
-async def db() -> Database:
+async def db() -> AsyncGenerator[Database]:
     database = Database("sqlite+aiosqlite://")
     await database.create_all()
     yield database
@@ -78,6 +88,26 @@ async def test_recall_orders_and_excludes(db: Database) -> None:
         exclude={old},
     )
     assert [e.description for e in out] == ["新事"]
+
+
+async def test_edges_for_matches_either_side(db: Database) -> None:
+    from sqlalchemy import insert
+
+    from dxkuma_agent.storage.tables import relation
+
+    async with db.session() as s:
+        await s.execute(
+            insert(relation).values(
+                [
+                    {"id": "r1", "user_a": "u1", "user_b": "u2", "label": ""},
+                    {"id": "r2", "user_a": "u3", "user_b": "u1", "label": ""},
+                    {"id": "r3", "user_a": "u4", "user_b": "u5", "label": ""},
+                ]
+            )
+        )
+    mem = SqlMemory(db, Vecs())
+    rows = await mem.edges_for("u1")
+    assert {r["id"] for r in rows} == {"r1", "r2"}
 
 
 async def test_recall_sensitive_visibility(db: Database) -> None:

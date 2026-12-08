@@ -1,3 +1,5 @@
+from collections.abc import AsyncGenerator
+
 import pytest
 
 from dxkuma_agent.ops.cost import render
@@ -6,7 +8,7 @@ from dxkuma_agent.storage.engine import Database
 
 
 @pytest.fixture
-async def cost() -> SqlCost:
+async def cost() -> AsyncGenerator[SqlCost]:
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
     yield SqlCost(db)

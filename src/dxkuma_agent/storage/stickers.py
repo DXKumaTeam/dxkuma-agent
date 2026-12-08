@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import RowMapping, select
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import learned_sticker as learned_t
@@ -58,10 +58,12 @@ class SqlStickers:
                 )
             )
 
-    async def search(self, chat_id: str, query: str, limit: int = 5) -> list:
+    async def search(
+        self, chat_id: str, query: str, limit: int = 5
+    ) -> list[RowMapping]:
         like = f"%{query}%"
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(learned_t)
@@ -74,10 +76,11 @@ class SqlStickers:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
-    async def all(self, chat_id: str, limit: int = 20) -> list:
+    async def all(self, chat_id: str, limit: int = 20) -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(learned_t)
@@ -89,3 +92,4 @@ class SqlStickers:
                 .mappings()
                 .all()
             )
+        return list(rows)

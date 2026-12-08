@@ -1,3 +1,4 @@
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -24,7 +25,7 @@ def test_delay_shorter_with_energy() -> None:
 
 
 @pytest.fixture
-async def sch() -> SqlSchedule:
+async def sch() -> AsyncGenerator[SqlSchedule]:
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
     yield SqlSchedule(db)

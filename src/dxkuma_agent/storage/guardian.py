@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any, cast
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import CursorResult, delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 
 from dxkuma_agent.storage.engine import Database
@@ -41,7 +42,10 @@ class SqlGuardians:
 
     async def remove(self, user_id: str) -> bool:
         async with self._db.session() as s:
-            result = await s.execute(delete(t).where(t.c.user_id == user_id))
+            result = cast(
+                "CursorResult[Any]",
+                await s.execute(delete(t).where(t.c.user_id == user_id)),
+            )
         return bool(result.rowcount)
 
     async def seed(self, ids: Iterable[str]) -> int:

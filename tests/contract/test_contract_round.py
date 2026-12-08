@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from typing import cast
 
 import pytest
 
@@ -45,7 +46,7 @@ async def test_reply_then_commit_archives() -> None:
     tx = RoundTransaction(r, log, audit)
     executor = SdkRoundExecutor(
         lambda _t: sender,
-        cc_bin=BIN,
+        cc_bin=cast(str, BIN),
         model=os.environ.get("DXKUMA_MODEL") or None,
         wall_seconds=120,
         max_turns=12,
@@ -73,7 +74,7 @@ async def test_wall_clock_degrades() -> None:
     tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
     executor = SdkRoundExecutor(
         lambda _t: sender,
-        cc_bin=BIN,
+        cc_bin=cast(str, BIN),
         model=os.environ.get("DXKUMA_MODEL") or None,
         wall_seconds=2,
         max_turns=12,

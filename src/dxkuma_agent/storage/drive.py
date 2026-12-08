@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import RowMapping, delete, select, update
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import intent as intent_t
@@ -79,9 +79,9 @@ class SqlDrive:
                     .values(override_until=None, updated_at=datetime.now(UTC))
                 )
 
-    async def due(self, now: datetime) -> list:
+    async def due(self, now: datetime) -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(st_t)
@@ -92,6 +92,7 @@ class SqlDrive:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
     async def add_attempt(
         self, chat_id: str, round_id: str, *, now: datetime | None = None
@@ -133,10 +134,12 @@ class SqlDrive:
                 return True
         return False
 
-    async def due_attempts(self, now: datetime, *, window_seconds: float) -> list:
+    async def due_attempts(
+        self, now: datetime, *, window_seconds: float
+    ) -> list[RowMapping]:
         cutoff = now - timedelta(seconds=window_seconds)
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(att_t)
@@ -147,6 +150,7 @@ class SqlDrive:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
     async def mark(self, attempt_id: str, outcome: str) -> None:
         async with self._db.session() as s:
@@ -156,9 +160,9 @@ class SqlDrive:
                 .values(outcome=outcome, outcome_at=datetime.now(UTC))
             )
 
-    async def due_intents(self, chat_id: str, now: datetime) -> list:
+    async def due_intents(self, chat_id: str, now: datetime) -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(intent_t)
@@ -173,6 +177,7 @@ class SqlDrive:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
     async def take_intent(self, intent_id: str) -> None:
         async with self._db.session() as s:
@@ -190,9 +195,9 @@ class SqlDrive:
                 .where(att_t.c.sent_at < cutoff)
             )
 
-    async def unreflected(self, limit: int = 200) -> list:
+    async def unreflected(self, limit: int = 200) -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(att_t)
@@ -205,6 +210,7 @@ class SqlDrive:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
     async def mark_reflected(self, ids: list[str]) -> None:
         if not ids:

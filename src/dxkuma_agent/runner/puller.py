@@ -6,12 +6,13 @@ import asyncio
 import json
 import re
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.write import write_profile
 from dxkuma_agent.reflection.parse import strip_fence
 from dxkuma_agent.storage.engine import Database
-from dxkuma_agent.storage.memory_read import SqlMemory
+from dxkuma_agent.storage.memory_read import FactRow
 from dxkuma_agent.storage.pull import SqlPull
 
 PLATFORM_RE = re.compile(
@@ -22,12 +23,24 @@ PULL_PROMPT = """你是跨平台资料采集子任务。用工具查看用户在
 只写公开可见且与人设理解相关的内容，最多 5 条。"""
 
 
+class ProfileSource(Protocol):
+    async def profiles(
+        self,
+        user_ids: list[str],
+        chat: ChatKey,
+        actor_id: str,
+        *,
+        threshold: float,
+        half_life_seconds: float,
+    ) -> list[FactRow]: ...
+
+
 class Puller:
     def __init__(
         self,
         db: Database,
         store: SqlPull,
-        memory: SqlMemory,
+        memory: ProfileSource,
         run,
         reflector,
         persona: str,

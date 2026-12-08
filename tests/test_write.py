@@ -1,3 +1,4 @@
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 
 import pytest
@@ -36,7 +37,7 @@ from dxkuma_agent.storage.tables import (
 
 
 @pytest.fixture
-async def db() -> Database:
+async def db() -> AsyncGenerator[Database]:
     database = Database("sqlite+aiosqlite://")
     await database.create_all()
     yield database

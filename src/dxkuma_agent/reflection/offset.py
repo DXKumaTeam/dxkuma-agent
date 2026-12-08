@@ -41,7 +41,7 @@ def decay(
     return _clamp(offset + per_hour * hours, floor, 0.0)
 
 
-def hit_rate(outcomes: list[str]) -> float | None:
+def hit_rate(outcomes: list[str | None]) -> float | None:
     considered = [o for o in outcomes if o in ("landed", "fell_flat", "annoyed")]
     if not considered:
         return None

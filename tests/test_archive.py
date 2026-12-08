@@ -1,3 +1,4 @@
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -41,15 +42,21 @@ class Vecs:
         self.rows: list[tuple[str, str, dict]] = []
         self.deleted: list[tuple[str, str]] = []
 
-    async def upsert(self, collection, id, vector, payload):
+    async def ensure_collections(self) -> None:
+        pass
+
+    async def upsert(self, collection, id, vector, payload) -> None:
         self.rows.append((collection, id, payload))
 
-    async def delete(self, collection, id):
+    async def search(self, collection, vector, *, limit=10) -> list:
+        return []
+
+    async def delete(self, collection, id) -> None:
         self.deleted.append((collection, id))
 
 
 @pytest.fixture
-async def db() -> Database:
+async def db() -> AsyncGenerator[Database]:
     database = Database("sqlite+aiosqlite://")
     await database.create_all()
     yield database

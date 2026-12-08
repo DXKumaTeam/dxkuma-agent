@@ -46,6 +46,8 @@ class SentLog(Protocol):
 
     async def by_message(self, message_id: str) -> SentRecord | None: ...
 
+    async def latest_message(self, chat_id: str) -> str | None: ...
+
 
 class InMemorySentLog:
     """崩溃时预留保留 = 视为已发；已知失败才 release。"""
@@ -90,3 +92,9 @@ class InMemorySentLog:
         return next(
             (r for r in self._rows.values() if r.message_id == message_id), None
         )
+
+    async def latest_message(self, chat_id: str) -> str | None:
+        for rec in reversed(list(self._rows.values())):
+            if rec.chat_id == chat_id and rec.message_id is not None:
+                return rec.message_id
+        return None

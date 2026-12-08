@@ -1,3 +1,4 @@
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -25,7 +26,7 @@ def test_period() -> None:
 
 
 @pytest.fixture
-async def drive() -> SqlDrive:
+async def drive() -> AsyncGenerator[SqlDrive]:
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
     yield SqlDrive(db)

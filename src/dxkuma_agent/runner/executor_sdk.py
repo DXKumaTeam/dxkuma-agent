@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    HookCallback,
+    HookContext,
     HookMatcher,
+    SandboxSettings,
     create_sdk_mcp_server,
     tool,
 )
@@ -81,7 +85,7 @@ class SdkRoundExecutor:
         self._wall = wall_seconds
         self._max_turns = max_turns
         self._persona = load_persona(persona_path)
-        self._sandbox = sandbox
+        self._sandbox: SandboxSettings | None = cast("SandboxSettings | None", sandbox)
         self._memory = memory
         self._embedder = embedder
         self._weights = recall_weights or RecallWeights()
@@ -700,7 +704,7 @@ class SdkRoundExecutor:
         counter = round.counter
         brake_layer2 = {"denied": 0}
 
-        async def pre_tool(data: dict[str, Any], tool_use_id: str | None, ctx: Any):
+        async def pre_tool(data: Any, tool_use_id: str | None, ctx: HookContext) -> Any:
             name = str(data.get("tool_name", ""))
             level = counter.on_assistant_turn([name])
             if counter.layer2_active and name not in LAYER2_ALLOWED:
@@ -723,7 +727,7 @@ class SdkRoundExecutor:
                 }
             return {}
 
-        async def stop(data: dict[str, Any], tool_use_id: str | None, ctx: Any):
+        async def stop(data: Any, tool_use_id: str | None, ctx: HookContext) -> Any:
             nonlocal stop_blocks
             if dirty and stop_blocks < 2:
                 stop_blocks += 1
@@ -735,6 +739,8 @@ class SdkRoundExecutor:
                 await tx.degrade("no_commit")
             return {}
 
+        pre_hook: HookCallback = pre_tool
+        stop_hook: HookCallback = stop
         media = [m for e in events for m in e.media]
         native, describe, placeholder = route(media, self._media_kinds, self._fallbacks)
         model = self._model
@@ -770,8 +776,8 @@ class SdkRoundExecutor:
             max_turns=self._max_turns,
             extra_args={"permission-prompts": "none"},
             hooks={
-                "PreToolUse": [HookMatcher(hooks=[pre_tool])],
-                "Stop": [HookMatcher(hooks=[stop])],
+                "PreToolUse": [HookMatcher(hooks=[pre_hook])],
+                "Stop": [HookMatcher(hooks=[stop_hook])],
             },
             sandbox=self._sandbox,
         )
@@ -809,13 +815,13 @@ class SdkRoundExecutor:
                 prompt = prompt + "\n\n" + "\n".join(extra)
             if native:
 
-                async def stream():
+                async def stream_input() -> AsyncIterator[dict[str, Any]]:
                     yield {
                         "type": "user",
                         "message": {"role": "user", "content": blocks(prompt)},
                     }
 
-                await client.query(stream())
+                await client.query(stream_input())
             else:
                 await client.query(prompt)
             loop = asyncio.get_running_loop()
@@ -882,12 +888,13 @@ class SdkRoundExecutor:
         )
         async with ClaudeSDKClient(options=options) as client:
 
-            async def stream():
+            async def stream() -> AsyncIterator[dict[str, Any]]:
                 yield {"type": "user", "message": {"role": "user", "content": items}}
 
             await client.query(stream())
             text = await collect_text(client.receive_response())
             return RunText(text.strip(), text.tokens)
+        raise AssertionError("unreachable")
 
     @staticmethod
     async def _drain(stream: Any) -> None:

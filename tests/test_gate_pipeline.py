@@ -1,3 +1,5 @@
+from collections.abc import AsyncGenerator
+
 import pytest
 
 from dxkuma_agent.gating.pipeline import (
@@ -15,7 +17,7 @@ from dxkuma_agent.storage.presence import SqlPresence
 
 
 @pytest.fixture
-async def pres() -> SqlPresence:
+async def pres() -> AsyncGenerator[SqlPresence]:
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
     yield SqlPresence(db)

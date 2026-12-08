@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import cast
 
 import pytest
 
@@ -30,7 +31,7 @@ pytestmark = [
 def side(timeout: float = 60) -> AnyLlmSide:
     return AnyLlmSide(
         provider=os.environ.get("DXKUMA_SIDE_PROVIDER", "anthropic"),
-        model=MODEL,
+        model=cast(str, MODEL),
         api_base=API_BASE,
         api_key=API_KEY,
         timeout=timeout,

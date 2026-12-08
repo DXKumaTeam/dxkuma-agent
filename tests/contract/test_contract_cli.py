@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+from typing import Any
 
 import pytest
 from claude_agent_sdk import (
@@ -32,8 +33,8 @@ pytestmark = [
 ]
 
 
-def options(**kwargs) -> ClaudeAgentOptions:
-    base = dict(
+def options(**kwargs: Any) -> ClaudeAgentOptions:
+    base: dict[str, Any] = dict(
         cli_path=BIN,
         setting_sources=[],
         system_prompt="你是契约测试对象，严格照指令做。",

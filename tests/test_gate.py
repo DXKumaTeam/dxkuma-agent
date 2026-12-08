@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
@@ -9,8 +11,8 @@ GROUP = ChatKey("onebot11", Scope.GROUP, "1")
 PRIVATE = ChatKey("onebot11", Scope.PRIVATE, "2")
 
 
-def ev(**kw) -> InboundEvent:
-    base = dict(
+def ev(**kw: Any) -> InboundEvent:
+    base: dict[str, Any] = dict(
         message_id="m1",
         chat=GROUP,
         sender_id="u1",

@@ -1,3 +1,5 @@
+from collections.abc import AsyncGenerator
+
 import pytest
 
 from dxkuma_agent.reflection.offset import DEFAULTS, decay, hit_rate, on_outcome
@@ -25,7 +27,7 @@ def test_hit_rate() -> None:
 
 
 @pytest.fixture
-async def offsets() -> SqlOffset:
+async def offsets() -> AsyncGenerator[SqlOffset]:
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
     yield SqlOffset(db)

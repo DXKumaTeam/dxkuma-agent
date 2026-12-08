@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import RowMapping, delete, select
 
 from dxkuma_agent.presence.budget import BudgetState, try_consume
 from dxkuma_agent.presence.cold_start import level
@@ -207,9 +207,9 @@ class SqlPresence:
                 un_t.update().where(un_t.c.id == row_id).values(stage=stage)
             )
 
-    async def unanswered(self, chat_id: str) -> list:
+    async def unanswered(self, chat_id: str) -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(un_t)
@@ -220,3 +220,4 @@ class SqlPresence:
                 .mappings()
                 .all()
             )
+        return list(rows)

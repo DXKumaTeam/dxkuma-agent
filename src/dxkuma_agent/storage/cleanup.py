@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
-from sqlalchemy import delete, select
+from sqlalchemy import CursorResult, delete, select
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import (
@@ -94,7 +95,10 @@ async def forget_chat(db: Database, vectors, chat_id: str) -> dict[str, int]:
         ]
         counts: dict[str, int] = {}
         for table in (*SHORT_TABLES, *FORGET_STATE_TABLES, archive_t):
-            result = await s.execute(delete(table).where(table.c.chat_id == chat_id))
+            result = cast(
+                "CursorResult[Any]",
+                await s.execute(delete(table).where(table.c.chat_id == chat_id)),
+            )
             counts[table.name] = result.rowcount or 0
     for point in ids:
         await vectors.delete("checkpoint", point)
@@ -114,12 +118,19 @@ async def cleanup(db: Database, vectors, days: int = 30) -> int:
         ]
         removed = 0
         for table in CLEAN_TABLES:
-            result = await s.execute(delete(table).where(table.c.created_at < cutoff))
+            result = cast(
+                "CursorResult[Any]",
+                await s.execute(delete(table).where(table.c.created_at < cutoff)),
+            )
             removed += result.rowcount or 0
-        result = await s.execute(delete(audit_t).where(audit_t.c.ts < cutoff))
+        result = cast(
+            "CursorResult[Any]",
+            await s.execute(delete(audit_t).where(audit_t.c.ts < cutoff)),
+        )
         removed += result.rowcount or 0
-        result = await s.execute(
-            delete(archive_t).where(archive_t.c.created_at < cutoff)
+        result = cast(
+            "CursorResult[Any]",
+            await s.execute(delete(archive_t).where(archive_t.c.created_at < cutoff)),
         )
         removed += result.rowcount or 0
     for point in archive_ids:

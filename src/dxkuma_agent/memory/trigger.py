@@ -9,7 +9,7 @@ def _norm(text: str) -> str:
     return unicodedata.normalize("NFKC", text).casefold()
 
 
-def sanitize_query(query: str, limit: int = 200) -> str:
+def sanitize_query(query: str | None, limit: int = 200) -> str:
     text = unicodedata.normalize("NFKC", query or "").strip()
     return text[-limit:] if len(text) > limit else text
 

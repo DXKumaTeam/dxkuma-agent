@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 import nonebot
 
@@ -45,10 +45,12 @@ def event() -> dict[str, Any]:
 
 
 def test_private_and_group_detail() -> None:
-    assert to_onebot12(FakeEvent(event()))["detail_type"] == "group"
+    from nonebot.adapters import Event
+
+    assert to_onebot12(cast(Event, FakeEvent(event())))["detail_type"] == "group"
     raw = event()
     raw.pop("group_id")
-    assert to_onebot12(FakeEvent(raw))["detail_type"] == "private"
+    assert to_onebot12(cast(Event, FakeEvent(raw)))["detail_type"] == "private"
 
 
 async def test_handler_submits(monkeypatch) -> None:
@@ -175,13 +177,14 @@ async def test_setslowinterrupt_requires_group_admin(monkeypatch) -> None:
     with pytest.raises(FinishedException):
         await er._on_setslowinterrupt(Bot(), FakeEvent(raw))
     assert done and "管理员" in done[0]
-    assert er._slow.writes == []
+    assert er._slow is not None
+    assert cast(Any, er._slow).writes == []
 
     bot = Bot()
     bot.role = "admin"
     with pytest.raises(FinishedException):
         await er._on_setslowinterrupt(bot, FakeEvent(raw))
-    assert er._slow.writes == [("onebot12:group:g1", True)]
+    assert cast(Any, er._slow).writes == [("onebot12:group:g1", True)]
 
 
 async def test_unaddressed_group_message_offers_slow_interrupt(monkeypatch) -> None:
@@ -265,6 +268,7 @@ async def test_handler_resets_drive_state(monkeypatch) -> None:
         raw["message_id"] = "m-reset"
         await _on_message(FakeBot(), FakeEvent(raw))
         day_later = datetime.now(UTC) + timedelta(days=1)
+        assert er._drive is not None
         rows = await er._drive.due(day_later)
     finally:
         await db.dispose()

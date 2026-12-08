@@ -16,7 +16,7 @@ def _float(name: str, default: float) -> float:
     return float(os.environ.get(name, default))
 
 
-def _json(name: str, default: dict[str, Any]) -> dict[str, Any]:
+def _json[T](name: str, default: T) -> T:
     raw = os.environ.get(name)
     return json.loads(raw) if raw else default
 

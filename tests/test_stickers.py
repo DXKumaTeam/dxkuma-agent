@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import AsyncGenerator
 
 import pytest
 
@@ -56,7 +57,7 @@ class SlowFake(Fake):
 
 
 @pytest.fixture
-async def store() -> SqlStickers:
+async def store() -> AsyncGenerator[SqlStickers]:
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
     yield SqlStickers(db)

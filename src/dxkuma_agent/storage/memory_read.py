@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import RowMapping, func, or_, select
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.recall import (
@@ -156,9 +157,9 @@ class SqlMemory:
         out.sort(key=lambda f: (f.status != "confirmed", -f.updated_at.timestamp()))
         return out
 
-    async def knowledge(self, chat_id: str) -> list:
+    async def knowledge(self, chat_id: str) -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(knowledge_t)
@@ -169,12 +170,13 @@ class SqlMemory:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
-    async def axes(self, user_ids: list[str]) -> list:
+    async def axes(self, user_ids: list[str]) -> list[RowMapping]:
         if not user_ids:
             return []
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(axes_t)
@@ -185,17 +187,17 @@ class SqlMemory:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
-    async def edges_for(self, user_id: str, limit: int = 20) -> list:
+    async def edges_for(self, user_id: str, limit: int = 20) -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(relation_t)
                         .where(
-                            relation_t.c.user_a
-                            == user_id | relation_t.c.user_b
-                            == user_id
+                            (relation_t.c.user_a == user_id)
+                            | (relation_t.c.user_b == user_id)
                         )
                         .order_by(relation_t.c.created_at)
                         .limit(limit)
@@ -204,12 +206,13 @@ class SqlMemory:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
-    async def edges(self, user_ids: list[str], limit: int = 10) -> list:
+    async def edges(self, user_ids: list[str], limit: int = 10) -> list[RowMapping]:
         if not user_ids:
             return []
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(relation_t)
@@ -224,6 +227,7 @@ class SqlMemory:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
     async def recent_events(
         self,
@@ -309,7 +313,7 @@ class SqlMemory:
         weights: RecallWeights,
         current_mood: tuple[float, float] | None = None,
         now: datetime | None = None,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         now = now or datetime.now(UTC)
         hits = await self._vectors.search(str(chat), vector, limit=pool)
         by_id = {str((h.payload or {}).get("id")): h.score for h in hits}
@@ -324,7 +328,7 @@ class SqlMemory:
                     .where(event_t.c.archived.is_(False))
                 )
             ).all()
-        out = []
+        out: list[dict[str, Any]] = []
         for row in rows:
             e = _event(row)
             if not is_visible(e, chat, actor_id):
@@ -356,7 +360,7 @@ class SqlMemory:
         query: str,
         *,
         pool: int = 20,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         """无 embedding 的离线回退：按空白切词做 description 字面匹配。"""
         terms = [t for t in query.split() if t][:5]
         if not terms:
@@ -372,7 +376,7 @@ class SqlMemory:
                     .limit(pool * 2)
                 )
             ).all()
-        out = []
+        out: list[dict[str, Any]] = []
         for row in rows:
             e = _event(row)
             if not is_visible(e, chat, actor_id):
@@ -404,9 +408,9 @@ class SqlMemory:
             ).scalar_one_or_none()
         return value
 
-    async def pending_intents(self, chat_id: str) -> list:
+    async def pending_intents(self, chat_id: str) -> list[RowMapping]:
         async with self._db.session() as s:
-            return (
+            rows = (
                 (
                     await s.execute(
                         select(intent_t)
@@ -418,6 +422,7 @@ class SqlMemory:
                 .mappings()
                 .all()
             )
+        return list(rows)
 
     async def recall(
         self,

@@ -13,6 +13,7 @@
 uv sync
 uv run pytest -m "not contract and not integration"
 uv run ruff check .
+uv run ty check .
 ```
 
 - 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`；旁路用例另需 `DXKUMA_SIDE_MODEL`，

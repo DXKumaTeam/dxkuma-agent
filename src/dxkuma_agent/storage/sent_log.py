@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from sqlalchemy import RowMapping, delete, select
 from sqlalchemy.exc import IntegrityError
 
 from dxkuma_agent.memory.sent_log import DuplicateSend, SentRecord
@@ -87,7 +87,7 @@ class SqlSentLog:
             return self._record(row) if row else None
 
     @staticmethod
-    def _record(row: object) -> SentRecord:
+    def _record(row: RowMapping) -> SentRecord:
         return SentRecord(
             key=row["key"],
             round_id=row["round_id"],

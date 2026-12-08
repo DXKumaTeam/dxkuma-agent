@@ -83,6 +83,20 @@ _slow: SqlSlowInterrupt | None = None
 _status: SqlTyping | None = None
 _guardians: SqlGuardians | None = None
 _side: AnyLlmSide | None = None
+_offsets: SqlOffset | None = None
+_decisions: SqlDecisions | None = None
+_reflection_task: asyncio.Task | None = None
+_callback_task: asyncio.Task | None = None
+_callbacks: SqlCallbacks | None = None
+_stickers: SqlStickers | None = None
+_learner: StickerLearner | None = None
+_puller: Puller | None = None
+_cost: SqlCost | None = None
+_memory: SqlMemory | None = None
+_weights: RecallWeights | None = None
+_audit: SqlAudit | None = None
+_ambient: SqlAmbient | None = None
+_affect: SqlAffect | None = None
 
 
 @driver.on_startup
@@ -325,6 +339,7 @@ async def _start() -> None:
 
 
 async def _cleanup_loop() -> None:
+    assert _db is not None and _vectors is not None
     while True:
         try:
             await cleanup(_db, _vectors, SETTINGS.retention_days)
@@ -336,6 +351,7 @@ async def _cleanup_loop() -> None:
 async def _escalation_loop() -> None:
     from datetime import UTC, datetime
 
+    assert _db is not None
     presence = SqlPresence(_db)
     affect = SqlAffect(_db)
     while True:
@@ -354,6 +370,7 @@ async def _escalation_loop() -> None:
 async def _linger_loop() -> None:
     from datetime import UTC, datetime
 
+    assert _schedule is not None and _service is not None
     while True:
         try:
             for job in await _schedule.due(datetime.now(UTC)):
@@ -370,6 +387,7 @@ async def _drive_loop() -> None:
     from dxkuma_agent.gating.pipeline import TriggerPath
     from dxkuma_agent.reflection.offset import decay as offset_decay
 
+    assert _db is not None and _drive is not None and _service is not None
     affect = SqlAffect(_db)
     while True:
         try:
@@ -439,6 +457,13 @@ async def _drive_loop() -> None:
 async def _reflection_loop() -> None:
     from dxkuma_agent.runner.context import load_persona
 
+    assert (
+        _db is not None
+        and _drive is not None
+        and _memory is not None
+        and _offsets is not None
+        and _decisions is not None
+    )
     reflection_model = (
         SETTINGS.reflection_model or SETTINGS.side_model or SETTINGS.model
     )
@@ -485,6 +510,7 @@ async def _reflection_loop() -> None:
 async def _callback_loop() -> None:
     from datetime import UTC, datetime
 
+    assert _callbacks is not None and _service is not None and _audit is not None
     while True:
         try:
             await scan_callbacks(
@@ -860,7 +886,7 @@ async def _on_admin(bot: Bot, event: Event) -> None:
         return
     if inbound.chat.scope is not Scope.PRIVATE:
         await admin_cmd.finish("私聊里发 /admin 才有效。")
-    if _guardians is None:
+    if _guardians is None or _audit is None:
         await admin_cmd.finish("还没准备好。")
     if not await _is_admin(inbound.sender_id):
         await admin_cmd.finish("只有监护人能改名单。")
@@ -905,6 +931,7 @@ async def _on_notice(bot: Bot, event: Event) -> None:
     )
 
     async def interaction(text: str) -> None:
+        assert _service is not None
         if chat.scope is Scope.GROUP:
             await _ambient_beat(str(chat))
         await _service.submit(

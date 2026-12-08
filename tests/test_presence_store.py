@@ -1,3 +1,4 @@
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -13,7 +14,7 @@ R = FastRates(
 
 
 @pytest.fixture
-async def db() -> Database:
+async def db() -> AsyncGenerator[Database]:
     database = Database("sqlite+aiosqlite://")
     await database.create_all()
     yield database

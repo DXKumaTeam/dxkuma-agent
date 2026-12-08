@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
+from typing import cast
 
 import pytest
 
 from dxkuma_agent.domain import ChatKey, Scope
 from dxkuma_agent.memory.recall import RecallWeights
+from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.ops.why_query import render, render_offline
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.memory_read import SqlMemory
@@ -85,7 +87,7 @@ async def test_search_text_literal_fallback(env) -> None:
                     occurred_at=now,
                 )
             )
-    mem = SqlMemory(env, Vectors({}))
+    mem = SqlMemory(env, cast(VectorStore, Vectors({})))
     rows = await mem.search_text(ChatKey("p", Scope.PRIVATE, "u"), "u", "成绩")
     assert [r["id"] for r in rows] == ["e1"]
     assert await mem.search_text(ChatKey("p", Scope.PRIVATE, "u"), "u", " ") == []
@@ -112,7 +114,7 @@ async def test_explain_recall_dimensions(env) -> None:
                 mood=[1.0, 1.0],
             )
         )
-    mem = SqlMemory(env, Vectors({"e1": 1.0}))
+    mem = SqlMemory(env, cast(VectorStore, Vectors({"e1": 1.0})))
     rows = await mem.explain_recall(
         ChatKey("p", Scope.PRIVATE, "u"),
         "u",

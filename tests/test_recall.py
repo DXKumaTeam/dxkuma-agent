@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -56,7 +57,7 @@ def test_mood_congruence_and_negative_guard() -> None:
     weights = RecallWeights(
         recency=0, importance=0, relevance=0, mood=1.0, mood_negative_scale=0.3
     )
-    args = dict(
+    args: dict[str, Any] = dict(
         age_seconds=0,
         importance=0,
         relevance=0,
@@ -74,7 +75,7 @@ def test_age() -> None:
 
 
 def test_visible_matrix() -> None:
-    base = dict(
+    base: dict[str, Any] = dict(
         sensitivity="normal",
         source_chat_id="g:1",
         participants=["u1"],
@@ -82,7 +83,8 @@ def test_visible_matrix() -> None:
         actor_id="u1",
     )
     assert visible(**base, current_scope="group")
-    assert not visible(**{**base, "sensitivity": "sensitive"}, current_scope="group")
+    sensitive: dict[str, Any] = {**base, "sensitivity": "sensitive"}
+    assert not visible(**sensitive, current_scope="group")
     base["sensitivity"] = "sensitive"
     base["current_chat_id"] = "g:1"
     assert visible(**base, current_scope="group")

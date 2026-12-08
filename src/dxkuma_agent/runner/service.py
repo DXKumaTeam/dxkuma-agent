@@ -77,9 +77,9 @@ class RoundExecutor(Protocol):
 
 
 class RoundStore(Protocol):
-    async def create(self, round: Round) -> None: ...
+    async def create(self, r: Round) -> None: ...
 
-    async def close(self, round: Round) -> None: ...
+    async def close(self, r: Round) -> None: ...
 
 
 class RoundService:
@@ -319,7 +319,7 @@ class RoundService:
         )
         if memory:
             if intents is None:
-                data.intents = await memory.pending_intents(str(chat))[:5]
+                data.intents = (await memory.pending_intents(str(chat)))[:5]
             data.time_since = (
                 time_since(
                     now,
@@ -559,6 +559,7 @@ class RoundService:
         unlock: float,
         affect: AffectState,
     ) -> Verdict:
+        assert self._presence is not None
         fam = 0.0
         if self._memory and actor:
             axes = await self._memory.axes([actor])

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from any_llm import acompletion, aembedding
+from any_llm.types.completion import ChatCompletion
 
 from dxkuma_agent.runner.sdk_text import RunText
 
@@ -34,17 +35,21 @@ class AnyLlmSide:
     async def _ask(
         self, content: str | list[dict[str, Any]], model: str | None = None
     ) -> RunText:
-        response = await acompletion(
-            model=model or self._model,
-            provider=self._provider,
-            api_base=self._api_base,
-            api_key=self._api_key,
-            messages=[
-                {"role": "system", "content": SIDE_SYSTEM},
-                {"role": "user", "content": content},
-            ],
-            max_tokens=self._max_tokens,
-            timeout=self._timeout,
+        response = cast(
+            "ChatCompletion",
+            await acompletion(
+                model=model or self._model,
+                provider=self._provider,
+                api_base=self._api_base,
+                api_key=self._api_key,
+                messages=[
+                    {"role": "system", "content": SIDE_SYSTEM},
+                    {"role": "user", "content": content},
+                ],
+                max_tokens=self._max_tokens,
+                timeout=self._timeout,
+                stream=False,
+            ),
         )
         text = response.choices[0].message.content or ""
         usage = response.usage

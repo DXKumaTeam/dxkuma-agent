@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -38,13 +40,13 @@ def _chat() -> Column[str]:
     return Column("chat_id", String(128), nullable=False, index=True)
 
 
-def _created() -> Column[DateTime]:
+def _created() -> Column[datetime]:
     return Column(
         "created_at", DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 
-def _updated() -> Column[DateTime]:
+def _updated() -> Column[datetime]:
     return Column(
         "updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()
     )

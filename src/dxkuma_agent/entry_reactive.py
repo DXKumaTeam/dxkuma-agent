@@ -211,12 +211,14 @@ async def _start() -> None:
         media_kinds={
             k.strip() for k in SETTINGS.model_media_kinds.split(",") if k.strip()
         },
-        fallback_model=SETTINGS.multimodal_model,
-        fallback_media_kinds={
-            k.strip()
-            for k in SETTINGS.multimodal_model_media_kinds.split(",")
-            if k.strip()
-        },
+        fallback_chain=[
+            (
+                str(item.get("model", "")),
+                {str(k) for k in item.get("kinds", [])},
+            )
+            for item in SETTINGS.multimodal_fallbacks
+            if item.get("model")
+        ],
         cost=_cost,
     )
     _weights = weights

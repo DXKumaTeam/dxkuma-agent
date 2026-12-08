@@ -15,7 +15,8 @@ uv run pytest -m "not contract and not integration"
 uv run ruff check .
 ```
 
-- 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`。
+- 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`；视觉用例需另设 `DXKUMA_VISION_MODEL`
+  或 `DXKUMA_MULTIMODAL_MODEL`，网关不支持视觉时 xfail。
 - 集成：需真实 Postgres／Qdrant；`DXKUMA_TEST_PG_DSN`、`DXKUMA_TEST_QDRANT_URL` 指向测试实例后
   `uv run pytest -m integration`。CI 起服务双跑。
 
@@ -31,6 +32,9 @@ uv run ruff check .
   `DXKUMA_RECALL_HALF_LIFE_SECONDS`、`DXKUMA_RECALL_TOP_K`、`DXKUMA_SNAPSHOT_MAX_CHARS`
 - 画像遗忘：`DXKUMA_PROFILE_RETENTION_THRESHOLD`（默认 0＝关闭）与半衰期
 - `DXKUMA_PERSONA_LORE`：JSON 数组，`{trigger_keywords, content, priority}`
+- 多模态：`DXKUMA_MODEL_MEDIA_KINDS`（主模型原生 kind）、`DXKUMA_MULTIMODAL_FALLBACKS`
+  （JSON 有序 `[{model,kinds}]`，逐条描述兜底）；旧 `DXKUMA_MULTIMODAL_MODEL` /
+  `DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS` 作为单条兜底兼容。
 - 管理/护栏：`DXKUMA_ADMIN_IDS`（逗号分隔的初始监护人 QQ，仅名单为空时播种；两侧都空则任何人可管理，用 `/admin add|remove` 增删）、
   `DXKUMA_DECISION_SNAPSHOT_RETAIN_PER_CHAT`（默认 50）、`DXKUMA_AUDIT_EXPORT_DIR`（默认 `data/audit`）、
   `DXKUMA_DELEGATE_ENABLED`（默认开）、

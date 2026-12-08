@@ -21,6 +21,19 @@ def _json(name: str, default: dict[str, Any]) -> dict[str, Any]:
     return json.loads(raw) if raw else default
 
 
+def _fallbacks() -> list[dict[str, Any]]:
+    raw = os.environ.get("DXKUMA_MULTIMODAL_FALLBACKS")
+    if raw:
+        return json.loads(raw)
+    model = os.environ.get("DXKUMA_MULTIMODAL_MODEL")
+    if not model:
+        return []
+    kinds = os.environ.get("DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS", "image")
+    return [
+        {"model": model, "kinds": [k.strip() for k in kinds.split(",") if k.strip()]}
+    ]
+
+
 DEFAULT_SANDBOX: dict[str, Any] = {
     "enabled": True,
     "failIfUnavailable": True,
@@ -172,6 +185,7 @@ class Settings:
     multimodal_model_media_kinds: str = os.environ.get(
         "DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS", "image"
     )
+    multimodal_fallbacks: list[dict[str, Any]] = field(default_factory=_fallbacks)
     cross_pull_preemptible: bool = (
         os.environ.get("DXKUMA_CROSS_PLATFORM_PULL_PREEMPTIBLE", "1") != "0"
     )

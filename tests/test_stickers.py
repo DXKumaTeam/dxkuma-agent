@@ -172,8 +172,14 @@ def test_route_media() -> None:
 
     img = MediaRef("image", "image/png", url="http://x")
     vid = MediaRef("video", "video/mp4", url="http://y")
-    assert route([img], {"image"}, None, set()) == ([img], [], [])
-    assert route([img], set(), "vm", {"image"}) == ([], [img], [])
-    native, described, placeholder = route([img, vid], {"image"}, "vm", {"image"})
-    assert native == [img] and described == [] and placeholder == [vid]
-    assert route([vid], set(), None, set()) == ([], [], [vid])
+    assert route([img], {"image"}, []) == ([img], [], [])
+    assert route([img], set(), [("vm", {"image"})]) == ([], [(img, "vm")], [])
+    assert route([img, vid], {"image"}, [("vm", {"image"})]) == (
+        [img],
+        [],
+        [vid],
+    )
+    # 按声明顺序取第一个支持者
+    chain = [("a", {"audio"}), ("b", {"image"}), ("c", {"image"})]
+    assert route([img], set(), chain) == ([], [(img, "b")], [])
+    assert route([vid], set(), chain) == ([], [], [vid])

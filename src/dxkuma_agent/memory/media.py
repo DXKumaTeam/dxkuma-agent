@@ -22,18 +22,22 @@ def sticker_refs(segments: list[dict[str, Any]]) -> list[str]:
 def route(
     media: list,
     main_kinds: set[str],
-    fallback_model: str | None,
-    fallback_kinds: set[str],
-) -> tuple[list, list, list]:
-    """逐条 kind 路由：返回 (原生附带, 需兜底描述, 只能文本占位)。"""
+    fallbacks: list[tuple[str, set[str]]],
+) -> tuple[list, list[tuple[Any, str]], list]:
+    """逐条 kind 路由：返回 (原生附带, [(需兜底描述, 模型)], 只能文本占位)。
+
+    fallbacks 按声明顺序取第一个支持该 kind 的模型。
+    """
     native: list = []
-    describe: list = []
+    describe: list[tuple[Any, str]] = []
     placeholder: list = []
     for m in media:
         if m.kind in main_kinds:
             native.append(m)
-        elif fallback_model and m.kind in fallback_kinds:
-            describe.append(m)
+            continue
+        model = next((name for name, kinds in fallbacks if m.kind in kinds), None)
+        if model:
+            describe.append((m, model))
         else:
             placeholder.append(m)
     return native, describe, placeholder

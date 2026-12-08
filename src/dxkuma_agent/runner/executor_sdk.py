@@ -71,6 +71,7 @@ class SdkRoundExecutor:
         media_kinds: set[str] | None = None,
         fallback_model: str | None = None,
         fallback_media_kinds: set[str] | None = None,
+        fallback_chain: list[tuple[str, set[str]]] | None = None,
         cost: Any = None,
     ) -> None:
         self._sender_for = sender_for
@@ -93,6 +94,9 @@ class SdkRoundExecutor:
         self._media_kinds = media_kinds or set()
         self._fallback_model = fallback_model
         self._fallback_kinds = fallback_media_kinds or set()
+        self._fallbacks = fallback_chain or (
+            [(fallback_model, self._fallback_kinds)] if fallback_model else []
+        )
         self._cost = cost
 
     async def execute(
@@ -730,9 +734,7 @@ class SdkRoundExecutor:
             return {}
 
         media = [m for e in events for m in e.media]
-        native, describe, placeholder = route(
-            media, self._media_kinds, self._fallback_model, self._fallback_kinds
-        )
+        native, describe, placeholder = route(media, self._media_kinds, self._fallbacks)
         model = self._model
 
         def blocks(prompt_text: str) -> list[dict[str, Any]]:
@@ -777,23 +779,25 @@ class SdkRoundExecutor:
             batch = render_batch(events)
             prompt = f"{preamble}\n\n{batch}" if preamble else batch
             extra: list[str] = []
-            if describe:
+            describe_tokens = 0
+            for item, describe_model in describe:
                 described = ""
                 try:
                     async with asyncio.timeout(30):
-                        described = await self._describe(describe)
+                        described = await self._describe([item], describe_model)
                 except Exception:
                     described = ""
-                if described and self._cost is not None:
-                    await self._cost.add(
-                        "multimodal",
-                        tokens=getattr(described, "tokens", 0),
-                        chat_id=str(events[-1].chat),
-                    )
                 if described:
+                    describe_tokens += getattr(described, "tokens", 0)
                     extra.append(f"[媒体描述] {described}")
                 else:
-                    placeholder.extend(describe)
+                    placeholder.append(item)
+            if describe_tokens and self._cost is not None:
+                await self._cost.add(
+                    "multimodal",
+                    tokens=describe_tokens,
+                    chat_id=str(events[-1].chat),
+                )
             for m in placeholder:
                 extra.append(f"[{m.kind}] {m.url or '（无地址）'}")
             for m in native:
@@ -837,7 +841,7 @@ class SdkRoundExecutor:
         if dirty:
             await tx.degrade("no_commit")
 
-    async def _describe(self, media: list) -> str:
+    async def _describe(self, media: list, model: str) -> str:
         """兜底模型旁路：只描述媒体，不驱动对话。"""
         items: list[dict[str, Any]] = [
             {"type": "text", "text": "客观描述下面这些媒体内容，一两句中文，不要寒暄。"}
@@ -860,7 +864,7 @@ class SdkRoundExecutor:
             system_prompt="你是媒体描述器，只输出描述文本。",
             tools=[],
             permission_mode="auto",
-            model=self._fallback_model,
+            model=model,
             max_turns=1,
             extra_args={"permission-prompts": "none"},
             sandbox=self._sandbox,

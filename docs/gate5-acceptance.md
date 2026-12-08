@@ -66,10 +66,11 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   启动恢复把遗留 running 统一标 `interrupted`。
 - `callback` 送达失败按次数退避重试（`DXKUMA_CALLBACK_MAX_ATTEMPTS`，默认 3），
   超限置 dead 并写 `callback_dead` 审计。
-- 原生多模态无契约用例验证真实视觉模型；语音/视频是否存在 provider 原生块未验证；描述旁路走
-  兜底模型但未做逐模型声明顺序。
+- 原生多模态新增可选契约 `tests/contract/test_contract_vision.py`（设 `DXKUMA_VISION_MODEL`
+  或 `DXKUMA_MULTIMODAL_MODEL` 才跑；网关不支持视觉时 xfail）；语音/视频是否存在 provider
+  原生块仍未验证。描述兜底改 `DXKUMA_MULTIMODAL_FALLBACKS` 有序链，逐模型取第一个支持该 kind 者。
 - 贴纸学习已加并发闸（默认 2）与每分钟速率上限（默认 20，超额丢弃）；
-  识别已改走视觉块并计 multimodal 池，但仍无真实视觉契约。
+  识别已改走视觉块并计 multimodal 池；真实视觉仅靠上述可选契约，本机网关可能 xfail。
 - 漂移否决/反思错误除 decisions 快照外已同步导出 audit；无独立的 drift_veto 表。
 - 跨平台拉取未接主模型轮内决策（当前由 drive 循环直接起任务）；无工具港，抓取靠子智能体 Bash/WebFetch；
   无关卡/频控上限，无 persona_id 维度；失败不重试。

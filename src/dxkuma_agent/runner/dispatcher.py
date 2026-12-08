@@ -69,6 +69,15 @@ class Dispatcher:
         slot = self._slots.get(chat_id)
         return bool(slot and slot.running)
 
+    def drain_pending(self, chat_id: str) -> list[InboundEvent]:
+        """取走已到但尚未成批的事件（已读延迟窗内并入当前批）。"""
+        slot = self._slots.get(chat_id)
+        if slot is None:
+            return []
+        events = list(slot.pending)
+        slot.pending = []
+        return events
+
     async def _debounced(self, chat_id: str) -> None:
         slot = self._slots[chat_id]
         try:

@@ -12,10 +12,10 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 219 passed |
-| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（迁移 0004 往返、50 并发回合此前项保留） |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 221 passed |
+| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（迁移往返、50 并发回合此前项保留） |
 | 契约（真 claude） | `uv run pytest -m contract` | 13 passed |
-| 迁移 0004 往返 | upgrade head → downgrade base | 通过（0011 单独往返亦通过） |
+| 迁移往返 | upgrade head → downgrade base | 通过（0011–0013 单独往返亦通过） |
 | 静态 | `uv run ruff check .` | 通过 |
 
 ## 已定行为
@@ -59,8 +59,8 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 - 交互原语（ADR-0023 的引用/表态表达）未接；poke/reaction 命中本人与状态事件已按上述处理。
 - 在线/输入状态实际依赖适配器是否推送对应 notice（OneBot 11 无标准 push），本仓按归一化通知名
   支持，未做平台能力探测；遥测入口只有 service API，适配器侧尚无真实采集源。
-- tier-1 速率 EMA 落了一张 `ambient_rate` 表，与 ADR-0014“无新存储”的表述有偏差（存的是速率与
-  时刻，不是内容）；若要严格无存储需把速率寄到既有快态行上，留待后续。
+- tier-1 速率 EMA 寄在既有 `chat_activity.ambient_rate` 列上，不再单独建表（对齐 ADR-0014
+  “无新存储”）；迁移 0013 把旧 `ambient_rate` 表并回后删除。
 - 群内插句嘴已接；突发无节流、与 @ 提问共享沉默预算（ADR-0032 2026-08-21 已知，待 issue #180）。
 - 自发目标候选仅由 intent 到点驱动；“熟人久未联系”启发式候选与主模型轮内拟目标未接。
 - 反思 hit-rate 与 proactivity offset（含衰减/不对称步长）属门 5，未接；周期路径已留

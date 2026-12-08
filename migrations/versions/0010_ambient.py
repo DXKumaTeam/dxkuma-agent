@@ -9,9 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import sqlalchemy as sa
 from alembic import op
-
-from dxkuma_agent.storage.tables import metadata
 
 revision: str = "0010"
 down_revision: str | None = "0009"
@@ -20,8 +19,14 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    metadata.tables["ambient_rate"].create(bind=op.get_bind(), checkfirst=True)
+    op.create_table(
+        "ambient_rate",
+        sa.Column("chat_id", sa.String(128), primary_key=True),
+        sa.Column("rate", sa.Float(), nullable=False, server_default="0"),
+        sa.Column("last_at", sa.DateTime(timezone=True)),
+        sa.Column("updated_at", sa.DateTime(timezone=True)),
+    )
 
 
 def downgrade() -> None:
-    metadata.tables["ambient_rate"].drop(bind=op.get_bind(), checkfirst=True)
+    op.drop_table("ambient_rate")

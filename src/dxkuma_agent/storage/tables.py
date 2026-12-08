@@ -398,6 +398,7 @@ chat_activity = Table(
     metadata,
     Column("chat_id", String(128), primary_key=True),
     Column("last_activity_at", DateTime(timezone=True), nullable=False),
+    Column("ambient_rate", Float, nullable=False, default=0.0),
     _updated(),
 )
 
@@ -407,15 +408,6 @@ recall_state = Table(
     Column("chat_id", String(128), primary_key=True),
     Column("next_due_at", DateTime(timezone=True)),
     Column("override_until", DateTime(timezone=True)),
-    _updated(),
-)
-
-ambient_rate = Table(
-    "ambient_rate",
-    metadata,
-    Column("chat_id", String(128), primary_key=True),
-    Column("rate", Float, nullable=False, default=0.0),
-    Column("last_at", DateTime(timezone=True)),
     _updated(),
 )
 

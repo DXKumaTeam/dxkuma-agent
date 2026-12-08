@@ -135,6 +135,7 @@ async def _start() -> None:
         _stickers,
         SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model),
         load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
+        cost=_cost,
     )
     _puller = Puller(
         _db,

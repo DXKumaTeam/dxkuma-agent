@@ -11,9 +11,6 @@ from dxkuma_agent.storage.tables import (
     action as action_t,
 )
 from dxkuma_agent.storage.tables import (
-    ambient_rate as ambient_t,
-)
-from dxkuma_agent.storage.tables import (
     archive as archive_t,
 )
 from dxkuma_agent.storage.tables import (
@@ -82,7 +79,7 @@ CLEAN_TABLES = (
     unanswered_t,
 )
 # per-chat 状态没有 created_at，只在 /forget 时按 chat 清。
-FORGET_STATE_TABLES = (ambient_t, offset_t, learning_t)
+FORGET_STATE_TABLES = (offset_t, learning_t)
 
 
 async def forget_chat(db: Database, vectors, chat_id: str) -> dict[str, int]:

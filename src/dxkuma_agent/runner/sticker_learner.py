@@ -16,10 +16,13 @@ def describe_prompt(url: str) -> str:
 
 
 class StickerLearner:
-    def __init__(self, store: SqlStickers, reflector, persona: str) -> None:
+    def __init__(
+        self, store: SqlStickers, reflector, persona: str, *, cost=None
+    ) -> None:
         self._store = store
         self._reflector = reflector
         self._persona = persona
+        self._cost = cost
         self._tasks: set[asyncio.Task] = set()
 
     def submit(self, chat_id: str, refs: list[str]) -> None:
@@ -34,7 +37,13 @@ class StickerLearner:
                 return
             if await self._store.known(chat_id, ref):
                 return
-            raw = await self._reflector.analyze(describe_prompt(ref))
+            analyze_image = getattr(self._reflector, "analyze_image", None)
+            if analyze_image is not None and ref.startswith(("http://", "https://")):
+                raw = await analyze_image(describe_prompt(ref), ref)
+            else:
+                raw = await self._reflector.analyze(describe_prompt(ref))
+            if self._cost is not None:
+                await self._cost.add("multimodal", chat_id=chat_id)
             meaning = str(json.loads(strip_fence(raw)).get("meaning", "")).strip()
             if not meaning:
                 return

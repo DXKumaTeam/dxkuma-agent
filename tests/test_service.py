@@ -519,6 +519,31 @@ async def test_callback_tick_injects_result_and_full_context() -> None:
     assert "后台任务结果" in preamble and "62%" in preamble
 
 
+async def test_delay_window_merges_new_messages() -> None:
+    import asyncio
+
+    seen = []
+
+    class C(Committer):
+        async def execute(self, round, events, *a, **kw) -> None:
+            seen.append([e.message_id for e in events])
+            await super().execute(round, events, *a, **kw)
+
+    svc, _ = service(C(), read_delay_base=0.2)
+    try:
+        first = event()
+        first.message_id = "m1"
+        second = event()
+        second.message_id = "m2"
+        await svc.submit(first)
+        await asyncio.sleep(0.05)
+        await svc.submit(second)
+        await svc._dispatcher.join()
+    finally:
+        await svc.close()
+    assert seen == [["m1", "m2"]]
+
+
 async def test_online_notice_shortens_reconnect() -> None:
     from datetime import UTC, timedelta
 

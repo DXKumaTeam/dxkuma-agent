@@ -14,13 +14,26 @@ class Fake:
     def __init__(self, conflict=False):
         self.conflict = conflict
         self.analyzed = []
+        self.images = []
 
     async def analyze(self, prompt: str) -> str:
         self.analyzed.append(prompt)
         return json.dumps({"meaning": "开心地打滚"})
 
+    async def analyze_image(self, prompt: str, url: str) -> str:
+        self.images.append(url)
+        return await self.analyze(prompt)
+
     async def judge(self, prompt: str) -> str:
         return json.dumps({"conflict": self.conflict, "reason": "r"})
+
+
+class Costs:
+    def __init__(self):
+        self.pools = []
+
+    async def add(self, pool: str, **kw) -> None:
+        self.pools.append(pool)
 
 
 @pytest.fixture
@@ -87,6 +100,17 @@ def test_render_media_lines() -> None:
     assert "[图片] http://x/a.png" in text
     assert "[语音] http://x/a.amr" in text
     assert "[视频] http://x/a.mp4" in text
+
+
+async def test_url_sticker_uses_vision_and_cost(store: SqlStickers) -> None:
+    fake, costs = Fake(), Costs()
+    learner = StickerLearner(store, fake, "猫娘", cost=costs)
+    await store.set_enabled("c", True)
+    learner.submit("c", ["https://x/s.png"])
+    await drain(learner)
+    assert fake.images == ["https://x/s.png"]
+    assert costs.pools == ["multimodal"]
+    assert await store.known("c", "https://x/s.png") is True
 
 
 def test_route_media() -> None:

@@ -65,7 +65,8 @@ async def test_migrations_roundtrip() -> None:
         "sticker_learning",
         "learned_sticker",
         "pull_consent",
-        "ambient_rate",
+        "slow_interrupt",
+        "typing_status",
     } <= await table_names()
     alembic("downgrade", "base")
     assert await table_names() == {"alembic_version"}

@@ -677,6 +677,10 @@ class RoundService:
             )
             if delay and self._read_delay_base:
                 await asyncio.sleep(delay)
+                arrived = self._dispatcher.drain_pending(str(chat))
+                if arrived:
+                    batch.events.extend(arrived)
+                    actor = arrived[-1].sender_id
         pipeline.enter(Phase.ASSEMBLE)
         rnd = Round(chat_id=batch.chat_id, trigger=round_trigger)
         tx = RoundTransaction(

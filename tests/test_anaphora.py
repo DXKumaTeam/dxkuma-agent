@@ -78,7 +78,7 @@ async def test_relation_same_after_fallback_dropped(db: Database) -> None:
     assert (rep.relations, rep.dropped) == (1, 1)
 
 
-async def test__sensitive_sticky_and_key_override(db: Database) -> None:
+async def test_sensitive_sticky_and_key_override(db: Database) -> None:
     await write_commit(
         db,
         CommitPayload(

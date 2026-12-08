@@ -1,4 +1,4 @@
-"""tier-1 氛围 EMA 持久化。"""
+"""tier-1 氛围 EMA：速率寄在既有 chat_activity 行上，无独立存储。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from dxkuma_agent.presence.ambient import ema, instant_rate, nudge
 from dxkuma_agent.storage.engine import Database
-from dxkuma_agent.storage.tables import ambient_rate as t
+from dxkuma_agent.storage.tables import chat_activity as t
 
 
 class SqlAmbient:
@@ -33,9 +33,9 @@ class SqlAmbient:
                 .mappings()
                 .first()
             )
-            previous = row["rate"] if row else 0.0
-            if row and row["last_at"] is not None:
-                last = row["last_at"]
+            previous = row["ambient_rate"] if row else 0.0
+            if row and row["last_activity_at"] is not None:
+                last = row["last_activity_at"]
                 if last.tzinfo is None:
                     last = last.replace(tzinfo=UTC)
                 instant = instant_rate((now - last).total_seconds())
@@ -46,10 +46,18 @@ class SqlAmbient:
                 await s.execute(
                     t.update()
                     .where(t.c.chat_id == chat_id)
-                    .values(rate=rate, last_at=now, updated_at=now)
+                    .values(
+                        ambient_rate=rate,
+                        last_activity_at=now,
+                        updated_at=now,
+                    )
                 )
             else:
                 await s.execute(
-                    t.insert().values(chat_id=chat_id, rate=rate, last_at=now)
+                    t.insert().values(
+                        chat_id=chat_id,
+                        ambient_rate=rate,
+                        last_activity_at=now,
+                    )
                 )
         return nudge(rate, baseline=baseline, gain=gain, limit=limit)

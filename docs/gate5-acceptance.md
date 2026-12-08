@@ -20,7 +20,7 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 187 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 221 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（含迁移 0005 往返） |
 | 契约（真 claude） | `uv run pytest -m contract` | 13 passed（含反思器 JSON 产出与 judge 二元判断） |
 | 迁移 0005–0009 往返 | upgrade head → downgrade base | 通过 |
@@ -64,8 +64,8 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 - 委托运行句柄只在内存，重启会丢取消能力；`callback` 送达失败无重试计数。
 - 原生多模态无契约用例验证真实视觉模型；语音/视频是否存在 provider 原生块未验证；描述旁路走
   兜底模型但未做逐模型声明顺序。
-- 贴纸学习无速率限制/后台并发闸；识别仍把 URL 作为文本交给无视觉块调用、未计 multimodal 池；
-  漂移否决不落 `drift_veto` 快照。
+- 贴纸学习无速率限制/后台并发闸（ADR-0024 2026-08-21 已知）；漂移否决不落 `drift_veto` 快照。
+  识别已改走视觉块并计 multimodal 池，但仍无真实视觉契约。
 - 跨平台拉取未接主模型轮内决策（当前由 drive 循环直接起任务）；无工具港，抓取靠子智能体 Bash/WebFetch；
   无关卡/频控上限，无 persona_id 维度；失败不重试。
 - 反思写 profile 一律 chat scope，未按发言人归属；漂移否决只在 decision 快照可查，无独立审计表。

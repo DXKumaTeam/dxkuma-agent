@@ -21,7 +21,7 @@ class SdkReflector:
         self._sandbox = sandbox
         self._timeout = timeout
 
-    async def _ask(self, prompt: str) -> str:
+    async def _ask(self, prompt: str, blocks: list[dict] | None = None) -> str:
         options = ClaudeAgentOptions(
             cli_path=self._cc_bin,
             setting_sources=[],
@@ -34,7 +34,18 @@ class SdkReflector:
             sandbox=self._sandbox,
         )
         async with ClaudeSDKClient(options=options) as client:
-            await client.query(prompt)
+            if blocks:
+                content = [{"type": "text", "text": prompt}, *blocks]
+
+                async def stream():
+                    yield {
+                        "type": "user",
+                        "message": {"role": "user", "content": content},
+                    }
+
+                await client.query(stream())
+            else:
+                await client.query(prompt)
             parts: list[str] = []
             async for message in client.receive_response():
                 content = getattr(message, "content", None)
@@ -48,6 +59,11 @@ class SdkReflector:
 
     async def analyze(self, prompt: str) -> str:
         return await self._ask(prompt)
+
+    async def analyze_image(self, prompt: str, url: str) -> str:
+        return await self._ask(
+            prompt, [{"type": "image", "source": {"type": "url", "url": url}}]
+        )
 
     async def judge(self, prompt: str) -> str:
         return await self._ask(prompt)

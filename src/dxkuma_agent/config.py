@@ -175,6 +175,13 @@ class Settings:
     admin_ids: str = os.environ.get("DXKUMA_ADMIN_IDS", "")
     delegate_enabled: bool = os.environ.get("DXKUMA_DELEGATE_ENABLED", "1") != "0"
     delegate_max_rounds: int = _int("DXKUMA_DELEGATE_MAX_ROUNDS", 10)
+    slow_interrupt_peak_boost: float = _float("DXKUMA_SLOW_INTERRUPT_PEAK_BOOST", 0.1)
+    slow_interrupt_half_life_seconds: float = _float(
+        "DXKUMA_SLOW_INTERRUPT_HALF_LIFE_SECONDS", 60.0
+    )
+    slow_interrupt_window_seconds: float = _float(
+        "DXKUMA_SLOW_INTERRUPT_WINDOW_SECONDS", 120.0
+    )
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)

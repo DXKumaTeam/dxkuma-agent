@@ -428,6 +428,15 @@ pull_consent = Table(
     _updated(),
 )
 
+slow_interrupt = Table(
+    "slow_interrupt",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("enabled", Boolean, nullable=False, default=False),
+    Column("last_at", DateTime(timezone=True)),
+    _updated(),
+)
+
 sticker_learning = Table(
     "sticker_learning",
     metadata,

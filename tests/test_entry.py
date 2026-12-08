@@ -93,6 +93,69 @@ async def test_self_poke_goes_reactive(monkeypatch) -> None:
     assert str(got[0].chat) == "onebot12:group:g1"
 
 
+async def test_setslowinterrupt_requires_group_admin(monkeypatch) -> None:
+    from typing import ClassVar
+
+    import pytest
+    from nonebot.exception import FinishedException
+
+    import dxkuma_agent.entry_reactive as er
+
+    done = []
+
+    class Slow:
+        writes: ClassVar[list] = []
+
+        async def set_enabled(self, chat, value) -> None:
+            self.writes.append((chat, value))
+
+    class Bot(FakeBot):
+        role = "member"
+
+        async def call_api(self, action, **params):
+            return {"role": self.role}
+
+    async def finish(msg: str) -> None:
+        done.append(msg)
+        raise FinishedException
+
+    monkeypatch.setattr(er.slow_cmd, "finish", finish)
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._slow", Slow())
+    raw = event()
+    raw["message"] = [{"type": "text", "data": {"text": "/setslowinterrupt on"}}]
+    with pytest.raises(FinishedException):
+        await er._on_setslowinterrupt(Bot(), FakeEvent(raw))
+    assert done and "管理员" in done[0]
+    assert er._slow.writes == []
+
+    bot = Bot()
+    bot.role = "admin"
+    with pytest.raises(FinishedException):
+        await er._on_setslowinterrupt(bot, FakeEvent(raw))
+    assert er._slow.writes == [("onebot12:group:g1", True)]
+
+
+async def test_unaddressed_group_message_offers_slow_interrupt(monkeypatch) -> None:
+    got = []
+
+    class Service:
+        sent_log = None
+        presence = None
+
+        async def slow_interrupt(self, inbound) -> bool:
+            got.append(inbound)
+            return True
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._ambient", None)
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._learner", None)
+    raw = event()
+    raw["message_id"] = "m-unaddressed"
+    raw["message"] = [{"type": "text", "data": {"text": "今天好热"}}]
+    await _on_message(FakeBot(), FakeEvent(raw))
+    assert got and got[0].text == "今天好热"
+
+
 async def test_revoke_latest_message(monkeypatch) -> None:
     calls = []
 

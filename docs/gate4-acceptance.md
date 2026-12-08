@@ -12,10 +12,10 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 205 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 213 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（迁移 0004 往返、50 并发回合此前项保留） |
-| 契约（真 claude） | `uv run pytest -m contract` | 11 passed |
-| 迁移 0004 往返 | upgrade head → downgrade base | 通过 |
+| 契约（真 claude） | `uv run pytest -m contract` | 13 passed |
+| 迁移 0004 往返 | upgrade head → downgrade base | 通过（0011 单独往返亦通过） |
 | 静态 | `uv run ruff check .` | 通过 |
 
 ## 已定行为
@@ -40,6 +40,10 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
   无门控，快照记 `gate=None`。
 - 群聊不跑 periodic 冷场回合（ADR-0032）：群 state 只在有到点 intent 或 immediate_followup
   时进 drive 扫描。
+- 群内插句嘴（ADR-0032）：`/setslowinterrupt on|off` 仅群管理员/群主；开启后，被 @/回复或自己
+  成功发言会刷新能量窗（默认 120s，`slow_interrupt_energy_boost` 按 60s 半衰期叠加到 energy），
+  窗内非 @ 群消息走 `trigger_kind=event` 的统一门与全上下文；未接话内容不落库。
+- `/setslowinterrupt` 的群管理员判定走 `get_group_member_info` 的 role（admin/owner），失败即拒绝。
 
 ## 未完成
 
@@ -49,7 +53,7 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
   reactive 处理。
 - tier-1 速率 EMA 落了一张 `ambient_rate` 表，与 ADR-0014“无新存储”的表述有偏差（存的是速率与
   时刻，不是内容）；若要严格无存储需把速率寄到既有快态行上，留待后续。
-- 群内插句嘴 opt-in、能量窗与 `/setslowinterrupt` 未接（ADR-0032，依赖群消息非 @ 评估开关）。
+- 群内插句嘴已接；突发无节流、与 @ 提问共享沉默预算（ADR-0032 2026-08-21 已知，待 issue #180）。
 - 自发目标候选仅由 intent 到点驱动；“熟人久未联系”启发式候选与主模型轮内拟目标未接。
 - 反思 hit-rate 与 proactivity offset（含衰减/不对称步长）属门 5，未接；周期路径已留
   `reflection_offset` 入参。

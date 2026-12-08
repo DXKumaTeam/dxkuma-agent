@@ -56,6 +56,7 @@ from dxkuma_agent.storage.rounds import SqlRoundStore
 from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.sent_log import SqlSentLog
 from dxkuma_agent.storage.skills import SqlSkills
+from dxkuma_agent.storage.slow_interrupt import SqlSlowInterrupt
 from dxkuma_agent.storage.stickers import SqlStickers
 
 driver = get_driver()
@@ -72,6 +73,7 @@ _schedule: SqlSchedule | None = None
 _drive_task: asyncio.Task | None = None
 _drive: SqlDrive | None = None
 _delegator: Delegator | None = None
+_slow: SqlSlowInterrupt | None = None
 
 
 @driver.on_startup
@@ -81,6 +83,7 @@ async def _start() -> None:
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
     global _puller, _cost, _memory, _weights, _audit, _ambient, _affect
     global _delegator
+    global _slow
     enforce_sandbox(SETTINGS.sandbox)
     _db = Database(SETTINGS.pg_dsn)
     _vectors = QdrantStore(
@@ -118,6 +121,7 @@ async def _start() -> None:
     _callbacks = SqlCallbacks(_db)
     _cost = SqlCost(_db)
     _stickers = SqlStickers(_db)
+    _slow = SqlSlowInterrupt(_db)
     _drive = SqlDrive(_db)
     _offsets = SqlOffset(_db)
     _decisions = SqlDecisions(
@@ -251,6 +255,10 @@ async def _start() -> None:
         offset_ceiling=SETTINGS.proactivity_offset_ceiling,
         offset_up=SETTINGS.proactivity_offset_up_step,
         offset_down=SETTINGS.proactivity_offset_down_step,
+        slow=_slow,
+        slow_peak_boost=SETTINGS.slow_interrupt_peak_boost,
+        slow_half_life=SETTINGS.slow_interrupt_half_life_seconds,
+        slow_window=SETTINGS.slow_interrupt_window_seconds,
         lore=[
             (
                 int(item.get("priority", 8)),
@@ -470,6 +478,7 @@ cost_cmd = on_command("cost", priority=5)
 why_query_cmd = on_command("why_query", priority=5)
 audit_cmd = on_command("audit", priority=5)
 revoke_cmd = on_command("revoke", priority=5)
+slow_cmd = on_command("setslowinterrupt", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -482,6 +491,19 @@ def to_onebot12(event: Event) -> dict[str, Any]:
 def _is_admin(user_id: str) -> bool:
     ids = {x.strip() for x in SETTINGS.admin_ids.split(",") if x.strip()}
     return not ids or user_id in ids
+
+
+async def _is_group_admin(bot: Bot, group_id: str, user_id: str) -> bool:
+    try:
+        info = await bot.call_api(
+            "get_group_member_info",
+            group_id=group_id,
+            user_id=user_id,
+            no_cache=True,
+        )
+    except Exception:
+        return False
+    return str((info or {}).get("role", "")) in {"admin", "owner"}
 
 
 async def _ambient_beat(chat_id: str) -> None:
@@ -553,6 +575,31 @@ async def _on_revoke(bot: Bot, event: Event) -> None:
     except Exception:
         await revoke_cmd.finish("撤回失败（可能超时或平台不支持）。")
     await revoke_cmd.finish("已撤回。")
+
+
+@slow_cmd.handle()
+async def _on_setslowinterrupt(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.GROUP:
+        await slow_cmd.finish("在群里发 /setslowinterrupt on|off。")
+    if not await _is_group_admin(bot, inbound.chat.native_id, inbound.sender_id):
+        await slow_cmd.finish("只有群管理员/群主能开关插句嘴。")
+    if _slow is None:
+        await slow_cmd.finish("还没准备好。")
+    arg = event.get_plaintext().strip().split(maxsplit=1)
+    value = arg[1].strip().lower() if len(arg) > 1 else ""
+    if value not in {"on", "off"}:
+        await slow_cmd.finish("用法：/setslowinterrupt on|off")
+    await _slow.set_enabled(str(inbound.chat), value == "on")
+    if value == "on":
+        await slow_cmd.finish(
+            "已开启：被 @/回复后 "
+            f"{int(SETTINGS.slow_interrupt_window_seconds)} 秒窗口内，"
+            "会读群里的非 @ 消息并判断要不要插句嘴；未被接话的内容不留存。"
+        )
+    await slow_cmd.finish("已关闭。")
 
 
 @setsticker_cmd.handle()
@@ -739,17 +786,19 @@ async def _on_message(bot: Bot, event: Event) -> None:
         return
     if inbound.chat.scope is Scope.GROUP:
         await _ambient_beat(str(inbound.chat))
+    inbound.transport = bot
+    if _learner:
+        _learner.submit(str(inbound.chat), sticker_refs(inbound.segments))
     gate = _ensure_gate(bot.self_id)
     decision = await gate.check(inbound, _service.sent_log)
     if not decision.passed:
+        if inbound.chat.scope is Scope.GROUP and decision.reason == "unaddressed":
+            await _service.slow_interrupt(inbound)
         return
-    inbound.transport = bot
     if _puller and inbound.chat.scope is Scope.PRIVATE:
         await _puller.preempt(inbound.sender_id)
     if _delegator:
         await _delegator.preempt(str(inbound.chat))
-    if _learner:
-        _learner.submit(str(inbound.chat), sticker_refs(inbound.segments))
     if _schedule:
         await _schedule.cancel(str(inbound.chat))
     if _drive:

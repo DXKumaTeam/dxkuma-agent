@@ -111,6 +111,8 @@ def service(
     rng=None,
     drive=None,
     offsets=None,
+    slow=None,
+    slow_window: float = 120.0,
 ) -> tuple[RoundService, MemoryAudit]:
     audit = MemoryAudit()
     return (
@@ -138,6 +140,8 @@ def service(
             rng=rng,
             drive=drive,
             offsets=offsets,
+            slow=slow,
+            slow_window=slow_window,
         ),
         audit,
     )

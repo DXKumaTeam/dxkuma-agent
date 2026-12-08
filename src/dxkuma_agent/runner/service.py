@@ -6,6 +6,7 @@ import asyncio
 import random
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -38,6 +39,8 @@ from dxkuma_agent.presence.cold_start import (
 from dxkuma_agent.presence.linger import linger_delay_seconds, linger_probability
 from dxkuma_agent.presence.read_delay import read_delay as delay_seconds
 from dxkuma_agent.presence.render import render_affective_state
+from dxkuma_agent.presence.slow_interrupt import active as slow_active
+from dxkuma_agent.presence.slow_interrupt import boost as slow_boost
 from dxkuma_agent.presence.temporal import period as day_period
 from dxkuma_agent.presence.temporal import time_since
 from dxkuma_agent.runner.dispatcher import Batch, Dispatcher
@@ -53,6 +56,7 @@ from dxkuma_agent.storage.memory_read import SqlMemory
 from dxkuma_agent.storage.offset import SqlOffset
 from dxkuma_agent.storage.presence import SqlPresence
 from dxkuma_agent.storage.schedule import SqlSchedule
+from dxkuma_agent.storage.slow_interrupt import SqlSlowInterrupt
 from dxkuma_agent.storage.tables import event as event_t
 
 
@@ -133,6 +137,10 @@ class RoundService:
         offset_ceiling: float = 0.3,
         offset_up: float = 0.04,
         offset_down: float = 0.02,
+        slow: SqlSlowInterrupt | None = None,
+        slow_peak_boost: float = 0.1,
+        slow_half_life: float = 60.0,
+        slow_window: float = 120.0,
         cost=None,
     ) -> None:
         self._executor = executor
@@ -184,6 +192,10 @@ class RoundService:
         self._offsets = offsets
         self._offset_bounds = (offset_floor, offset_ceiling, offset_up, offset_down)
         self._cost = cost
+        self._slow = slow
+        self._slow_peak = slow_peak_boost
+        self._slow_half_life = slow_half_life
+        self._slow_window = slow_window
         self._dispatcher = Dispatcher(
             self._handle,
             concurrency=concurrency,
@@ -415,6 +427,33 @@ class RoundService:
             skip_delay=True,
         )
 
+    async def slow_interrupt(self, event: InboundEvent) -> bool:
+        """群内非 @ 消息在能量窗口内：作为 event 触发源过两级门。"""
+        if self._slow is None or self._dispatcher.busy(str(event.chat)):
+            return False
+        if not await self._slow.enabled(str(event.chat)):
+            return False
+        last = await self._slow.last_at(str(event.chat))
+        if last is None:
+            return False
+        seconds = (datetime.now(UTC) - last).total_seconds()
+        if not slow_active(seconds, window_seconds=self._slow_window):
+            return False
+        boost = slow_boost(
+            seconds, peak=self._slow_peak, half_life_seconds=self._slow_half_life
+        )
+        batch = Batch(str(event.chat), [event])
+        return await self._run(
+            batch,
+            event.chat,
+            event.sender_id,
+            GateKind.EVENT,
+            TriggerPath.SLOW_INTERRUPT,
+            round_trigger=TriggerKind.SLOW_INTERRUPT,
+            skip_delay=False,
+            energy_boost=boost,
+        )
+
     async def _handle(self, batch: Batch) -> None:
         chat = batch.events[0].chat
         actor = batch.events[-1].sender_id
@@ -526,6 +565,7 @@ class RoundService:
         light: bool = False,
         intents: list | None = None,
         extra: str | None = None,
+        energy_boost: float = 0.0,
     ) -> bool:
         pipeline = Pipeline()
         pipeline.enter(Phase.GATE)
@@ -540,6 +580,10 @@ class RoundService:
             if self._affect
             else AffectState()
         )
+        if energy_boost:
+            affect = replace(
+                affect, energy=min(1.0, max(-1.0, affect.energy + energy_boost))
+            )
         if self._presence and kind is not None:
             verdict = await self._gate(
                 chat, actor, kind, path, unlock=unlock, affect=affect
@@ -755,10 +799,17 @@ class RoundService:
                 },
             )
         await self._maybe_schedule_linger(chat, actor, affect, records)
+        await self._maybe_touch_slow(chat, records)
         await tx.close(braked=rnd.braked)
         if self._round_store:
             await self._round_store.close(rnd)
         return True
+
+    async def _maybe_touch_slow(self, chat: ChatKey, records: list) -> None:
+        if not self._slow or not records or chat.scope is not Scope.GROUP:
+            return
+        if await self._slow.enabled(str(chat)):
+            await self._slow.touch(str(chat))
 
     async def _maybe_schedule_linger(
         self, chat: ChatKey, actor: str, affect: AffectState, records: list

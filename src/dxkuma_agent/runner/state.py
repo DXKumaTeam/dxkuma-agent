@@ -15,6 +15,7 @@ class TriggerKind(StrEnum):
     CALLBACK = "callback"
     ENVIRONMENT = "environment"
     FOLLOWUP = "followup"
+    SLOW_INTERRUPT = "slow_interrupt"
 
 
 class RoundState(StrEnum):

@@ -29,7 +29,7 @@ jobs:
       DXKUMA_QDRANT_URL: http://localhost:6333
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv python install 3.15
       - run: uv sync --frozen
       - run: until curl -sf http://localhost:6333/healthz; do sleep 1; done
@@ -59,7 +59,7 @@ jobs:
         ports: ["6333:6333"]
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv python install 3.15
       - run: uv sync --frozen
       - run: until curl -sf http://localhost:6333/healthz; do sleep 1; done
@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv python install 3.15
       - run: uv sync --frozen
       - run: uv run python -m pytest -m contract
@@ -93,7 +93,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv python install 3.15
       - run: uv sync --frozen
       - name: run reef contract (skip if binary absent)

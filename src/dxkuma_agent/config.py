@@ -222,6 +222,12 @@ class Settings:
     sticker_learn_concurrency: int = _int("DXKUMA_STICKER_LEARN_CONCURRENCY", 2)
     sticker_learn_per_minute: int = _int("DXKUMA_STICKER_LEARN_PER_MINUTE", 20)
     slow_interrupt_max_per_window: int = _int("DXKUMA_SLOW_INTERRUPT_MAX_PER_WINDOW", 3)
+    slow_interrupt_budget_capacity: float = _float(
+        "DXKUMA_SLOW_INTERRUPT_BUDGET_CAPACITY", 2.0
+    )
+    slow_interrupt_budget_refill: float = _float(
+        "DXKUMA_SLOW_INTERRUPT_BUDGET_REFILL_PER_SECOND", 1 / 1800
+    )
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)

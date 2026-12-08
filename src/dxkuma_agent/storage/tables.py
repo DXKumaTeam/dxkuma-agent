@@ -379,7 +379,9 @@ silence_budget = Table(
     "silence_budget",
     metadata,
     Column("chat_id", String(128), primary_key=True),
-    Column("tokens", Float, nullable=False),
+    Column("tokens", Float),
+    Column("interrupt_tokens", Float),
+    Column("interrupt_updated_at", DateTime(timezone=True)),
     _updated(),
 )
 

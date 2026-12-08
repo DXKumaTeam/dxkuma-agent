@@ -95,6 +95,12 @@ class SqlPresence:
                 )
         return value
 
+    @staticmethod
+    def _budget_cols(pool: str):
+        if pool == "interrupt":
+            return budget_t.c.interrupt_tokens, budget_t.c.interrupt_updated_at
+        return budget_t.c.tokens, budget_t.c.updated_at
+
     async def consume_budget(
         self,
         chat_id: str,
@@ -103,7 +109,9 @@ class SqlPresence:
         rate: float,
         cost: float = 1.0,
         now: float | None = None,
+        pool: str = "default",
     ) -> bool:
+        tokens_col, updated_col = self._budget_cols(pool)
         now = now or datetime.now(UTC).timestamp()
         async with self._db.session() as s:
             row = (
@@ -111,46 +119,50 @@ class SqlPresence:
                 .mappings()
                 .first()
             )
+            raw_tokens = row[tokens_col.name] if row else None
             state = (
-                BudgetState(row["tokens"], _aware(row["updated_at"]).timestamp())
-                if row
+                BudgetState(raw_tokens, _aware(row[updated_col.name]).timestamp())
+                if row and raw_tokens is not None and row[updated_col.name] is not None
                 else BudgetState(capacity, now)
             )
             state, ok = try_consume(state, now, capacity=capacity, rate=rate, cost=cost)
+            values = {
+                tokens_col.name: state.tokens,
+                updated_col.name: datetime.fromtimestamp(state.updated_at, UTC),
+            }
             if row:
                 await s.execute(
                     budget_t.update()
                     .where(budget_t.c.chat_id == chat_id)
-                    .values(
-                        tokens=state.tokens,
-                        updated_at=datetime.fromtimestamp(state.updated_at, UTC),
-                    )
+                    .values(values)
                 )
             else:
-                await s.execute(
-                    budget_t.insert().values(
-                        chat_id=chat_id,
-                        tokens=state.tokens,
-                        updated_at=datetime.fromtimestamp(state.updated_at, UTC),
-                    )
-                )
+                if pool == "interrupt":
+                    values["tokens"] = None
+                    values["updated_at"] = values[updated_col.name]
+                else:
+                    values["interrupt_tokens"] = None
+                    values["interrupt_updated_at"] = values[updated_col.name]
+                await s.execute(budget_t.insert().values(chat_id=chat_id, **values))
         return ok
 
-    async def drain_budget(self, chat_id: str) -> None:
+    async def drain_budget(self, chat_id: str, *, pool: str = "default") -> None:
+        tokens_col, updated_col = self._budget_cols(pool)
         async with self._db.session() as s:
             exists = (
                 await s.execute(
                     select(budget_t.c.chat_id).where(budget_t.c.chat_id == chat_id)
                 )
             ).first()
+            values = {tokens_col.name: 0.0, updated_col.name: datetime.now(UTC)}
             if exists:
                 await s.execute(
                     budget_t.update()
                     .where(budget_t.c.chat_id == chat_id)
-                    .values(tokens=0.0, updated_at=datetime.now(UTC))
+                    .values(values)
                 )
             else:
-                await s.execute(budget_t.insert().values(chat_id=chat_id, tokens=0.0))
+                await s.execute(budget_t.insert().values(chat_id=chat_id, **values))
 
     async def add_unanswered(
         self, chat_id: str, message_id: str, *, sent_at: datetime | None = None

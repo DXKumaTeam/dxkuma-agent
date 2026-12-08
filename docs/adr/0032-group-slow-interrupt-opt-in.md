@@ -144,10 +144,19 @@ issue #159（PR #168，已合并入 main）落地时对本文件"留给实现票
 **处置：与 [ADR-0024](0024-learned-stickers.md) 贴纸学习的同类问题一并排期，给这类氛围性触发源
 统一加阶性节流/优先级机制，追踪于 [issue #180](https://code.srcz.one/ProjectKuma/arise/issues/180)。**
 
-## 更新（2026-12-08）：burst 节流落地
+## 更新（2026-12-08）：burst 节流与预算分池落地
 
 `DXKUMA_SLOW_INTERRUPT_MAX_PER_WINDOW`（默认 3，0＝不限）按 chat 记录当前能量窗内已放行次数，
-超限的消息直接不触发。与 @ 提问共享沉默预算的分池部分未动，issue #180 该半仍开放。
+超限的消息直接不触发。
+
+沉默预算同步拆池：`slow_interrupt` 路径不再消费与 @ 提问共用的默认池，改用自己的
+`interrupt` 池（`DXKUMA_SLOW_INTERRUPT_BUDGET_CAPACITY` 默认 2、
+`DXKUMA_SLOW_INTERRUPT_BUDGET_REFILL_PER_SECOND` 默认 1/1800，即约 30 分钟回 1 枚）。
+两池在 `silence_budget` 行内以独立列互不影响，NULL 视为满格；默认池列首次由插句嘴建行时也保持
+NULL，不会因此被清零。linger 到点也复用 `TriggerPath.SLOW_INTERRUPT`，同样只动 `interrupt` 池。
+tier-2 环境信号（`ENVIRONMENT_SIGNAL`）同池，见 ADR-0029 同日更新。issue #180 至此关闭。
+
+## 底物差异（本仓）
 
 ## 底物差异（本仓）
 - per-chat opt-in、能量窗、tier-1 恒开、群管理员判定、过后即焚不变。

@@ -294,6 +294,8 @@ async def _start() -> None:
             slow_half_life=SETTINGS.slow_interrupt_half_life_seconds,
             slow_window=SETTINGS.slow_interrupt_window_seconds,
             slow_max_per_window=SETTINGS.slow_interrupt_max_per_window,
+            interrupt_budget_capacity=SETTINGS.slow_interrupt_budget_capacity,
+            interrupt_budget_refill=SETTINGS.slow_interrupt_budget_refill,
             cap_reply=SETTINGS.cost_cap_reply,
             cap_proactive=SETTINGS.cost_cap_proactive,
             cap_reflection=SETTINGS.cost_cap_reflection,

@@ -22,6 +22,8 @@ class RoundConfig:
     archive_threshold: int = 3
     silence_capacity: float = 3.0
     silence_refill: float = 1 / 900
+    interrupt_budget_capacity: float = 2.0
+    interrupt_budget_refill: float = 1 / 1800
     unlock_floor_scale: float = 0.3
     read_delay_base: float = 0.0
     read_delay_ceiling_private: float = 6.0

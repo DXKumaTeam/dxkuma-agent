@@ -285,6 +285,32 @@ async def test_empty_budget_silences_without_executor(monkeypatch) -> None:
     assert any(r["kind"] == "gate_silent" for r in audit.rows)
 
 
+async def test_environment_signal_uses_interrupt_pool() -> None:
+    from dxkuma_agent.runner.state import TriggerKind
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    calls = []
+
+    class Counting(Committer):
+        async def execute(self, round, *args, **kwargs) -> None:
+            calls.append(round.trigger)
+            await super().execute(round, *args, **kwargs)
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres = SqlPresence(db)
+    chat = ChatKey("test", Scope.PRIVATE, "c1")
+    try:
+        for _ in range(3):
+            assert await pres.consume_budget(str(chat), capacity=3, rate=0)
+        svc, audit = service(Counting(), db=db, presence=pres)
+        await svc.environment_tick(chat, "u1", "[表情回应]")
+    finally:
+        await db.dispose()
+    assert calls == [TriggerKind.ENVIRONMENT]
+    assert not any(r["kind"] == "gate_silent" for r in audit.rows)
+
+
 async def test_cold_start_floor_lets_event_through() -> None:
     from dxkuma_agent.storage.presence import SqlPresence
 

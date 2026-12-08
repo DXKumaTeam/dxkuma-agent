@@ -83,6 +83,27 @@ async def test_cold_floor_event(pres) -> None:
     assert v2 is Verdict.SILENT_BUDGET
 
 
+async def test_slow_interrupt_uses_separate_pool(pres) -> None:
+    for _ in range(3):
+        await pres.consume_budget("c", capacity=3, rate=0)
+    v, _ = await evaluate(
+        g(path=TriggerPath.SLOW_INTERRUPT),
+        presence=pres,
+        capacity=3,
+        refill=0,
+        pool="default",
+    )
+    assert v is Verdict.SILENT_BUDGET
+    v2, _ = await evaluate(
+        g(path=TriggerPath.SLOW_INTERRUPT),
+        presence=pres,
+        capacity=2,
+        refill=0,
+        pool="interrupt",
+    )
+    assert v2 is Verdict.PROCEED
+
+
 def test_environment_score_passes_default() -> None:
     s = level1_score(g(TriggerKind.ENVIRONMENT))
     assert s == pytest.approx(0.8)

@@ -249,6 +249,11 @@ grill 时核实：本条与 [issue #180](https://code.srcz.one/ProjectKuma/arise
 **issue #186 已关闭，追踪统一移到 [issue #180](https://code.srcz.one/ProjectKuma/arise/issues/180)**
 （该票 AC 已显式要求测试覆盖 tier-2 路径，避免只按字面实现贴纸学习/插句嘴而漏掉本条）。
 
+## 更新（2026-12-08）：tier-2 改用独立低优先级预算池
+
+随 issue #180 收尾，tier-2 环境信号（`ENVIRONMENT_SIGNAL`）不再与 @/私聊共享默认沉默预算，
+改与插句嘴共用 `interrupt` 池；容量/回填与实现细节见 ADR-0029 同日更新。
+
 ## 更新（2026-12-08）：nonebot 平行感知不做（范围裁定）
 
 本仓**不实现**本 ADR 的 nonebot 平行感知——即不写 `@event_postprocessor` 这层额外的平行采集面。

@@ -154,6 +154,15 @@ skipped 粒度问题；粒度承诺是 AC1（"覆盖一批消息里回哪几条"
 tier-2 的优先级测试覆盖，避免实现时只按字面抓贴纸学习/插句嘴两个具体触发源而漏掉 tier-2——
 后者结构上走 `environment_pipeline.py`，代码路径不同）。
 
+## 更新（2026-12-08）：低优先级触发源预算分池落地
+
+上一节的两条开放问题随 [issue #180](https://code.srcz.one/ProjectKuma/arise/issues/180) 收尾：
+认识上 tier-2 与插句嘴/贴纸学习是同一类氛围性触发源，实现上为它们单开 `interrupt` 沉默预算池，
+与 @/私聊等默认池互不挤占（容量/回填 `DXKUMA_SLOW_INTERRUPT_BUDGET_CAPACITY` 默认 2、
+`DXKUMA_SLOW_INTERRUPT_BUDGET_REFILL_PER_SECOND` 默认 1/1800）。用料：`SLOW_INTERRUPT` 与
+`ENVIRONMENT_SIGNAL` 两条路径；贴纸学习另有每 chat 每分钟上限与成本池，不经沉默预算。
+`gate4-acceptance` 增补两条分池测试（存储层双池独立、门层插句嘴不占默认池）。
+
 ## 底物差异（本仓）
 - 全部触发源共用两级门与沉默预算；事件走全上下文、周期走 light，冷启动下限不变。
 - 触发入口只剩：适配器事件、调度作业、Callback、环境候选。

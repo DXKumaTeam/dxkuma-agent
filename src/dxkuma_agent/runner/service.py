@@ -139,6 +139,8 @@ class RoundService:
         self._affect = affect
         self._silence_capacity = cfg.silence_capacity
         self._silence_refill = cfg.silence_refill
+        self._interrupt_capacity = cfg.interrupt_budget_capacity
+        self._interrupt_refill = cfg.interrupt_budget_refill
         self._unlock_floor_scale = cfg.unlock_floor_scale
         self._read_delay_base = cfg.read_delay_base
         self._read_ceiling = {
@@ -569,12 +571,19 @@ class RoundService:
         g = GateInput(
             str(chat), kind, path, fam, affect, unlock, reflection_offset=offset
         )
+        interrupt = path in (
+            TriggerPath.SLOW_INTERRUPT,
+            TriggerPath.ENVIRONMENT_SIGNAL,
+        )
         verdict, _ = await evaluate(
             g,
             presence=self._presence,
-            capacity=self._silence_capacity,
-            refill=self._silence_refill,
+            capacity=(
+                self._interrupt_capacity if interrupt else self._silence_capacity
+            ),
+            refill=self._interrupt_refill if interrupt else self._silence_refill,
             floor_scale=self._unlock_floor_scale,
+            pool="interrupt" if interrupt else "default",
         )
         if self._decisions:
             await self._decisions.write(

@@ -81,9 +81,7 @@ class AnyLlmSide:
         return await self._ask(_image_blocks(prompt, ref), model=model)
 
 
-def _image_ref(
-    url: str | None, data_base64: str | None, mime_type: str | None
-) -> str:
+def _image_ref(url: str | None, data_base64: str | None, mime_type: str | None) -> str:
     if data_base64:
         return f"data:{mime_type or 'image/png'};base64,{data_base64}"
     if url:

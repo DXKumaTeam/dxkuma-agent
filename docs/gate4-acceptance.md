@@ -32,7 +32,7 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
   摘要；不注入画像/关系/召回/近期 sent/触发知识，也不带冷启动提示（ADR-0007）。
 - 时段与距上次交互是纯声明性文本，不驱动任何公式；距上次交互低于 30 分钟不提；时段只进 light。
 - 环境信号：群内旁观 poke（目标非本人）、群消息表情回应 → `EnvironmentSignal` 分型；级一固定
-  0.8 显著分，仍吃共享预算、走全上下文事件回合；普通 notice 丢弃；不产生记忆（易逝）。
+  0.8 显著分，走独立低优先级预算池、全上下文事件回合；普通 notice 丢弃；不产生记忆（易逝）。
   戳本人不走环境信号，直接进 reactive 主路径（ADR-0023/0029，级一满分、冷启动 floor 生效）。
 - tier-1：任意群消息与群内 notice 到达即更新 per-chat 速率 EMA（无内容、零 LLM、恒开），按偏差
   只给快态 energy 微 nudge（夹 ±0.02）；不进快照文本。
@@ -65,7 +65,8 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 - tier-1 速率 EMA 寄在既有 `chat_activity.ambient_rate` 列上，不再单独建表（对齐 ADR-0014
   “无新存储”）；迁移 0013 把旧 `ambient_rate` 表并回后删除。
 - 群内插句嘴已接；突发已按每窗口上限（`DXKUMA_SLOW_INTERRUPT_MAX_PER_WINDOW`，默认 3）节流；
-  与 @ 提问仍共享沉默预算（ADR-0032 已知，issue #180 预算分池部分仍开放）。
+  沉默预算独立成池（`DXKUMA_SLOW_INTERRUPT_BUDGET_CAPACITY` 默认 2、回填
+  `DXKUMA_SLOW_INTERRUPT_BUDGET_REFILL_PER_SECOND` 默认 1/1800），与 @ 提问的默认池互不挤占。
 - 自发目标候选仅由 intent 到点驱动；“熟人久未联系”启发式候选与主模型轮内拟目标未接。
 - 反思 hit-rate 与 proactivity offset（含衰减/不对称步长）属门 5，未接；周期路径已留
   `reflection_offset` 入参。

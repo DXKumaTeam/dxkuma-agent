@@ -55,6 +55,18 @@ async def test_drain_budget(pres: SqlPresence) -> None:
     assert not await pres.consume_budget("c", capacity=3, rate=0)
 
 
+async def test_budget_pools_are_independent(pres: SqlPresence) -> None:
+    assert await pres.consume_budget("c", capacity=2, rate=0, pool="interrupt")
+    assert await pres.consume_budget("c", capacity=2, rate=0)
+    assert await pres.consume_budget("c", capacity=2, rate=0, pool="interrupt")
+    assert not await pres.consume_budget("c", capacity=2, rate=0, pool="interrupt")
+    assert await pres.consume_budget("c", capacity=2, rate=0)
+    assert not await pres.consume_budget("c", capacity=2, rate=0)
+    await pres.drain_budget("c", pool="interrupt")
+    assert not await pres.consume_budget("c", capacity=2, rate=0, pool="interrupt")
+    assert await pres.consume_budget("c", capacity=2, rate=0, pool="default") is False
+
+
 async def test_unanswered_scan_and_advance(pres: SqlPresence) -> None:
     now = datetime(2026, 1, 1, 12, tzinfo=UTC)
     await pres.add_unanswered("c", "old", sent_at=now - timedelta(minutes=31))

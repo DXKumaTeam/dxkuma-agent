@@ -51,6 +51,7 @@ from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.delegate import SqlDelegate
 from dxkuma_agent.storage.drive import SqlDrive
 from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.guardian import SqlGuardians
 from dxkuma_agent.storage.ingest import SqlIngestJobs
 from dxkuma_agent.storage.memory_read import SqlMemory
 from dxkuma_agent.storage.offset import SqlOffset
@@ -80,6 +81,7 @@ _drive: SqlDrive | None = None
 _delegator: Delegator | None = None
 _slow: SqlSlowInterrupt | None = None
 _status: SqlTyping | None = None
+_guardians: SqlGuardians | None = None
 
 
 @driver.on_startup
@@ -87,6 +89,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
+    global _guardians
     global _puller, _cost, _memory, _weights, _audit, _ambient, _affect
     global _delegator
     global _slow
@@ -111,6 +114,8 @@ async def _start() -> None:
     _audit = audit
     _ambient = SqlAmbient(_db)
     _affect = SqlAffect(_db)
+    _guardians = SqlGuardians(_db)
+    await _guardians.seed(SETTINGS.admin_ids.split(","))
     jobs = SqlIngestJobs(_db)
     memory = SqlMemory(_db, _vectors)
     _memory = memory
@@ -501,6 +506,7 @@ consent_cmd = on_command("consent", priority=5)
 cost_cmd = on_command("cost", priority=5)
 why_query_cmd = on_command("why_query", priority=5)
 audit_cmd = on_command("audit", priority=5)
+admin_cmd = on_command("admin", priority=5)
 revoke_cmd = on_command("revoke", priority=5)
 slow_cmd = on_command("setslowinterrupt", priority=5)
 
@@ -512,9 +518,13 @@ def to_onebot12(event: Event) -> dict[str, Any]:
     return raw
 
 
-def _is_admin(user_id: str) -> bool:
-    ids = {x.strip() for x in SETTINGS.admin_ids.split(",") if x.strip()}
-    return not ids or user_id in ids
+async def _is_admin(user_id: str) -> bool:
+    if _guardians is None:
+        ids = {x.strip() for x in SETTINGS.admin_ids.split(",") if x.strip()}
+        return not ids or user_id in ids
+    if await _guardians.exists(user_id):
+        return True
+    return await _guardians.count() == 0
 
 
 async def _is_group_admin(bot: Bot, group_id: str, user_id: str) -> bool:
@@ -585,7 +595,9 @@ async def _on_revoke(bot: Bot, event: Event) -> None:
     inbound = normalize(to_onebot12(event))
     if inbound is None:
         return
-    if inbound.chat.scope is not Scope.PRIVATE and not _is_admin(inbound.sender_id):
+    if inbound.chat.scope is not Scope.PRIVATE and not await _is_admin(
+        inbound.sender_id
+    ):
         await revoke_cmd.finish("群里只有监护人能撤回。")
     if _service is None:
         await revoke_cmd.finish("还没准备好。")
@@ -631,7 +643,9 @@ async def _on_setsticker(bot: Bot, event: Event) -> None:
     inbound = normalize(to_onebot12(event))
     if inbound is None:
         return
-    if inbound.chat.scope is not Scope.PRIVATE and not _is_admin(inbound.sender_id):
+    if inbound.chat.scope is not Scope.PRIVATE and not await _is_admin(
+        inbound.sender_id
+    ):
         await setsticker_cmd.finish("群里只有监护人能开关贴纸学习。")
     if _stickers is None:
         await setsticker_cmd.finish("还没准备好。")
@@ -766,7 +780,7 @@ async def _on_audit(bot: Bot, event: Event) -> None:
         return
     if inbound.chat.scope is not Scope.PRIVATE:
         await audit_cmd.finish("私聊里发 /audit 才有效。")
-    if not _is_admin(inbound.sender_id):
+    if not await _is_admin(inbound.sender_id):
         await audit_cmd.finish("只有监护人能看审计。")
     if _audit is None:
         await audit_cmd.finish("还没准备好。")
@@ -807,6 +821,40 @@ async def _on_audit(bot: Bot, event: Event) -> None:
         path = await asyncio.to_thread(_write)
         await audit_cmd.finish(f"已导出 {len(rows)} 条到 {path}")
     await audit_cmd.finish(render_audit(rows))
+
+
+@admin_cmd.handle()
+async def _on_admin(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE:
+        await admin_cmd.finish("私聊里发 /admin 才有效。")
+    if _guardians is None:
+        await admin_cmd.finish("还没准备好。")
+    if not await _is_admin(inbound.sender_id):
+        await admin_cmd.finish("只有监护人能改名单。")
+    args = event.get_plaintext().strip().split(maxsplit=2)
+    sub = args[1].lower() if len(args) > 1 else "list"
+    if sub == "list":
+        ids = await _guardians.all()
+        await admin_cmd.finish(
+            "监护人：" + ", ".join(ids)
+            if ids
+            else "名单为空：当前任何人可管理，先 add 一个锁定。"
+        )
+    if sub not in {"add", "remove"} or len(args) < 3:
+        await admin_cmd.finish("用法：/admin [list|add <qq>|remove <qq>]")
+    user_id = args[2].strip()
+    if not user_id.isdigit() or len(user_id) > 32:
+        await admin_cmd.finish("user_id 应为数字 QQ。")
+    if sub == "add":
+        await _guardians.add(user_id)
+        await _audit.write("guardian_added", user_id=user_id, by=inbound.sender_id)
+        await admin_cmd.finish(f"已加入监护人：{user_id}")
+    removed = await _guardians.remove(user_id)
+    await _audit.write("guardian_removed", user_id=user_id, by=inbound.sender_id)
+    await admin_cmd.finish("已移除。" if removed else "本来就不在名单里。")
 
 
 @notice.handle()

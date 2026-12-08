@@ -10,8 +10,7 @@
 得分与 id（不产生回合）；无 embedding 时回退字面匹配。沙盒配置 fail-closed：启动前校验，`enabled+failIfUnavailable` 下缺网络
 白名单/未开 strict 直接拒绝启动，非致命问题按列表返回。reef 契约入口：套件本身已按
 `DXKUMA_CC_BIN` 可切换，新增 `scripts/contract_both.py` 双跑与 CI 条件 reef job（二进制缺失
-如实跳过）。`/audit` 私聊只读最近审计摘要（默认 50，夹 1–200），支持 `chat=`/`kind=`
-过滤与 `export` 导出 JSONL 文件（`DXKUMA_AUDIT_EXPORT_DIR`，默认 `data/audit`），不进上下文。
+如实跳过）。`/audit` 私聊只读最近审计摘要（默认 50，夹 1–200），支持 `chat=`/`kind=` 过滤与 `export` 导出 JSONL 文件，不进上下文。`/admin` 私聊增删监护人。
 
 ## 证据
 
@@ -42,7 +41,8 @@
 ## 未完成
 
 
-- 无监护人名单，私聊即视为监护人；`/audit export` 只落本地文件，未走平台上传。
+- 监护人名单落 `guardian` 表，`/admin [list|add <qq>|remove <qq>]` 增删；仅名单为空时用
+  `DXKUMA_ADMIN_IDS` 播种，两侧都空则开放管理（先 add 一个锁定）。
 - reef 本地环境无二进制，双跑脚本本次实际只跑了 claude；CI reef job 依赖 `vars.REEF_CC_BIN`。
 - 沙盒只在配置层 fail-closed，未在 Linux 目标机实测；Windows 无能力位，已知会在回合内报错。
 - reef 未实测：缺二进制；CI job 只在 workflow_dispatch 且找不到二进制时静默跳过。

@@ -31,7 +31,7 @@ uv run ruff check .
   `DXKUMA_RECALL_HALF_LIFE_SECONDS`、`DXKUMA_RECALL_TOP_K`、`DXKUMA_SNAPSHOT_MAX_CHARS`
 - 画像遗忘：`DXKUMA_PROFILE_RETENTION_THRESHOLD`（默认 0＝关闭）与半衰期
 - `DXKUMA_PERSONA_LORE`：JSON 数组，`{trigger_keywords, content, priority}`
-- 管理/护栏：`DXKUMA_ADMIN_IDS`（逗号分隔的监护人 QQ；空则不限制私聊命令）、
+- 管理/护栏：`DXKUMA_ADMIN_IDS`（逗号分隔的初始监护人 QQ，仅名单为空时播种；两侧都空则任何人可管理，用 `/admin add|remove` 增删）、
   `DXKUMA_DECISION_SNAPSHOT_RETAIN_PER_CHAT`（默认 50）、`DXKUMA_AUDIT_EXPORT_DIR`（默认 `data/audit`）、
   `DXKUMA_DELEGATE_ENABLED`（默认开）、
   `DXKUMA_COST_CAP_REPLY|PROACTIVE|REFLECTION|MULTIMODAL|EMBEDDING|DELEGATE`（上限按“次数 + tokens/1000”点数比较，0 为无限）、

@@ -469,6 +469,13 @@ delegate_task = Table(
     _updated(),
 )
 
+guardian = Table(
+    "guardian",
+    metadata,
+    Column("user_id", String(64), primary_key=True),
+    _created(),
+)
+
 reflection_state = Table(
     "reflection_state",
     metadata,

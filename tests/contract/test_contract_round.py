@@ -167,6 +167,51 @@ async def test_inject_skill_then_commit() -> None:
     assert r.committed
 
 
+async def test_external_tool_port() -> None:
+    from dxkuma_agent.tools.port import ToolRegistry
+
+    calls = []
+
+    async def echo(args):
+        calls.append(args.get("word"))
+        return {"content": [{"type": "text", "text": "回显：" + str(args.get("word"))}]}
+
+    registry = ToolRegistry()
+    registry.register(
+        name="ext_echo",
+        description="回显一个词",
+        parameters={
+            "type": "object",
+            "properties": {"word": {"type": "string"}},
+            "required": ["word"],
+        },
+        handler=echo,
+    )
+    sender = FakeSender()
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    executor = SdkRoundExecutor(
+        lambda _t: sender,
+        cc_bin=cast(str, BIN),
+        model=os.environ.get("DXKUMA_MODEL") or None,
+        wall_seconds=120,
+        max_turns=12,
+        tool_registry=registry,
+        tool_timeout_seconds=10,
+    )
+    event = InboundEvent(
+        message_id="in6",
+        chat=CHAT,
+        sender_id="u1",
+        sender_name="甲",
+        text="调用 ext_echo，word 传“猫”，然后 reply 说一下结果，最后 commit_memory。",
+        transport=object(),
+    )
+    await executor.execute(r, [event], tx, None)
+    assert calls == ["猫"]
+    assert r.committed
+
+
 async def test_wall_clock_degrades() -> None:
     sender = FakeSender()
     r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)

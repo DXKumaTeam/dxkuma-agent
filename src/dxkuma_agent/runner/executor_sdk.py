@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -35,8 +36,18 @@ from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.memory_read import SqlMemory
+from dxkuma_agent.tools.port import ToolRegistry, wrap_tool
 
 MCP_SERVER = "agent"
+logger = logging.getLogger(__name__)
+
+
+def tool_context(trigger: TriggerKind) -> str:
+    if trigger in {TriggerKind.DRIVE, TriggerKind.FOLLOWUP, TriggerKind.SLOW_INTERRUPT}:
+        return "drive_tick"
+    if trigger is TriggerKind.CALLBACK:
+        return "background"
+    return "reactive"
 
 
 class ReplySender(Protocol):
@@ -98,6 +109,9 @@ class SdkRoundExecutor:
         drive: Any = None,
         skill_list_limit: int = 10,
         skill_full_text_max_chars: int = 1200,
+        tool_registry: ToolRegistry | None = None,
+        mcp_servers: dict[str, Any] | None = None,
+        tool_timeout_seconds: float = 30.0,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -134,6 +148,9 @@ class SdkRoundExecutor:
         self._drive = drive
         self._skill_limit = skill_list_limit
         self._skill_max_chars = skill_full_text_max_chars
+        self._tool_registry = tool_registry
+        self._mcp_servers = mcp_servers or {}
+        self._tool_timeout = tool_timeout_seconds
 
     async def execute(
         self,
@@ -1111,6 +1128,16 @@ class SdkRoundExecutor:
             tools.append(search_memory)
             allowed.append(f"mcp__{MCP_SERVER}__search_memory")
 
+        if self._tool_registry is not None:
+            builtin = {cast("Any", fn).name for fn in tools}
+            for defn in self._tool_registry.for_context(tool_context(round.trigger)):
+                if defn.name in builtin:
+                    logger.warning("外部工具名与内置冲突，跳过：%s", defn.name)
+                    continue
+                tools.append(wrap_tool(defn, timeout_seconds=self._tool_timeout))
+                allowed.append(f"mcp__{MCP_SERVER}__{defn.name}")
+        allowed.extend(f"mcp__{name}__*" for name in self._mcp_servers)
+
         counter = round.counter
         brake_layer2 = {"denied": 0}
 
@@ -1174,13 +1201,14 @@ class SdkRoundExecutor:
             return items
 
         server = create_sdk_mcp_server(MCP_SERVER, tools=tools)
+        servers = {MCP_SERVER: server, **self._mcp_servers}
         options = ClaudeAgentOptions(
             cli_path=self._cc_bin,
             setting_sources=[],
             system_prompt=build_system_prompt(self._persona, failure_note=note),
             tools=[],
             allowed_tools=allowed,
-            mcp_servers={MCP_SERVER: server},
+            mcp_servers=cast("dict[str, Any]", servers),
             permission_mode="auto",
             model=model,
             max_turns=self._max_turns,

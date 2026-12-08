@@ -67,6 +67,17 @@ class Settings:
     edit_max_per_message: int = _int("DXKUMA_EDIT_MAX_PER_MESSAGE", 3)
     skill_list_limit: int = _int("DXKUMA_SKILL_LIST_LIMIT", 10)
     skill_full_text_max_chars: int = _int("DXKUMA_SKILL_FULL_TEXT_MAX_CHARS", 1200)
+    tool_timeout_seconds: float = _float("DXKUMA_TOOL_TIMEOUT_SECONDS", 30.0)
+    tool_modules: list[str] = field(
+        default_factory=lambda: [
+            x.strip()
+            for x in os.environ.get("DXKUMA_TOOL_MODULES", "").split(",")
+            if x.strip()
+        ]
+    )
+    mcp_servers: dict[str, Any] = field(
+        default_factory=lambda: _json("DXKUMA_MCP_SERVERS", {})
+    )
     brake_layer1: int = _int("DXKUMA_BRAKE_LAYER1", 6)
     brake_layer2: int = _int("DXKUMA_BRAKE_LAYER2", 10)
     max_turns_safety: int = _int("DXKUMA_MAX_TURNS_SAFETY", 50)

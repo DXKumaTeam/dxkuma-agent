@@ -66,6 +66,7 @@ from dxkuma_agent.storage.slow_interrupt import SqlSlowInterrupt
 from dxkuma_agent.storage.status import SqlTyping
 from dxkuma_agent.storage.stickers import SqlStickers
 from dxkuma_agent.storage.trial import SqlTrialWhitelist
+from dxkuma_agent.tools.port import ToolRegistry, load_modules
 
 driver = get_driver()
 logger = logging.getLogger(__name__)
@@ -238,6 +239,8 @@ async def _start() -> None:
         else None
     )
     _delegator = delegator
+    tool_registry = ToolRegistry()
+    load_modules(SETTINGS.tool_modules, tool_registry)
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
         cc_bin=SETTINGS.cc_bin,
@@ -279,6 +282,9 @@ async def _start() -> None:
         drive=_drive,
         skill_list_limit=SETTINGS.skill_list_limit,
         skill_full_text_max_chars=SETTINGS.skill_full_text_max_chars,
+        tool_registry=tool_registry,
+        mcp_servers=SETTINGS.mcp_servers,
+        tool_timeout_seconds=SETTINGS.tool_timeout_seconds,
     )
     _weights = weights
     _service = RoundService(

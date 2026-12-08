@@ -79,6 +79,18 @@ reactive轮次无限期挂起。这与[ADR-0020](0020-deep-task-delegation.md)�
 - 外部工具变进程内 MCP；按回合上下文决定可见工具集，实质轮计入刹车（reply/send/commit 豁免）。
 - 失败即普通 tool result、不自动重试、成本记调用方池。
 
+## 更新（2026-12-08，本仓实现）：动态注册、外部 MCP 与超时
+
+- 新增 `ToolRegistry.register(name, description, parameters, handler, contexts)`：任意 JSON schema，
+  按 `reactive|drive_tick|background` 声明可见路径；`DXKUMA_TOOL_MODULES` 的模块在启动时经
+  `register(registry)` 装载。`DXKUMA_MCP_SERVERS` 直接并入 SDK `mcp_servers`，其工具以
+  `mcp__<server>__*` 放行。
+- 外部工具统一包一层单次超时（`DXKUMA_TOOL_TIMEOUT_SECONDS`，默认 30s），超时/异常均转普通
+  error tool result，不自动重试；计入刹车实质轮，第二层只剩回复类工具时一并收掉。
+- 与内置工具重名时跳过并告警。
+- **底物差异**：注册工具并入进程内 MCP server（`mcp__agent__<name>`），不引入外部 handler 进程；
+  MCP server 仍是 SDK 配置的独立连接。
+
 ## 落点
 
 - 模块：`tools/registry.py`

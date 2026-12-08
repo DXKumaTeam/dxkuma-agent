@@ -31,6 +31,7 @@ class RoundState(StrEnum):
 EXEMPT_TOOLS = frozenset(
     {
         "reply",
+        "react",
         "send",
         "send_sticker",
         "send_voice",
@@ -46,8 +47,8 @@ EXEMPT_TOOLS = frozenset(
     }
 )
 
-# 第二层只许这两个。
-LAYER2_ALLOWED = frozenset({"reply", "commit_memory"})
+# 第二层只许这三个。
+LAYER2_ALLOWED = frozenset({"reply", "react", "commit_memory"})
 
 
 @dataclass(slots=True)

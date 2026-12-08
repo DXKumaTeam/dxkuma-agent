@@ -24,6 +24,7 @@ from dxkuma_agent.memory.trigger import sanitize_query
 from dxkuma_agent.memory.write import write_profile
 from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
+from dxkuma_agent.runner.interactions import target_ok
 from dxkuma_agent.runner.sdk_text import collect_text
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
@@ -40,6 +41,8 @@ class ReplySender(Protocol):
     async def typing(self, chat: ChatKey) -> None: ...
 
     async def send_sticker(self, chat: ChatKey, ref: str) -> str: ...
+
+    async def react(self, message_id: str, emoji_id: str) -> None: ...
 
 
 class SdkRoundExecutor:
@@ -133,10 +136,15 @@ class SdkRoundExecutor:
             if not text:
                 return fail("text 为空")
             quote = args.get("quote_message_id")
+            quote_id = str(quote).strip() if quote else None
+            if quote_id and not await target_ok(
+                events, tx.sent_log, round.chat_id, quote_id
+            ):
+                return fail("quote_message_id 不属于本会话上下文")
             key = await tx.send(
                 text,
                 expects_reply=bool(args.get("expects_reply", False)),
-                quote_message_id=str(quote) if quote else None,
+                quote_message_id=quote_id,
             )
             typing = getattr(sender, "typing", None)
             delay_ms = segment_delay_ms(len(text), energy=energy)
@@ -151,7 +159,7 @@ class SdkRoundExecutor:
                 message_id = await sender.send(
                     events[0].chat,
                     text,
-                    reply_to=args.get("quote_message_id"),
+                    reply_to=quote_id,
                 )
             except Exception as exc:
                 await tx.send_failed(key)
@@ -160,6 +168,43 @@ class SdkRoundExecutor:
             sent_ids[message_id] = text
             dirty = True
             return ok(f"已发送，message_id={message_id}")
+
+        react_send = getattr(sender, "react", None)
+
+        @tool(
+            "react",
+            "给上下文里某条消息点一个表情回应。emoji_id 用数字 QQ 表情 id"
+            "（如 66 是赞），也可直接传 unicode 表情。",
+            {
+                "type": "object",
+                "properties": {
+                    "message_id": {"type": "string"},
+                    "emoji_id": {"type": "string"},
+                },
+                "required": ["message_id", "emoji_id"],
+            },
+        )
+        async def react(args: dict[str, Any]) -> dict[str, Any]:
+            message_id = str(args.get("message_id", "")).strip()
+            emoji_id = str(args.get("emoji_id", "")).strip()
+            if not message_id or not emoji_id:
+                return fail("message_id / emoji_id 为空")
+            if not await target_ok(events, tx.sent_log, round.chat_id, message_id):
+                return fail("message_id 不属于本会话上下文")
+            if react_send is None:
+                return fail("当前平台不支持表情回应")
+            try:
+                await react_send(message_id, emoji_id)
+            except Exception as exc:
+                return fail(f"表态失败：{type(exc).__name__}: {exc}")
+            await tx.audit.write(
+                "reaction_sent",
+                round_id=round.id,
+                chat_id=round.chat_id,
+                message_id=message_id,
+                emoji_id=emoji_id,
+            )
+            return ok("已表态")
 
         @tool(
             "commit_memory",
@@ -584,6 +629,9 @@ class SdkRoundExecutor:
             f"mcp__{MCP_SERVER}__reply",
             f"mcp__{MCP_SERVER}__commit_memory",
         ]
+        if react_send is not None:
+            tools.append(react)
+            allowed.append(f"mcp__{MCP_SERVER}__react")
         if self._memory is not None and unlock >= self._relations_unlock:
             tools.append(lookup_relation)
             allowed.append(f"mcp__{MCP_SERVER}__lookup_relation")
@@ -622,7 +670,7 @@ class SdkRoundExecutor:
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "deny",
-                        "permissionDecisionReason": "只剩 reply/commit，请收尾",
+                        "permissionDecisionReason": "只剩 reply/react/commit，请收尾",
                     }
                 }
             if level == 1:

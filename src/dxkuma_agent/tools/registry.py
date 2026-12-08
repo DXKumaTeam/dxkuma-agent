@@ -17,6 +17,7 @@ class ToolSpec:
 
 _PLATFORM = {
     "reply": "按 chat_id 发送一条消息，可带引用",
+    "react": "给某条消息点表情回应",
     "send_sticker": "发送贴纸",
     "send_voice": "发送语音（TTS）",
     "send_file": "发送文件",

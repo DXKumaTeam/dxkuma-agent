@@ -67,6 +67,30 @@ def test_media_refs_extracted() -> None:
     ]
 
 
+async def test_onebot11_sender_react() -> None:
+    from dxkuma_agent.adapters.onebot11 import OneBot11Sender
+
+    calls = []
+
+    class Bot:
+        async def call_api(self, action, **params):
+            calls.append((action, params))
+
+    sender = OneBot11Sender(Bot())
+    await sender.react("123", "66")
+    await sender.react("m1", "😀")
+    assert calls == [
+        (
+            "set_msg_emoji_like",
+            {"message_id": 123, "emoji_id": "66", "emoji_type": 1},
+        ),
+        (
+            "set_msg_emoji_like",
+            {"message_id": "m1", "emoji_id": "😀", "emoji_type": 2},
+        ),
+    ]
+
+
 def test_environment_signal_poke_and_reaction() -> None:
     from dxkuma_agent.adapters.onebot12 import environment_signal
 

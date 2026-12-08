@@ -47,6 +47,14 @@ class OneBot11Sender:
             params = {"user_id": _id(chat.native_id)}
         await self._bot.call_api("send_typing", **params)
 
+    async def react(self, message_id: str, emoji_id: str) -> None:
+        await self._bot.call_api(
+            "set_msg_emoji_like",
+            message_id=_id(message_id),
+            emoji_id=emoji_id,
+            emoji_type=1 if emoji_id.isdigit() else 2,
+        )
+
     async def send(
         self, chat: ChatKey, text: str, *, reply_to: str | None = None
     ) -> str:

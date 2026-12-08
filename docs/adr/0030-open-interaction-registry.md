@@ -135,6 +135,14 @@ egress 模式：
   `capabilities.poke_send` 先例引用、CONTEXT.md「环境信号」条里"第三方 poke/reaction
   复用既有能力位"那句、design.md 两处仍在描述封闭形状与旧能力位清单的地方。
 
+## 更新（2026-12-08）：出站引用/表态
+
+- `reply` 的 `quote_message_id` 现在必须命中本批入站事件或本人本会话已发消息，否则拒绝，
+  避免跨会话/瞎填引用。
+- 新增 `react` 工具（仅 sender 有 `react` 时注册）：OneBot 走 `set_msg_emoji_like`，
+  数字 id 走 `emoji_type=1`、unicode 走 2；目标同样限本会话；成功写 `reaction_sent` 审计。
+- `react` 计入豁免轮且刹车第二层仍放行，可与 `reply`/`commit_memory` 一起收尾。
+
 ## 底物差异（本仓）
 - `kind` 由适配器能力＋MCP 工具承载；`target_is_self` 由适配器判，旁观转 EnvironmentSignal。
 - 未登记 kind 整条丢弃；出站交互仍走工具。

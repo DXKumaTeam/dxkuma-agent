@@ -180,6 +180,7 @@ async def test_fifty_concurrent_rounds() -> None:
     from dxkuma_agent.memory.commit import CommitPayload, EventEntry, SentEntry
     from dxkuma_agent.memory.sent_log import InMemorySentLog
     from dxkuma_agent.ops.audit import MemoryAudit
+    from dxkuma_agent.runner.round_config import RoundConfig
     from dxkuma_agent.runner.service import RoundService
     from dxkuma_agent.storage.affect import SqlAffect
     from dxkuma_agent.storage.engine import Database
@@ -233,7 +234,7 @@ async def test_fifty_concurrent_rounds() -> None:
         db=db,
         presence=SqlPresence(db),
         affect=SqlAffect(db),
-        read_delay_base=0,
+        config=RoundConfig(read_delay_base=0),
     )
     suffix = uuid.uuid4().hex[:8]
     events = [

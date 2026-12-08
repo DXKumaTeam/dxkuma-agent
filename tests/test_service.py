@@ -6,6 +6,7 @@ from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.commit import CommitPayload, EventEntry, SentEntry
 from dxkuma_agent.memory.sent_log import InMemorySentLog
 from dxkuma_agent.ops.audit import MemoryAudit
+from dxkuma_agent.runner.round_config import RoundConfig
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.runner.state import Round
 from dxkuma_agent.runner.transaction import RoundTransaction
@@ -128,22 +129,24 @@ def service(
             debounce_seconds=0,
             embedder=embedder,
             vectors=vectors,
-            embed_batch_limit=2,
             db=db,
             presence=presence,
             affect=affect,
-            read_delay_base=read_delay_base,
-            read_delay_ceiling_private=6,
-            read_delay_ceiling_group=20,
-            read_delay_ceiling_cold=5,
             schedule=schedule,
             decisions=decisions,
             rng=rng,
             drive=drive,
             offsets=offsets,
             slow=slow,
-            slow_window=slow_window,
             status=status,
+            config=RoundConfig(
+                embed_batch_limit=2,
+                read_delay_base=read_delay_base,
+                read_delay_ceiling_private=6,
+                read_delay_ceiling_group=20,
+                read_delay_ceiling_cold=5,
+                slow_window=slow_window,
+            ),
         ),
         audit,
     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-import httpx
+import httpx2
 
 
 class Embedder(Protocol):
@@ -27,7 +27,7 @@ class HttpEmbedder:
         self._url = url.rstrip("/")
         self._model = model
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        self._client = httpx.AsyncClient(timeout=timeout)
+        self._client = httpx2.AsyncClient(timeout=timeout)
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         resp = await self._client.post(

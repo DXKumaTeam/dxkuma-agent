@@ -25,7 +25,6 @@ from dxkuma_agent.gating.pipeline import (
 from dxkuma_agent.memory.affect import AffectState
 from dxkuma_agent.memory.embedding import Embedder
 from dxkuma_agent.memory.ingest import embed_commit
-from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.sent_log import SentLog
 from dxkuma_agent.memory.snapshot import SnapshotData, render_snapshot
 from dxkuma_agent.memory.trigger import match
@@ -45,6 +44,7 @@ from dxkuma_agent.presence.temporal import period as day_period
 from dxkuma_agent.presence.temporal import time_since
 from dxkuma_agent.runner.dispatcher import Batch, Dispatcher
 from dxkuma_agent.runner.pipeline import Phase, Pipeline
+from dxkuma_agent.runner.round_config import RoundConfig
 from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.affect import SqlAffect
@@ -96,57 +96,21 @@ class RoundService:
         note_for: Callable[[str], Awaitable[str | None]] | None = None,
         embedder: Embedder | None = None,
         vectors: VectorStore | None = None,
-        embedding_collection: str = "episodic",
-        embed_batch_limit: int = 16,
-        embed_seconds: float = 30.0,
         db: Database | None = None,
         memory: SqlMemory | None = None,
-        recall_weights: RecallWeights | None = None,
-        recall_top_k: int = 5,
-        recall_pool: int = 20,
-        snapshot_chars: int = 6000,
-        knowledge_limit: int = 5,
-        lore: list[tuple[int, str, list[str]]] | None = None,
-        recent_event_days: int = 7,
-        archive_threshold: int = 3,
         presence: SqlPresence | None = None,
         affect: SqlAffect | None = None,
-        silence_capacity: float = 3.0,
-        silence_refill: float = 1 / 900,
-        unlock_floor_scale: float = 0.3,
-        read_delay_base: float = 0.0,
-        read_delay_ceiling_private: float = 6.0,
-        read_delay_ceiling_group: float = 20.0,
-        read_delay_ceiling_cold: float = 5.0,
-        circadian_start_hour: int = 0,
-        circadian_end_hour: int = 6,
-        circadian_amount: float = -0.15,
-        recall_unlock_threshold: float = 0.25,
-        relations_unlock_threshold: float = 0.4,
         schedule: SqlSchedule | None = None,
         decisions: SqlDecisions | None = None,
-        linger_base: float = 8.0,
-        linger_span: float = 16.0,
         rng: Callable[[], float] | None = None,
         drive: SqlDrive | None = None,
-        reconnect_base: float = 900.0,
-        reconnect_partial_ratio: float = 0.5,
-        override_seconds: float = 120.0,
-        time_since_min: float = 1800.0,
         offsets: SqlOffset | None = None,
-        offset_floor: float = -0.2,
-        offset_ceiling: float = 0.3,
-        offset_up: float = 0.04,
-        offset_down: float = 0.02,
         slow: SqlSlowInterrupt | None = None,
-        slow_peak_boost: float = 0.1,
-        slow_half_life: float = 60.0,
-        slow_window: float = 120.0,
         status: SqlTyping | None = None,
-        typing_ttl: float = 10.0,
-        online_ratio: float = 0.2,
         cost=None,
+        config: RoundConfig | None = None,
     ) -> None:
+        cfg = config or RoundConfig()
         self._executor = executor
         self._sent_log = sent_log
         self._audit = audit
@@ -156,53 +120,62 @@ class RoundService:
         self._note_for = note_for
         self._embedder = embedder
         self._vectors = vectors
-        self._embedding_collection = embedding_collection
-        self._embed_batch_limit = embed_batch_limit
-        self._embed_seconds = embed_seconds
+        self._embedding_collection = cfg.embedding_collection
+        self._embed_batch_limit = cfg.embed_batch_limit
+        self._embed_seconds = cfg.embed_seconds
         self._db = db
         self._memory = memory
-        self._weights = recall_weights or RecallWeights()
-        self._recall_top_k = recall_top_k
-        self._recall_pool = recall_pool
-        self._snapshot_chars = snapshot_chars
-        self._knowledge_limit = knowledge_limit
-        self._lore = lore or []
-        self._recent_event_days = recent_event_days
-        self._archive_threshold = archive_threshold
+        self._weights = cfg.recall_weights
+        self._recall_top_k = cfg.recall_top_k
+        self._recall_pool = cfg.recall_pool
+        self._snapshot_chars = cfg.snapshot_chars
+        self._knowledge_limit = cfg.knowledge_limit
+        self._lore = cfg.lore
+        self._recent_event_days = cfg.recent_event_days
+        self._archive_threshold = cfg.archive_threshold
         self._presence = presence
         self._affect = affect
-        self._silence_capacity = silence_capacity
-        self._silence_refill = silence_refill
-        self._unlock_floor_scale = unlock_floor_scale
-        self._read_delay_base = read_delay_base
+        self._silence_capacity = cfg.silence_capacity
+        self._silence_refill = cfg.silence_refill
+        self._unlock_floor_scale = cfg.unlock_floor_scale
+        self._read_delay_base = cfg.read_delay_base
         self._read_ceiling = {
-            Scope.PRIVATE: read_delay_ceiling_private,
-            Scope.GROUP: read_delay_ceiling_group,
+            Scope.PRIVATE: cfg.read_delay_ceiling_private,
+            Scope.GROUP: cfg.read_delay_ceiling_group,
         }
-        self._read_ceiling_cold = read_delay_ceiling_cold
-        self._circadian = (circadian_start_hour, circadian_end_hour, circadian_amount)
-        self._recall_unlock = recall_unlock_threshold
-        self._relations_unlock = relations_unlock_threshold
+        self._read_ceiling_cold = cfg.read_delay_ceiling_cold
+        self._circadian = (
+            cfg.circadian_start_hour,
+            cfg.circadian_end_hour,
+            cfg.circadian_amount,
+        )
+        self._recall_unlock = cfg.recall_unlock_threshold
+        self._relations_unlock = cfg.relations_unlock_threshold
         self._schedule = schedule
         self._decisions = decisions
-        self._linger_base = linger_base
-        self._linger_span = linger_span
+        self._linger_base = cfg.linger_base
+        self._linger_span = cfg.linger_span
         self._rng = rng or random.random
         self._drive = drive
-        self._reconnect_base = reconnect_base
-        self._partial_ratio = reconnect_partial_ratio
-        self._override_seconds = override_seconds
-        self._time_since_min = time_since_min
+        self._reconnect_base = cfg.reconnect_base
+        self._partial_ratio = cfg.reconnect_partial_ratio
+        self._override_seconds = cfg.override_seconds
+        self._time_since_min = cfg.time_since_min
         self._offsets = offsets
-        self._offset_bounds = (offset_floor, offset_ceiling, offset_up, offset_down)
+        self._offset_bounds = (
+            cfg.offset_floor,
+            cfg.offset_ceiling,
+            cfg.offset_up,
+            cfg.offset_down,
+        )
         self._cost = cost
         self._slow = slow
-        self._slow_peak = slow_peak_boost
-        self._slow_half_life = slow_half_life
-        self._slow_window = slow_window
+        self._slow_peak = cfg.slow_peak_boost
+        self._slow_half_life = cfg.slow_half_life
+        self._slow_window = cfg.slow_window
         self._status = status
-        self._typing_ttl = typing_ttl
-        self._online_ratio = online_ratio
+        self._typing_ttl = cfg.typing_ttl
+        self._online_ratio = cfg.online_ratio
         self._dispatcher = Dispatcher(
             self._handle,
             concurrency=concurrency,

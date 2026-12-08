@@ -34,6 +34,7 @@ from dxkuma_agent.runner.puller import PULL_PROMPT, Puller
 from dxkuma_agent.runner.recovery import recover_stale
 from dxkuma_agent.runner.reflection import ReflectionLoop
 from dxkuma_agent.runner.reflector_sdk import SdkReflector
+from dxkuma_agent.runner.round_config import RoundConfig
 from dxkuma_agent.runner.sandbox import enforce as enforce_sandbox
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.runner.sticker_learner import StickerLearner
@@ -220,234 +221,234 @@ async def _start() -> None:
         note_for=jobs.take_note,
         embedder=_embedder,
         vectors=_vectors,
-        embedding_collection=SETTINGS.episodic_collection,
-        embed_batch_limit=SETTINGS.embedding_batch_limit,
-        embed_seconds=SETTINGS.embedding_timeout,
         db=_db,
         presence=SqlPresence(_db),
         affect=SqlAffect(_db),
-        silence_capacity=SETTINGS.silence_budget_capacity,
-        silence_refill=SETTINGS.silence_budget_refill,
-        unlock_floor_scale=SETTINGS.progressive_unlock_gate_scale_floor,
-        read_delay_base=SETTINGS.read_delay_base_seconds,
-        read_delay_ceiling_private=SETTINGS.read_delay_private_ceiling,
-        read_delay_ceiling_group=SETTINGS.read_delay_group_ceiling,
-        read_delay_ceiling_cold=SETTINGS.read_delay_cold_ceiling,
-        circadian_start_hour=SETTINGS.circadian_start_hour,
-        circadian_end_hour=SETTINGS.circadian_end_hour,
-        circadian_amount=SETTINGS.circadian_amount,
-        recall_unlock_threshold=SETTINGS.recall_unlock_threshold,
-        relations_unlock_threshold=SETTINGS.relations_unlock_threshold,
         memory=memory,
-        recall_weights=weights,
-        recall_top_k=SETTINGS.recall_top_k,
-        recall_pool=SETTINGS.recall_candidate_pool,
-        snapshot_chars=SETTINGS.snapshot_max_chars,
-        knowledge_limit=SETTINGS.knowledge_max_per_turn,
-        recent_event_days=SETTINGS.recent_event_days,
-        archive_threshold=SETTINGS.archive_failure_threshold,
         schedule=_schedule,
         decisions=_decisions,
-        linger_base=SETTINGS.linger_base_seconds,
-        linger_span=SETTINGS.linger_span_seconds,
         drive=_drive,
-        reconnect_base=SETTINGS.drive_reconnect_base_seconds,
-        reconnect_partial_ratio=SETTINGS.drive_partial_ratio,
-        override_seconds=SETTINGS.drive_override_seconds,
-        time_since_min=SETTINGS.drive_time_since_min_seconds,
         offsets=_offsets,
-        offset_floor=SETTINGS.proactivity_offset_floor,
-        offset_ceiling=SETTINGS.proactivity_offset_ceiling,
-        offset_up=SETTINGS.proactivity_offset_up_step,
-        offset_down=SETTINGS.proactivity_offset_down_step,
         slow=_slow,
-        slow_peak_boost=SETTINGS.slow_interrupt_peak_boost,
-        slow_half_life=SETTINGS.slow_interrupt_half_life_seconds,
-        slow_window=SETTINGS.slow_interrupt_window_seconds,
         status=_status,
-        typing_ttl=SETTINGS.typing_status_ttl_seconds,
-        online_ratio=SETTINGS.online_reconnect_ratio,
-        lore=[
-            (
-                int(item.get("priority", 8)),
-                str(item.get("content", "")),
-                [str(x) for x in item.get("trigger_keywords", [])],
-            )
-            for item in SETTINGS.persona_lore
-        ],
-    )
-    await recover_stale(_db, audit)
-
-    async def _cleanup_loop() -> None:
-        while True:
-            try:
-                await cleanup(_db, _vectors, SETTINGS.retention_days)
-            except Exception:
-                logger.debug("cleanup failed", exc_info=True)
-            await asyncio.sleep(86400)
-
-    _cleanup_task = asyncio.create_task(_cleanup_loop())
-
-    async def _escalation_loop() -> None:
-        from datetime import UTC, datetime
-
-        presence = SqlPresence(_db)
-        affect = SqlAffect(_db)
-        while True:
-            try:
-                now = datetime.now(UTC)
-                for row in await presence.scan_unanswered(now):
-                    steps = crossed(row["sent_at"], row["stage"], now)
-                    for stage, dv, de in steps:
-                        await affect.apply_escalation(row["chat_id"], dv=dv, de=de)
-                        await presence.advance_unanswered(row["id"], stage)
-            except Exception:
-                logger.debug("escalation scan failed", exc_info=True)
-            await asyncio.sleep(SETTINGS.unanswered_interval_seconds)
-
-    _escalation_task = asyncio.create_task(_escalation_loop())
-
-    async def _linger_loop() -> None:
-        from datetime import UTC, datetime
-
-        while True:
-            try:
-                for job in await _schedule.due(datetime.now(UTC)):
-                    await _service.linger_tick(dict(job))
-            except Exception:
-                logger.debug("linger tick failed", exc_info=True)
-            await asyncio.sleep(SETTINGS.linger_tick_interval_seconds)
-
-    _linger_task = asyncio.create_task(_linger_loop())
-
-    async def _drive_loop() -> None:
-        from datetime import UTC, datetime
-
-        from dxkuma_agent.domain import ChatKey, Scope
-        from dxkuma_agent.gating.pipeline import TriggerPath
-        from dxkuma_agent.reflection.offset import decay as offset_decay
-
-        affect = SqlAffect(_db)
-        while True:
-            try:
-                now = datetime.now(UTC)
-                for attempt in await _drive.due_attempts(
-                    now, window_seconds=SETTINGS.drive_override_seconds
-                ):
-                    await _drive.mark(attempt["id"], "fell_flat")
-                    await affect.apply_outcome(attempt["chat_id"], "fell_flat")
-                    await affect.apply_escalation(
-                        attempt["chat_id"], dv=-0.05, de=-0.05
-                    )
-                    if _offsets:
-                        current = await _offsets.get(attempt["chat_id"])
-                        await _offsets.set(
-                            attempt["chat_id"],
-                            on_outcome(
-                                current,
-                                landed=False,
-                                floor=SETTINGS.proactivity_offset_floor,
-                                ceiling=SETTINGS.proactivity_offset_ceiling,
-                                up_step=SETTINGS.proactivity_offset_up_step,
-                                down_step=SETTINGS.proactivity_offset_down_step,
-                            ),
-                        )
-                if _offsets:
-                    hours = SETTINGS.drive_interval_seconds / 3600
-                    for row in await _offsets.all():
-                        moved = offset_decay(
-                            row["offset"],
-                            hours=hours,
-                            per_hour=SETTINGS.proactivity_offset_decay_per_hour,
-                            floor=SETTINGS.proactivity_offset_floor,
-                            ceiling=SETTINGS.proactivity_offset_ceiling,
-                        )
-                        if moved != row["offset"]:
-                            await _offsets.set(row["chat_id"], moved)
-                for state in await _drive.due(now):
-                    chat_id = state["chat_id"]
-                    chat = ChatKey.parse(chat_id)
-                    actor = chat.native_id if chat.scope is Scope.PRIVATE else ""
-                    if (
-                        _puller is not None
-                        and chat.scope is Scope.PRIVATE
-                        and await _puller.maybe_start(chat, actor)
-                    ):
-                        await _drive.defer(
-                            chat_id, now=now, seconds=SETTINGS.drive_interval_seconds
-                        )
-                        continue
-                    intents = await _drive.due_intents(chat_id, now)
-                    path = (
-                        TriggerPath.IMMEDIATE_FOLLOWUP
-                        if state["override_until"] and state["override_until"] <= now
-                        else TriggerPath.DRIVE_TICK
-                    )
-                    if (
-                        chat.scope is Scope.GROUP
-                        and not intents
-                        and path is TriggerPath.DRIVE_TICK
-                    ):
-                        continue
-                    await _service.drive_tick(chat, actor, path, intents)
-            except Exception:
-                logger.debug("drive tick failed", exc_info=True)
-            await asyncio.sleep(SETTINGS.drive_interval_seconds)
-
-    _drive_task = asyncio.create_task(_drive_loop())
-
-    async def _reflection_loop() -> None:
-        from dxkuma_agent.runner.context import load_persona
-
-        reflector = SdkReflector(
-            cc_bin=SETTINGS.cc_bin,
-            model=SETTINGS.reflection_model or SETTINGS.model,
-            sandbox=SETTINGS.sandbox,
-        )
-        loop = ReflectionLoop(
-            _db,
-            _drive,
-            memory,
-            _offsets,
-            SqlSkills(_db),
-            _decisions,
-            reflector=reflector,
-            persona=load_persona(
-                Path(SETTINGS.persona_path) if SETTINGS.persona_path else None
-            ),
-            window_seconds=SETTINGS.reflection_window_seconds,
+        config=RoundConfig(
+            embedding_collection=SETTINGS.episodic_collection,
+            embed_batch_limit=SETTINGS.embedding_batch_limit,
+            embed_seconds=SETTINGS.embedding_timeout,
+            recall_weights=weights,
+            recall_top_k=SETTINGS.recall_top_k,
+            recall_pool=SETTINGS.recall_candidate_pool,
+            snapshot_chars=SETTINGS.snapshot_max_chars,
+            knowledge_limit=SETTINGS.knowledge_max_per_turn,
+            recent_event_days=SETTINGS.recent_event_days,
+            archive_threshold=SETTINGS.archive_failure_threshold,
+            silence_capacity=SETTINGS.silence_budget_capacity,
+            silence_refill=SETTINGS.silence_budget_refill,
+            unlock_floor_scale=SETTINGS.progressive_unlock_gate_scale_floor,
+            read_delay_base=SETTINGS.read_delay_base_seconds,
+            read_delay_ceiling_private=SETTINGS.read_delay_private_ceiling,
+            read_delay_ceiling_group=SETTINGS.read_delay_group_ceiling,
+            read_delay_ceiling_cold=SETTINGS.read_delay_cold_ceiling,
+            circadian_start_hour=SETTINGS.circadian_start_hour,
+            circadian_end_hour=SETTINGS.circadian_end_hour,
+            circadian_amount=SETTINGS.circadian_amount,
+            recall_unlock_threshold=SETTINGS.recall_unlock_threshold,
+            relations_unlock_threshold=SETTINGS.relations_unlock_threshold,
+            linger_base=SETTINGS.linger_base_seconds,
+            linger_span=SETTINGS.linger_span_seconds,
+            reconnect_base=SETTINGS.drive_reconnect_base_seconds,
+            reconnect_partial_ratio=SETTINGS.drive_partial_ratio,
+            override_seconds=SETTINGS.drive_override_seconds,
+            time_since_min=SETTINGS.drive_time_since_min_seconds,
             offset_floor=SETTINGS.proactivity_offset_floor,
             offset_ceiling=SETTINGS.proactivity_offset_ceiling,
-            cost=_cost,
-        )
-        while True:
-            await asyncio.sleep(SETTINGS.reflection_interval_seconds)
-            try:
-                await loop.run_once()
-            except Exception:
-                logger.debug("reflection run failed", exc_info=True)
-
+            offset_up=SETTINGS.proactivity_offset_up_step,
+            offset_down=SETTINGS.proactivity_offset_down_step,
+            slow_peak_boost=SETTINGS.slow_interrupt_peak_boost,
+            slow_half_life=SETTINGS.slow_interrupt_half_life_seconds,
+            slow_window=SETTINGS.slow_interrupt_window_seconds,
+            typing_ttl=SETTINGS.typing_status_ttl_seconds,
+            online_ratio=SETTINGS.online_reconnect_ratio,
+            lore=[
+                (
+                    int(item.get("priority", 8)),
+                    str(item.get("content", "")),
+                    [str(x) for x in item.get("trigger_keywords", [])],
+                )
+                for item in SETTINGS.persona_lore
+            ],
+        ),
+    )
+    await recover_stale(_db, audit)
+    _cleanup_task = asyncio.create_task(_cleanup_loop())
+    _escalation_task = asyncio.create_task(_escalation_loop())
+    _linger_task = asyncio.create_task(_linger_loop())
+    _drive_task = asyncio.create_task(_drive_loop())
     _reflection_task = asyncio.create_task(_reflection_loop())
-
-    async def _callback_loop() -> None:
-        from datetime import UTC, datetime
-
-        from dxkuma_agent.domain import ChatKey
-
-        while True:
-            try:
-                now = datetime.now(UTC)
-                for row in await _callbacks.due(now):
-                    if _service._dispatcher.busy(row["chat_id"]):
-                        continue
-                    chat = ChatKey.parse(row["chat_id"])
-                    if await _service.callback_tick(chat, row["payload"]["content"]):
-                        await _callbacks.done(row["id"])
-            except Exception:
-                logger.debug("callback scan failed", exc_info=True)
-            await asyncio.sleep(SETTINGS.callback_scan_interval_seconds)
-
     _callback_task = asyncio.create_task(_callback_loop())
+
+
+async def _cleanup_loop() -> None:
+    while True:
+        try:
+            await cleanup(_db, _vectors, SETTINGS.retention_days)
+        except Exception:
+            logger.debug("cleanup failed", exc_info=True)
+        await asyncio.sleep(86400)
+
+
+async def _escalation_loop() -> None:
+    from datetime import UTC, datetime
+
+    presence = SqlPresence(_db)
+    affect = SqlAffect(_db)
+    while True:
+        try:
+            now = datetime.now(UTC)
+            for row in await presence.scan_unanswered(now):
+                steps = crossed(row["sent_at"], row["stage"], now)
+                for stage, dv, de in steps:
+                    await affect.apply_escalation(row["chat_id"], dv=dv, de=de)
+                    await presence.advance_unanswered(row["id"], stage)
+        except Exception:
+            logger.debug("escalation scan failed", exc_info=True)
+        await asyncio.sleep(SETTINGS.unanswered_interval_seconds)
+
+
+async def _linger_loop() -> None:
+    from datetime import UTC, datetime
+
+    while True:
+        try:
+            for job in await _schedule.due(datetime.now(UTC)):
+                await _service.linger_tick(dict(job))
+        except Exception:
+            logger.debug("linger tick failed", exc_info=True)
+        await asyncio.sleep(SETTINGS.linger_tick_interval_seconds)
+
+
+async def _drive_loop() -> None:
+    from datetime import UTC, datetime
+
+    from dxkuma_agent.domain import ChatKey, Scope
+    from dxkuma_agent.gating.pipeline import TriggerPath
+    from dxkuma_agent.reflection.offset import decay as offset_decay
+
+    affect = SqlAffect(_db)
+    while True:
+        try:
+            now = datetime.now(UTC)
+            for attempt in await _drive.due_attempts(
+                now, window_seconds=SETTINGS.drive_override_seconds
+            ):
+                await _drive.mark(attempt["id"], "fell_flat")
+                await affect.apply_outcome(attempt["chat_id"], "fell_flat")
+                await affect.apply_escalation(attempt["chat_id"], dv=-0.05, de=-0.05)
+                if _offsets:
+                    current = await _offsets.get(attempt["chat_id"])
+                    await _offsets.set(
+                        attempt["chat_id"],
+                        on_outcome(
+                            current,
+                            landed=False,
+                            floor=SETTINGS.proactivity_offset_floor,
+                            ceiling=SETTINGS.proactivity_offset_ceiling,
+                            up_step=SETTINGS.proactivity_offset_up_step,
+                            down_step=SETTINGS.proactivity_offset_down_step,
+                        ),
+                    )
+            if _offsets:
+                hours = SETTINGS.drive_interval_seconds / 3600
+                for row in await _offsets.all():
+                    moved = offset_decay(
+                        row["offset"],
+                        hours=hours,
+                        per_hour=SETTINGS.proactivity_offset_decay_per_hour,
+                        floor=SETTINGS.proactivity_offset_floor,
+                        ceiling=SETTINGS.proactivity_offset_ceiling,
+                    )
+                    if moved != row["offset"]:
+                        await _offsets.set(row["chat_id"], moved)
+            for state in await _drive.due(now):
+                chat_id = state["chat_id"]
+                chat = ChatKey.parse(chat_id)
+                actor = chat.native_id if chat.scope is Scope.PRIVATE else ""
+                if (
+                    _puller is not None
+                    and chat.scope is Scope.PRIVATE
+                    and await _puller.maybe_start(chat, actor)
+                ):
+                    await _drive.defer(
+                        chat_id, now=now, seconds=SETTINGS.drive_interval_seconds
+                    )
+                    continue
+                intents = await _drive.due_intents(chat_id, now)
+                path = (
+                    TriggerPath.IMMEDIATE_FOLLOWUP
+                    if state["override_until"] and state["override_until"] <= now
+                    else TriggerPath.DRIVE_TICK
+                )
+                if (
+                    chat.scope is Scope.GROUP
+                    and not intents
+                    and path is TriggerPath.DRIVE_TICK
+                ):
+                    continue
+                await _service.drive_tick(chat, actor, path, intents)
+        except Exception:
+            logger.debug("drive tick failed", exc_info=True)
+        await asyncio.sleep(SETTINGS.drive_interval_seconds)
+
+
+async def _reflection_loop() -> None:
+    from dxkuma_agent.runner.context import load_persona
+
+    reflector = SdkReflector(
+        cc_bin=SETTINGS.cc_bin,
+        model=SETTINGS.reflection_model or SETTINGS.model,
+        sandbox=SETTINGS.sandbox,
+    )
+    loop = ReflectionLoop(
+        _db,
+        _drive,
+        _memory,
+        _offsets,
+        SqlSkills(_db),
+        _decisions,
+        reflector=reflector,
+        persona=load_persona(
+            Path(SETTINGS.persona_path) if SETTINGS.persona_path else None
+        ),
+        window_seconds=SETTINGS.reflection_window_seconds,
+        offset_floor=SETTINGS.proactivity_offset_floor,
+        offset_ceiling=SETTINGS.proactivity_offset_ceiling,
+        cost=_cost,
+    )
+    while True:
+        await asyncio.sleep(SETTINGS.reflection_interval_seconds)
+        try:
+            await loop.run_once()
+        except Exception:
+            logger.debug("reflection run failed", exc_info=True)
+
+
+async def _callback_loop() -> None:
+    from datetime import UTC, datetime
+
+    from dxkuma_agent.domain import ChatKey
+
+    while True:
+        try:
+            now = datetime.now(UTC)
+            for row in await _callbacks.due(now):
+                if _service._dispatcher.busy(row["chat_id"]):
+                    continue
+                chat = ChatKey.parse(row["chat_id"])
+                if await _service.callback_tick(chat, row["payload"]["content"]):
+                    await _callbacks.done(row["id"])
+        except Exception:
+            logger.debug("callback scan failed", exc_info=True)
+        await asyncio.sleep(SETTINGS.callback_scan_interval_seconds)
 
 
 @driver.on_shutdown

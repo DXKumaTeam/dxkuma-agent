@@ -160,6 +160,27 @@ class SqlDrive:
                 .values(outcome=outcome, outcome_at=datetime.now(UTC))
             )
 
+    async def note_intent(
+        self,
+        chat_id: str,
+        content: str,
+        *,
+        fire_at: datetime | None = None,
+        context_mode: bool = False,
+    ) -> str:
+        intent_id = uuid.uuid4().hex
+        async with self._db.session() as s:
+            await s.execute(
+                intent_t.insert().values(
+                    id=intent_id,
+                    chat_id=chat_id,
+                    content=content,
+                    fire_at=fire_at,
+                    context_mode=context_mode,
+                )
+            )
+        return intent_id
+
     async def due_intents(self, chat_id: str, now: datetime) -> list[RowMapping]:
         async with self._db.session() as s:
             rows = (

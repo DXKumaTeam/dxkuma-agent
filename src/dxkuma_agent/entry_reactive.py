@@ -88,6 +88,7 @@ _trial: SqlTrialWhitelist | None = None
 _side: AnyLlmSide | None = None
 _offsets: SqlOffset | None = None
 _decisions: SqlDecisions | None = None
+_skills: SqlSkills | None = None
 _reflection_task: asyncio.Task | None = None
 _callback_task: asyncio.Task | None = None
 _callbacks: SqlCallbacks | None = None
@@ -107,6 +108,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
+    global _skills
     global _guardians, _side
     global _trial
     global _puller, _cost, _memory, _weights, _audit, _ambient, _affect
@@ -178,6 +180,7 @@ async def _start() -> None:
     _callbacks = SqlCallbacks(_db)
     _cost = SqlCost(_db)
     _stickers = SqlStickers(_db)
+    _skills = SqlSkills(_db)
     _slow = SqlSlowInterrupt(_db)
     _status = SqlTyping(_db)
     _drive = SqlDrive(_db)
@@ -271,6 +274,11 @@ async def _start() -> None:
         self_recall_per_minute=SETTINGS.self_recall_per_minute,
         edit_per_minute=SETTINGS.edit_per_minute,
         edit_max_per_message=SETTINGS.edit_max_per_message,
+        skills=_skills,
+        callbacks=_callbacks,
+        drive=_drive,
+        skill_list_limit=SETTINGS.skill_list_limit,
+        skill_full_text_max_chars=SETTINGS.skill_full_text_max_chars,
     )
     _weights = weights
     _service = RoundService(
@@ -488,6 +496,7 @@ async def _reflection_loop() -> None:
         and _memory is not None
         and _offsets is not None
         and _decisions is not None
+        and _skills is not None
     )
     reflection_model = (
         SETTINGS.reflection_model or SETTINGS.side_model or SETTINGS.model
@@ -511,7 +520,7 @@ async def _reflection_loop() -> None:
         _drive,
         _memory,
         _offsets,
-        SqlSkills(_db),
+        _skills,
         _decisions,
         reflector=reflector,
         persona=load_persona(

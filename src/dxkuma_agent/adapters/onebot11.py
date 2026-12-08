@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from typing import Any
 
 from dxkuma_agent.adapters.capabilities import CapabilitySet
@@ -14,6 +15,7 @@ CAPABILITIES = CapabilitySet(
     sticker=True,
     quote=True,
     profile_like=True,
+    file=True,
 )
 
 
@@ -70,6 +72,23 @@ class OneBot11Sender:
 
     async def like(self, user_id: str) -> None:
         await self._bot.call_api("send_like", user_id=_id(user_id), times=1)
+
+    async def send_file(self, chat: ChatKey, text: str, *, filename: str) -> None:
+        payload = "base64://" + base64.b64encode(text.encode()).decode()
+        if chat.scope is Scope.GROUP:
+            await self._bot.call_api(
+                "upload_group_file",
+                group_id=_id(chat.native_id),
+                file=payload,
+                name=filename,
+            )
+        else:
+            await self._bot.call_api(
+                "upload_private_file",
+                user_id=_id(chat.native_id),
+                file=payload,
+                name=filename,
+            )
 
     async def send(
         self, chat: ChatKey, text: str, *, reply_to: str | None = None

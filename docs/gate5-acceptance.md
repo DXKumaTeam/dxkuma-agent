@@ -11,7 +11,8 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 否决闸（失败 fail-closed，conflict/judge_failed 留痕）、profile/skill/offset 三类候选写入与
 `reflected` 标记、深挖委托（ADR-0020）：后台带工具子智能体、隔离任务上下文、每 chat 单任务、
 全局并发闸、真中断取消、结果经 Callback 无门控再入全量上下文、drive 发起委托的新消息抢占、贴纸学习（per-chat `/setsticker on|off`、去重、识别后
-独立漂移判断、失败静默）与 `search_stickers`/`send_sticker` 工具、媒体按 kind 独立路由（`MediaRef` 结构化、模型媒体 kind 静态声明、
+独立漂移判断、失败静默）与 `search_stickers`/`send_sticker` 工具、`inject_skills` 两级披露、
+`register_callback`/`cancel_callback`/`note_pending_intent`、媒体按 kind 独立路由（`MediaRef` 结构化、模型媒体 kind 静态声明、
 主模型原生不支持的 kind 交兜底模型旁路描述、连描述也没有则文本占位）、跨平台拉取（per-user
 `/consent on|off`、平台线索候选、隔离后台任务、drift 后写画像、起点活跃/执行中可抢占）。
 
@@ -86,3 +87,6 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   `ruff check`、`ruff format --check`、`ty check .` 全绿。
 - 仍开放：reflection 冷却/灰度、skill 向量合并、delegate token 计量与优先级、hit-rate 聚合、
   跨平台轮内决策与频控、profile 归属、真实 QQ。
+- 2026-12-08 补技能消费侧：`inject_skills` 两级披露（候选列表/全文，超限转文件或截断）、
+  `register_callback`/`cancel_callback`/`note_pending_intent` 工具；技能检索仍是 PG `ILIKE`，
+  Qdrant 向量合并继续开放。

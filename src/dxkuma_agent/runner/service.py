@@ -373,7 +373,7 @@ class RoundService:
             path,
             round_trigger=trigger,
             skip_delay=True,
-            light=True,
+            light=not any(i.get("context_mode") for i in intents),
             intents=intents,
         )
         if not self._drive:

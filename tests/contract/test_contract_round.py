@@ -31,6 +31,7 @@ class FakeSender:
     def __init__(self) -> None:
         self.sent: list[tuple[str, str | None]] = []
         self.deleted: list[str] = []
+        self.files: list[tuple[str, str]] = []
 
     async def send(
         self, chat: ChatKey, text: str, *, reply_to: str | None = None
@@ -40,6 +41,9 @@ class FakeSender:
 
     async def delete(self, message_id: str) -> None:
         self.deleted.append(message_id)
+
+    async def send_file(self, chat: ChatKey, text: str, *, filename: str) -> None:
+        self.files.append((filename, text))
 
 
 async def test_reply_then_commit_archives() -> None:
@@ -123,6 +127,44 @@ async def test_reply_then_edit_resends() -> None:
     assert sender.deleted == ["m1"]
     records = await tx.sent_log.by_round(r.id)
     assert len(records) == 2 and records[0].recalled and records[0].edit_count == 1
+
+
+async def test_inject_skill_then_commit() -> None:
+    from dxkuma_agent.storage.engine import Database
+    from dxkuma_agent.storage.skills import SqlSkills
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    skills = SqlSkills(db)
+    await skills.upsert("长技能", "一步一步来。" * 200)
+    sender = FakeSender()
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    executor = SdkRoundExecutor(
+        lambda _t: sender,
+        cc_bin=cast(str, BIN),
+        model=os.environ.get("DXKUMA_MODEL") or None,
+        wall_seconds=120,
+        max_turns=12,
+        skills=skills,
+        skill_full_text_max_chars=50,
+    )
+    event = InboundEvent(
+        message_id="in5",
+        chat=CHAT,
+        sender_id="u1",
+        sender_name="甲",
+        text="先调用 inject_skills（name 传“长技能”），再 reply 一句“看到”，"
+        "最后 commit_memory。",
+        transport=object(),
+    )
+    try:
+        await executor.execute(r, [event], tx, None)
+    finally:
+        await db.dispose()
+    assert sender.files and sender.files[0][0] == "长技能.md"
+    assert sender.sent == [("看到", None)]
+    assert r.committed
 
 
 async def test_wall_clock_degrades() -> None:

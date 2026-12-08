@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -58,6 +58,8 @@ class ReplySender(Protocol):
 
     async def like(self, user_id: str) -> None: ...
 
+    async def send_file(self, chat: ChatKey, text: str, *, filename: str) -> None: ...
+
 
 class SdkRoundExecutor:
     def __init__(
@@ -91,6 +93,11 @@ class SdkRoundExecutor:
         self_recall_per_minute: int = 10,
         edit_per_minute: int = 10,
         edit_max_per_message: int = 3,
+        skills: Any = None,
+        callbacks: Any = None,
+        drive: Any = None,
+        skill_list_limit: int = 10,
+        skill_full_text_max_chars: int = 1200,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -122,6 +129,11 @@ class SdkRoundExecutor:
         self._recall_budget = RateBudget(self_recall_per_minute)
         self._edit_budget = RateBudget(edit_per_minute)
         self._edit_max = edit_max_per_message
+        self._skills = skills
+        self._callbacks = callbacks
+        self._drive = drive
+        self._skill_limit = skill_list_limit
+        self._skill_max_chars = skill_full_text_max_chars
 
     async def execute(
         self,
@@ -409,6 +421,157 @@ class SdkRoundExecutor:
                 user_id=user_id,
             )
             return ok("已点赞")
+
+        @tool(
+            "inject_skills",
+            "检索习得技能。不传 name 时按 query 列候选；传 name 展开全文。",
+            {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "query": {"type": "string"},
+                },
+            },
+        )
+        async def inject_skills(args: dict[str, Any]) -> dict[str, Any]:
+            nonlocal dirty
+            if self._skills is None:
+                return fail("技能库未接")
+            name = str(args.get("name", "")).strip()
+            if name:
+                content = await self._skills.get(name)
+                if content is None:
+                    return fail(f"没有技能：{name}")
+                if len(content) <= self._skill_max_chars:
+                    return ok(content)
+                file_send = getattr(sender, "send_file", None)
+                if file_send is not None:
+                    key = await tx.send(f"[技能] {name}")
+                    filename = "".join(
+                        c if c.isalnum() or c in "-_." else "_" for c in name
+                    )[:60]
+                    try:
+                        await file_send(
+                            events[0].chat, content, filename=f"{filename}.md"
+                        )
+                    except Exception as exc:
+                        await tx.send_failed(key)
+                        return fail(f"技能全文发送失败：{type(exc).__name__}")
+                    dirty = True
+                    return ok(f"全文 {len(content)} 字已作为文件发送")
+                return ok(
+                    content[: self._skill_max_chars]
+                    + f"\n…（已截断，原文 {len(content)} 字）"
+                )
+            query = str(args.get("query", "")).strip()
+            rows = await self._skills.search(query, limit=self._skill_limit)
+            if not rows:
+                return ok("没有匹配的技能")
+            lines = [
+                f"- {n}：{c.strip()[:120]}"
+                for n, c in rows[: max(1, self._skill_limit)]
+            ]
+            return ok("技能候选（用 name 展开全文）：\n" + "\n".join(lines))
+
+        @tool(
+            "register_callback",
+            "登记一次定时再入：delay_seconds 秒后把 content 送回本会话。",
+            {
+                "type": "object",
+                "properties": {
+                    "delay_seconds": {"type": "integer"},
+                    "content": {"type": "string"},
+                },
+                "required": ["delay_seconds", "content"],
+            },
+        )
+        async def register_callback(args: dict[str, Any]) -> dict[str, Any]:
+            if self._callbacks is None:
+                return fail("回调未接")
+            content = str(args.get("content", "")).strip()
+            if not content:
+                return fail("content 为空")
+            try:
+                delay = max(0, int(args.get("delay_seconds", 0)))
+            except TypeError, ValueError:
+                return fail("delay_seconds 应为整数")
+            callback_id = await self._callbacks.add(
+                round.chat_id,
+                content=content,
+                source="reminder",
+                fire_at=datetime.now(UTC) + timedelta(seconds=delay),
+            )
+            await tx.audit.write(
+                "callback_registered",
+                round_id=round.id,
+                chat_id=round.chat_id,
+                callback_id=callback_id,
+            )
+            return ok(f"已登记，callback_id={callback_id}")
+
+        @tool(
+            "cancel_callback",
+            "取消一条尚未送达的 callback。",
+            {
+                "type": "object",
+                "properties": {"callback_id": {"type": "string"}},
+                "required": ["callback_id"],
+            },
+        )
+        async def cancel_callback(args: dict[str, Any]) -> dict[str, Any]:
+            if self._callbacks is None:
+                return fail("回调未接")
+            callback_id = str(args.get("callback_id", "")).strip()
+            if not callback_id:
+                return fail("callback_id 为空")
+            if not await self._callbacks.cancel(callback_id, chat_id=round.chat_id):
+                return fail("没有待送达的这条 callback")
+            await tx.audit.write(
+                "callback_cancelled",
+                round_id=round.id,
+                chat_id=round.chat_id,
+                callback_id=callback_id,
+            )
+            return ok("已取消")
+
+        @tool(
+            "note_pending_intent",
+            "记一条未结事项，之后主动回合可消费。delay_seconds 省略时下轮即可能触发。",
+            {
+                "type": "object",
+                "properties": {
+                    "content": {"type": "string"},
+                    "delay_seconds": {"type": "integer"},
+                    "context_mode": {"type": "boolean"},
+                },
+                "required": ["content"],
+            },
+        )
+        async def note_pending_intent(args: dict[str, Any]) -> dict[str, Any]:
+            if self._drive is None:
+                return fail("意图队列未接")
+            content = str(args.get("content", "")).strip()
+            if not content:
+                return fail("content 为空")
+            delay = args.get("delay_seconds")
+            fire_at = (
+                datetime.now(UTC) + timedelta(seconds=max(0, int(delay)))
+                if delay is not None
+                else None
+            )
+            intent_id = await self._drive.note_intent(
+                round.chat_id,
+                content,
+                fire_at=fire_at,
+                context_mode=bool(args.get("context_mode", True)),
+            )
+            await tx.audit.write(
+                "intent_noted",
+                round_id=round.id,
+                chat_id=round.chat_id,
+                intent_id=intent_id,
+            )
+            return ok(f"已记下，intent_id={intent_id}")
 
         @tool(
             "react",
@@ -911,6 +1074,17 @@ class SdkRoundExecutor:
         if like_send is not None:
             tools.append(like_profile)
             allowed.append(f"mcp__{MCP_SERVER}__like_profile")
+        if self._skills is not None:
+            tools.append(inject_skills)
+            allowed.append(f"mcp__{MCP_SERVER}__inject_skills")
+        if self._callbacks is not None:
+            tools.append(register_callback)
+            tools.append(cancel_callback)
+            allowed.append(f"mcp__{MCP_SERVER}__register_callback")
+            allowed.append(f"mcp__{MCP_SERVER}__cancel_callback")
+        if self._drive is not None:
+            tools.append(note_pending_intent)
+            allowed.append(f"mcp__{MCP_SERVER}__note_pending_intent")
         if self._memory is not None and unlock >= self._relations_unlock:
             tools.append(lookup_relation)
             allowed.append(f"mcp__{MCP_SERVER}__lookup_relation")

@@ -323,6 +323,19 @@ Knowledge 一侧升级为同轮 LLM 差异化融合，继续停留在"新内容�
 - 单一 recall 出口、可抢占、默认低优先、fail-closed、灰度开关全部保留；抢占点在调度器。
 - 深挖委托形态见 0020（独立后台作业）。
 
+## 更新（2026-12-08，本仓实现）：技能消费与 callback/intent 工具
+
+补齐 ADR 的消费侧：
+
+- `inject_skills`：无 `name` 时按 `query` 回有界候选列表，传 `name` 展开全文。全文超过
+  `DXKUMA_SKILL_FULL_TEXT_MAX_CHARS` 且平台声明 `file` 能力时经 `send_file` 转文件（走发送预算与
+  Sent Log），否则显式截断。技能表新增按名读取与名称/正文检索。
+- `register_callback` / `cancel_callback`：向 `callback` 表登记限时再入，送达走既有 callback 扫描与
+  重试；`note_pending_intent` 向 `intent` 表写未结事项。三者均计实质轮，写审计。
+- intent 的 `context_mode` 终于有消费方：带 context 模式的到期意图让 Drive Tick 走全量上下文，
+  否则维持 light context。
+- **底物差异**：技能检索用 PG `ILIKE` 的确定性匹配，尚未实现 ADR 原文的 Qdrant 向量查重合并。
+
 ## 落点
 
 - 模块：`agency/{drive_tick,reflection,goal,offset}.py`, `scheduler/jobs.py`

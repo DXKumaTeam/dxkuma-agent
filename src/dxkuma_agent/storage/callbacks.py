@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
-from sqlalchemy import RowMapping, select, update
+from sqlalchemy import CursorResult, RowMapping, select, update
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import callback as cb_t
@@ -16,7 +17,12 @@ class SqlCallbacks:
         self._db = db
 
     async def add(
-        self, chat_id: str, *, content: str, source: str = "task_completion"
+        self,
+        chat_id: str,
+        *,
+        content: str,
+        source: str = "task_completion",
+        fire_at: datetime | None = None,
     ) -> str:
         callback_id = uuid.uuid4().hex
         async with self._db.session() as s:
@@ -26,10 +32,23 @@ class SqlCallbacks:
                     chat_id=chat_id,
                     kind=source,
                     payload={"content": content},
-                    fire_at=datetime.now(UTC),
+                    fire_at=fire_at or datetime.now(UTC),
                 )
             )
         return callback_id
+
+    async def cancel(self, callback_id: str, *, chat_id: str | None = None) -> bool:
+        async with self._db.session() as s:
+            stmt = (
+                update(cb_t)
+                .where(cb_t.c.id == callback_id)
+                .where(cb_t.c.state == "pending")
+                .values(state="cancelled")
+            )
+            if chat_id is not None:
+                stmt = stmt.where(cb_t.c.chat_id == chat_id)
+            result = cast("CursorResult[Any]", await s.execute(stmt))
+        return bool(result.rowcount)
 
     async def due(self, now: datetime) -> list[RowMapping]:
         async with self._db.session() as s:

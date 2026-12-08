@@ -65,6 +65,8 @@ class Settings:
     self_recall_per_minute: int = _int("DXKUMA_SELF_RECALL_PER_MINUTE", 10)
     edit_per_minute: int = _int("DXKUMA_EDIT_PER_MINUTE", 10)
     edit_max_per_message: int = _int("DXKUMA_EDIT_MAX_PER_MESSAGE", 3)
+    skill_list_limit: int = _int("DXKUMA_SKILL_LIST_LIMIT", 10)
+    skill_full_text_max_chars: int = _int("DXKUMA_SKILL_FULL_TEXT_MAX_CHARS", 1200)
     brake_layer1: int = _int("DXKUMA_BRAKE_LAYER1", 6)
     brake_layer2: int = _int("DXKUMA_BRAKE_LAYER2", 10)
     max_turns_safety: int = _int("DXKUMA_MAX_TURNS_SAFETY", 50)

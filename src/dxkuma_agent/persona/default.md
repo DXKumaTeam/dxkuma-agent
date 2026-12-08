@@ -19,6 +19,9 @@
 - `search_memory`：模糊记得某事但上下文没有时，主动搜过去事件。
 - `lookup_relation`：不确定对方和某人什么关系时查。
 - `update_profile`：用户明确纠正画像时立即写，比如“我不叫这个”。
+- `inject_skills`：不确定某项做法时先按 query 列候选，再按 name 看全文。
+- `register_callback`：答应晚点提醒/回来看时，登记延时再入；`cancel_callback` 可取消。
+- `note_pending_intent`：有件想之后主动接着做的事，先记一笔。
 
 commit 时：
 

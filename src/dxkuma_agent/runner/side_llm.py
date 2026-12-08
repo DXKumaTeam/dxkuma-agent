@@ -1,0 +1,97 @@
+"""无上下文/记忆的旁路 LLM 与 embedding（any-llm 直连 provider）。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from any_llm import acompletion, aembedding
+
+from dxkuma_agent.runner.sdk_text import RunText
+
+SIDE_SYSTEM = "你是离线批处理器，只按用户要求输出。"
+
+
+class AnyLlmSide:
+    """一次调用、无工具、无记忆；主回合仍由 Claude Agent SDK 驱动。"""
+
+    def __init__(
+        self,
+        *,
+        provider: str,
+        model: str,
+        api_base: str | None,
+        api_key: str | None,
+        timeout: float = 90.0,
+        max_tokens: int = 1024,
+    ) -> None:
+        self._provider = provider
+        self._model = model
+        self._api_base = api_base
+        self._api_key = api_key
+        self._timeout = timeout
+        self._max_tokens = max_tokens
+
+    async def _ask(
+        self, content: str | list[dict[str, Any]], model: str | None = None
+    ) -> RunText:
+        response = await acompletion(
+            model=model or self._model,
+            provider=self._provider,
+            api_base=self._api_base,
+            api_key=self._api_key,
+            messages=[
+                {"role": "system", "content": SIDE_SYSTEM},
+                {"role": "user", "content": content},
+            ],
+            max_tokens=self._max_tokens,
+            timeout=self._timeout,
+        )
+        text = response.choices[0].message.content or ""
+        usage = response.usage
+        tokens = getattr(usage, "total_tokens", 0) if usage else 0
+        return RunText(str(text), int(tokens or 0))
+
+    async def analyze(self, prompt: str) -> RunText:
+        return await self._ask(prompt)
+
+    async def judge(self, prompt: str) -> RunText:
+        return await self._ask(prompt)
+
+    async def analyze_image(self, prompt: str, url: str) -> RunText:
+        return await self._ask(_image_blocks(prompt, url))
+
+    async def describe(self, url: str, model: str) -> RunText:
+        prompt = "客观描述下面这张图，一两句中文，不要寒暄。"
+        return await self._ask(_image_blocks(prompt, url), model=model)
+
+
+def _image_blocks(prompt: str, url: str) -> list[dict[str, Any]]:
+    return [
+        {"type": "text", "text": prompt},
+        {"type": "image_url", "image_url": {"url": url}},
+    ]
+
+
+class AnyLlmEmbedder:
+    def __init__(
+        self,
+        *,
+        provider: str,
+        model: str,
+        api_base: str | None,
+        api_key: str | None,
+    ) -> None:
+        self._provider = provider
+        self._model = model
+        self._api_base = api_base
+        self._api_key = api_key
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        response = await aembedding(
+            model=self._model,
+            provider=self._provider,
+            api_base=self._api_base,
+            api_key=self._api_key,
+            inputs=texts,
+        )
+        return [list(item.embedding) for item in response.data]

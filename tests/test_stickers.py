@@ -183,3 +183,6 @@ def test_route_media() -> None:
     chain = [("a", {"audio"}), ("b", {"image"}), ("c", {"image"})]
     assert route([img], set(), chain) == ([], [(img, "b")], [])
     assert route([vid], set(), chain) == ([], [], [vid])
+    # 底物只支持文本与图像：语音/视频声明了原生也只降级
+    vid2 = MediaRef("video", "video/mp4", url="http://z")
+    assert route([vid2], {"video"}, [("vm", {"video"})]) == ([], [], [vid2])

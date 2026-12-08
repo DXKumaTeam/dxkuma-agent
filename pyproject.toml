@@ -8,6 +8,7 @@ license = { text = "AGPL-3.0-or-later" }
 authors = [{ name = "予纾", email = "yushu@srcz.one" }]
 dependencies = [
     "alembic>=1.20.1",
+    "any-llm-sdk>=1.57.0",
     "asyncpg>=0.32.0",
     "claude-agent-sdk>=0.2.190",
     "httpx2[http2]>=2.18.1",

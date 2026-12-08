@@ -17,7 +17,6 @@ from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
 from dxkuma_agent.config import SETTINGS
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.gating.minimal import MinimalGate
-from dxkuma_agent.memory.embedding import HttpEmbedder
 from dxkuma_agent.memory.media import sticker_refs
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.vectors import QdrantStore
@@ -40,6 +39,7 @@ from dxkuma_agent.runner.reflector_sdk import SdkReflector
 from dxkuma_agent.runner.round_config import RoundConfig
 from dxkuma_agent.runner.sandbox import enforce as enforce_sandbox
 from dxkuma_agent.runner.service import RoundService
+from dxkuma_agent.runner.side_llm import AnyLlmEmbedder, AnyLlmSide
 from dxkuma_agent.runner.sticker_learner import StickerLearner
 from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.ambient import SqlAmbient
@@ -70,7 +70,7 @@ logger = logging.getLogger(__name__)
 _service: RoundService | None = None
 _db: Database | None = None
 _vectors: QdrantStore | None = None
-_embedder: HttpEmbedder | None = None
+_embedder: AnyLlmEmbedder | None = None
 _gate: MinimalGate | None = None
 _cleanup_task: asyncio.Task | None = None
 _escalation_task: asyncio.Task | None = None
@@ -82,6 +82,7 @@ _delegator: Delegator | None = None
 _slow: SqlSlowInterrupt | None = None
 _status: SqlTyping | None = None
 _guardians: SqlGuardians | None = None
+_side: AnyLlmSide | None = None
 
 
 @driver.on_startup
@@ -89,7 +90,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
-    global _guardians
+    global _guardians, _side
     global _puller, _cost, _memory, _weights, _audit, _ambient, _affect
     global _delegator
     global _slow
@@ -104,12 +105,22 @@ async def _start() -> None:
     )
     await _vectors.ensure_collections()
     if SETTINGS.embedding_url:
-        _embedder = HttpEmbedder(
-            SETTINGS.embedding_url,
-            SETTINGS.embedding_model,
+        _embedder = AnyLlmEmbedder(
+            provider=SETTINGS.embedding_provider,
+            model=SETTINGS.embedding_model,
+            api_base=SETTINGS.embedding_url,
             api_key=SETTINGS.embedding_api_key,
-            timeout=SETTINGS.embedding_timeout,
         )
+    side_model = SETTINGS.side_model or SETTINGS.model
+    if side_model and SETTINGS.side_api_key:
+        _side = AnyLlmSide(
+            provider=SETTINGS.side_provider,
+            model=side_model,
+            api_base=SETTINGS.side_api_base,
+            api_key=SETTINGS.side_api_key,
+            timeout=SETTINGS.side_timeout,
+        )
+    side_reflector = _side or SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model)
     audit = SqlAudit(_db)
     _audit = audit
     _ambient = SqlAmbient(_db)
@@ -142,7 +153,7 @@ async def _start() -> None:
     )
     _learner = StickerLearner(
         _stickers,
-        SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model),
+        side_reflector,
         load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
         cost=_cost,
         concurrency=SETTINGS.sticker_learn_concurrency,
@@ -160,7 +171,7 @@ async def _start() -> None:
             system_prompt=PULL_PROMPT,
             tools=["Bash", "Read", "Write", "WebFetch", "Grep", "Glob"],
         ),
-        SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model),
+        side_reflector,
         load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
         interval_seconds=SETTINGS.cross_pull_interval_seconds,
         preemptible=SETTINGS.cross_pull_preemptible,
@@ -219,6 +230,7 @@ async def _start() -> None:
             for item in SETTINGS.multimodal_fallbacks
             if item.get("model")
         ],
+        side=_side,
         cost=_cost,
     )
     _weights = weights
@@ -425,11 +437,23 @@ async def _drive_loop() -> None:
 async def _reflection_loop() -> None:
     from dxkuma_agent.runner.context import load_persona
 
-    reflector = SdkReflector(
-        cc_bin=SETTINGS.cc_bin,
-        model=SETTINGS.reflection_model or SETTINGS.model,
-        sandbox=SETTINGS.sandbox,
+    reflection_model = (
+        SETTINGS.reflection_model or SETTINGS.side_model or SETTINGS.model
     )
+    if _side is not None and reflection_model:
+        reflector = AnyLlmSide(
+            provider=SETTINGS.side_provider,
+            model=reflection_model,
+            api_base=SETTINGS.side_api_base,
+            api_key=SETTINGS.side_api_key,
+            timeout=SETTINGS.side_timeout,
+        )
+    else:
+        reflector = SdkReflector(
+            cc_bin=SETTINGS.cc_bin,
+            model=reflection_model,
+            sandbox=SETTINGS.sandbox,
+        )
     loop = ReflectionLoop(
         _db,
         _drive,
@@ -494,7 +518,9 @@ async def _stop() -> None:
     if _vectors:
         await _vectors.close()
     if _embedder:
-        await _embedder.close()
+        close = getattr(_embedder, "close", None)
+        if close is not None:
+            await close()
     if _db:
         await _db.dispose()
 

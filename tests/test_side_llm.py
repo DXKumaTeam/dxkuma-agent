@@ -1,0 +1,47 @@
+from types import SimpleNamespace
+
+from dxkuma_agent.runner import side_llm
+
+
+def completion(content: str, tokens: int = 7):
+    async def fake(**kwargs):
+        fake.kwargs = kwargs
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
+            usage=SimpleNamespace(total_tokens=tokens),
+        )
+
+    return fake
+
+
+async def test_analyze_image_builds_blocks(monkeypatch) -> None:
+    fake = completion("一张图")
+    monkeypatch.setattr(side_llm, "acompletion", fake)
+    side = side_llm.AnyLlmSide(
+        provider="anthropic", model="m", api_base=None, api_key="k"
+    )
+    raw = await side.analyze_image("看", "http://x/a.png")
+    assert str(raw) == "一张图" and raw.tokens == 7
+    content = fake.kwargs["messages"][1]["content"]
+    assert content[1] == {"type": "image_url", "image_url": {"url": "http://x/a.png"}}
+
+
+async def test_describe_passes_model(monkeypatch) -> None:
+    fake = completion("描述")
+    monkeypatch.setattr(side_llm, "acompletion", fake)
+    side = side_llm.AnyLlmSide(
+        provider="anthropic", model="base", api_base=None, api_key="k"
+    )
+    await side.describe("http://x/a.png", "override")
+    assert fake.kwargs["model"] == "override"
+
+
+async def test_embed(monkeypatch) -> None:
+    async def fake(**kwargs):
+        return SimpleNamespace(data=[SimpleNamespace(embedding=[0.1, 0.2])])
+
+    monkeypatch.setattr(side_llm, "aembedding", fake)
+    emb = side_llm.AnyLlmEmbedder(
+        provider="openai", model="m", api_base=None, api_key="k"
+    )
+    assert await emb.embed(["x"]) == [[0.1, 0.2]]

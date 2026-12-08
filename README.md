@@ -15,8 +15,8 @@ uv run pytest -m "not contract and not integration"
 uv run ruff check .
 ```
 
-- 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`；视觉用例需另设 `DXKUMA_VISION_MODEL`
-  或 `DXKUMA_MULTIMODAL_MODEL`，网关不支持视觉时 xfail。
+- 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`；视觉用例另需 `DXKUMA_SIDE_MODEL`
+  （旁路 any-llm），网关不支持视觉时 xfail。
 - 集成：需真实 Postgres／Qdrant；`DXKUMA_TEST_PG_DSN`、`DXKUMA_TEST_QDRANT_URL` 指向测试实例后
   `uv run pytest -m integration`。CI 起服务双跑。
 
@@ -26,14 +26,20 @@ uv run ruff check .
 - 外置 Postgres／Qdrant
 - `DXKUMA_CC_BIN` 指向可执行文件（默认 `claude`）
 - 运行时 `ANTHROPIC_BASE_URL`／`apiKeyHelper`
-- embedding：`DXKUMA_EMBEDDING_URL`（OpenAI 兼容 `/embeddings`；未设则 embed 阶段空过）、
-  `DXKUMA_EMBEDDING_MODEL`、`DXKUMA_EMBEDDING_API_KEY`、`DXKUMA_EMBEDDING_DIM`（建库冻结）
+- embedding（any-llm）：`DXKUMA_EMBEDDING_URL`（api_base；未设则 embed 阶段空过）、
+  `DXKUMA_EMBEDDING_PROVIDER`（默认 openai）、`DXKUMA_EMBEDDING_MODEL`、
+  `DXKUMA_EMBEDDING_API_KEY`、`DXKUMA_EMBEDDING_DIM`（建库冻结）
+- 无上下文/记忆旁路（any-llm）：`DXKUMA_SIDE_PROVIDER`（默认 anthropic）、`DXKUMA_SIDE_MODEL`、
+  `DXKUMA_SIDE_API_BASE`（默认取 `ANTHROPIC_BASE_URL`）、`DXKUMA_SIDE_API_KEY`
+  （默认取 `ANTHROPIC_AUTH_TOKEN`/`CC_ANTHROPIC_AUTH_TOKEN`）、`DXKUMA_SIDE_TIMEOUT`；
+  用于 embedding、媒体描述、贴纸识别、反思/漂移判断，主回合仍由 Claude Agent SDK 驱动。
 - 召回/快照：`DXKUMA_RECALL_WEIGHT_RECENCY|IMPORTANCE|RELEVANCE|MOOD`、
   `DXKUMA_RECALL_HALF_LIFE_SECONDS`、`DXKUMA_RECALL_TOP_K`、`DXKUMA_SNAPSHOT_MAX_CHARS`
 - 画像遗忘：`DXKUMA_PROFILE_RETENTION_THRESHOLD`（默认 0＝关闭）与半衰期
 - `DXKUMA_PERSONA_LORE`：JSON 数组，`{trigger_keywords, content, priority}`
-- 多模态：`DXKUMA_MODEL_MEDIA_KINDS`（主模型原生 kind）、`DXKUMA_MULTIMODAL_FALLBACKS`
-  （JSON 有序 `[{model,kinds}]`，逐条描述兜底）；旧 `DXKUMA_MULTIMODAL_MODEL` /
+- 多模态：底物只支持文本与图像，语音/视频恒走文本占位；`DXKUMA_MODEL_MEDIA_KINDS`
+  （主模型原生 kind，实际只认 image）、`DXKUMA_MULTIMODAL_FALLBACKS`
+  （JSON 有序 `[{model,kinds}]`，逐条描述兜底，同样仅 image）；旧 `DXKUMA_MULTIMODAL_MODEL` /
   `DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS` 作为单条兜底兼容。
 - 管理/护栏：`DXKUMA_ADMIN_IDS`（逗号分隔的初始监护人 QQ，仅名单为空时播种；两侧都空则任何人可管理，用 `/admin add|remove` 增删）、
   `DXKUMA_DECISION_SNAPSHOT_RETAIN_PER_CHAT`（默认 50）、`DXKUMA_AUDIT_EXPORT_DIR`（默认 `data/audit`）、

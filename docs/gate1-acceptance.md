@@ -27,4 +27,4 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
 ## 未完成
 
 - 真实 QQ 冒烟（与门 0 同一开放项）。
-- 真实 embedding 服务未接入验证（OpenAI 兼容 HTTP 实现已就绪，本机无可用 embedding 模型）。
+- 真实 embedding 服务未接入验证（any-llm `aembedding` 实现已就绪，本机无可用 embedding 模型）。

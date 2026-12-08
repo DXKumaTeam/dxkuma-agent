@@ -71,11 +71,26 @@ class Settings:
     )
     embedding_dim: int = _int("DXKUMA_EMBEDDING_DIM", 1536)
     embedding_url: str | None = os.environ.get("DXKUMA_EMBEDDING_URL") or None
+    embedding_provider: str = os.environ.get("DXKUMA_EMBEDDING_PROVIDER", "openai")
     embedding_model: str = os.environ.get(
         "DXKUMA_EMBEDDING_MODEL", "text-embedding-3-small"
     )
     embedding_api_key: str | None = os.environ.get("DXKUMA_EMBEDDING_API_KEY") or None
     embedding_timeout: float = _float("DXKUMA_EMBEDDING_TIMEOUT", 20.0)
+    side_provider: str = os.environ.get("DXKUMA_SIDE_PROVIDER", "anthropic")
+    side_model: str | None = os.environ.get("DXKUMA_SIDE_MODEL") or None
+    side_api_base: str | None = (
+        os.environ.get("DXKUMA_SIDE_API_BASE")
+        or os.environ.get("ANTHROPIC_BASE_URL")
+        or None
+    )
+    side_api_key: str | None = (
+        os.environ.get("DXKUMA_SIDE_API_KEY")
+        or os.environ.get("ANTHROPIC_AUTH_TOKEN")
+        or os.environ.get("CC_ANTHROPIC_AUTH_TOKEN")
+        or None
+    )
+    side_timeout: float = _float("DXKUMA_SIDE_TIMEOUT", 90.0)
     recall_weight_recency: float = _float("DXKUMA_RECALL_WEIGHT_RECENCY", 0.3)
     recall_weight_importance: float = _float("DXKUMA_RECALL_WEIGHT_IMPORTANCE", 0.3)
     recall_weight_relevance: float = _float("DXKUMA_RECALL_WEIGHT_RELEVANCE", 0.4)

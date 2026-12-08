@@ -303,6 +303,16 @@ reaction 共用同一套目录发现契约，`synthesize` 只管合成本身，�
 [ADR-0013](0013-crash-recovery-and-side-effect-contract.md)「更新（2026-08-18，issue #108 grill
 Q7）」，本节不重复。
 
+## 更新（2026-12-08）：any-llm 以“无上下文旁路”身份重新引入
+
+主回合仍是 Claude Agent SDK（工具/钩子/沙盒依赖它），但**无上下文、无记忆的一次性调用**回到
+ADR 原决策的 any-llm：embedding、媒体描述、贴纸识别、反思/漂移判断。边界口径：只有既不带
+对话上下文也不碰记忆的调用才算旁路；委托/拉取这类带任务上下文与工具循环的仍走 SDK。
+
+- 依赖 `any-llm-sdk`（bare，经 `any_llm.acompletion`/`aembedding`），provider 由
+  `DXKUMA_SIDE_*`/`DXKUMA_EMBEDDING_*` 配置；未配置 side 时回退既有 SdkReflector。
+- 旁路调用仍按池计次/计 token，并受对应成本上限约束。
+
 ## 底物差异（本仓）
 - 保留 Postgres/Qdrant/embedding 维度冻结/TTS 可选/三层阈值治理。
 - any-llm 与 `on_command` 作废：模型由 SDK 选项指定，命令由 alconna 解析。

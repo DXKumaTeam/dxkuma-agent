@@ -72,6 +72,7 @@ class SdkRoundExecutor:
         fallback_model: str | None = None,
         fallback_media_kinds: set[str] | None = None,
         fallback_chain: list[tuple[str, set[str]]] | None = None,
+        side: Any = None,
         cost: Any = None,
     ) -> None:
         self._sender_for = sender_for
@@ -97,6 +98,7 @@ class SdkRoundExecutor:
         self._fallbacks = fallback_chain or (
             [(fallback_model, self._fallback_kinds)] if fallback_model else []
         )
+        self._side = side
         self._cost = cost
 
     async def execute(
@@ -843,6 +845,8 @@ class SdkRoundExecutor:
 
     async def _describe(self, media: list, model: str) -> str:
         """兜底模型旁路：只描述媒体，不驱动对话。"""
+        if self._side is not None and media and media[0].url:
+            return await self._side.describe(media[0].url, model)
         items: list[dict[str, Any]] = [
             {"type": "text", "text": "客观描述下面这些媒体内容，一两句中文，不要寒暄。"}
         ]

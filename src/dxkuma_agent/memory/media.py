@@ -26,20 +26,23 @@ def route(
 ) -> tuple[list, list[tuple[Any, str]], list]:
     """逐条 kind 路由：返回 (原生附带, [(需兜底描述, 模型)], 只能文本占位)。
 
+    底物（Claude Code / Messages API）只吃文本与图像，因此只有 image 可能原生或描述，
     fallbacks 按声明顺序取第一个支持该 kind 的模型。
     """
     native: list = []
     describe: list[tuple[Any, str]] = []
     placeholder: list = []
     for m in media:
-        if m.kind in main_kinds:
-            native.append(m)
-            continue
-        model = next((name for name, kinds in fallbacks if m.kind in kinds), None)
-        if model:
-            describe.append((m, model))
-        else:
+        if m.kind != "image":
             placeholder.append(m)
+        elif m.kind in main_kinds:
+            native.append(m)
+        else:
+            model = next((name for name, kinds in fallbacks if m.kind in kinds), None)
+            if model:
+                describe.append((m, model))
+            else:
+                placeholder.append(m)
     return native, describe, placeholder
 
 

@@ -15,8 +15,8 @@ uv run pytest -m "not contract and not integration"
 uv run ruff check .
 ```
 
-- 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`；视觉用例另需 `DXKUMA_SIDE_MODEL`
-  （旁路 any-llm），网关不支持视觉时 xfail。
+- 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`；旁路用例另需 `DXKUMA_SIDE_MODEL`，
+  embedding 契约另需 `DXKUMA_EMBEDDING_URL`/`KEY`，视觉网关不支持时 xfail。
 - 集成：需真实 Postgres／Qdrant；`DXKUMA_TEST_PG_DSN`、`DXKUMA_TEST_QDRANT_URL` 指向测试实例后
   `uv run pytest -m integration`。CI 起服务双跑。
 

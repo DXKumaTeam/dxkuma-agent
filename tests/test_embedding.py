@@ -7,7 +7,6 @@ from dxkuma_agent.memory.commit import (
     KnowledgeEntry,
     SentEntry,
 )
-from dxkuma_agent.memory.embedding import EmbedError, HttpEmbedder
 from dxkuma_agent.memory.ingest import embed_commit
 
 
@@ -88,50 +87,3 @@ async def test_empty_payload_no_calls() -> None:
         == 0
     )
     assert emb.calls == []
-
-
-class Resp:
-    def __init__(self, status: int, body: dict) -> None:
-        self.status_code = status
-        self._body = body
-        self.text = str(body)
-
-    def json(self) -> dict:
-        return self._body
-
-
-class Client:
-    def __init__(self, resp: Resp) -> None:
-        self.resp = resp
-
-    async def post(self, *a, **kw) -> Resp:
-        return self.resp
-
-
-async def test_http_embedder_orders_by_index() -> None:
-    e = HttpEmbedder("http://x/v1", "m")
-    e._client = Client(
-        Resp(
-            200,
-            {"data": [{"index": 1, "embedding": [2]}, {"index": 0, "embedding": [1]}]},
-        )
-    )
-    assert await e.embed(["a", "b"]) == [[1], [2]]
-
-
-async def test_http_embedder_errors() -> None:
-    e = HttpEmbedder("http://x/v1", "m")
-    e._client = Client(Resp(500, {}))
-    try:
-        await e.embed(["a"])
-    except EmbedError as exc:
-        assert "500" in str(exc)
-    else:
-        raise AssertionError("未抛错")
-    e._client = Client(Resp(200, {"data": []}))
-    try:
-        await e.embed(["a"])
-    except EmbedError:
-        pass
-    else:
-        raise AssertionError("未抛错")

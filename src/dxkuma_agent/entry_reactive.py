@@ -11,6 +11,7 @@ from typing import Any
 from nonebot import get_driver, on_command, on_message, on_notice
 from nonebot.adapters import Event
 from nonebot.adapters.onebot.v11 import Bot
+from nonebot.internal.matcher import Matcher
 
 from dxkuma_agent.adapters.onebot11 import CAPABILITIES, OneBot11Sender
 from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
@@ -64,6 +65,7 @@ from dxkuma_agent.storage.skills import SqlSkills
 from dxkuma_agent.storage.slow_interrupt import SqlSlowInterrupt
 from dxkuma_agent.storage.status import SqlTyping
 from dxkuma_agent.storage.stickers import SqlStickers
+from dxkuma_agent.storage.trial import SqlTrialWhitelist
 
 driver = get_driver()
 logger = logging.getLogger(__name__)
@@ -82,6 +84,7 @@ _delegator: Delegator | None = None
 _slow: SqlSlowInterrupt | None = None
 _status: SqlTyping | None = None
 _guardians: SqlGuardians | None = None
+_trial: SqlTrialWhitelist | None = None
 _side: AnyLlmSide | None = None
 _offsets: SqlOffset | None = None
 _decisions: SqlDecisions | None = None
@@ -105,6 +108,7 @@ async def _start() -> None:
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
     global _guardians, _side
+    global _trial
     global _puller, _cost, _memory, _weights, _audit, _ambient, _affect
     global _delegator
     global _slow
@@ -156,6 +160,7 @@ async def _start() -> None:
     _affect = SqlAffect(_db)
     _guardians = SqlGuardians(_db)
     await _guardians.seed(SETTINGS.admin_ids.split(","))
+    _trial = SqlTrialWhitelist(_db)
     jobs = SqlIngestJobs(_db)
     memory = SqlMemory(_db, _vectors)
     _memory = memory
@@ -570,6 +575,8 @@ async def _stop() -> None:
 
 matcher = on_message(priority=10)
 notice = on_notice(priority=10)
+trial_message_gate = on_message(priority=1, block=False)
+trial_notice_gate = on_notice(priority=1, block=False)
 forget_cmd = on_command("forget", priority=5)
 why_cmd = on_command("why", priority=5)
 setsticker_cmd = on_command("setsticker", priority=5)
@@ -578,6 +585,7 @@ cost_cmd = on_command("cost", priority=5)
 why_query_cmd = on_command("why_query", priority=5)
 audit_cmd = on_command("audit", priority=5)
 admin_cmd = on_command("admin", priority=5)
+trial_cmd = on_command("trial", priority=5)
 revoke_cmd = on_command("revoke", priority=5)
 slow_cmd = on_command("setslowinterrupt", priority=5)
 
@@ -609,6 +617,62 @@ async def _is_group_admin(bot: Bot, group_id: str, user_id: str) -> bool:
     except Exception:
         return False
     return str((info or {}).get("role", "")) in {"admin", "owner"}
+
+
+def _event_chat(event: Event) -> ChatKey | None:
+    raw = event.model_dump()
+    actor = str(raw.get("user_id") or "")
+    if not actor:
+        return None
+    group_id = raw.get("group_id")
+    scope = Scope.GROUP if group_id else Scope.PRIVATE
+    return ChatKey("onebot12", scope, str(group_id or actor))
+
+
+async def _trial_allows(chat: ChatKey, sender_id: str) -> bool:
+    """测试模式关闭时全放行；开启时只放行管理员私聊与白名单会话。"""
+    if not SETTINGS.trial_mode:
+        return True
+    if chat.scope is Scope.PRIVATE and await _is_admin(sender_id):
+        return True
+    if _trial is None:
+        return False
+    return await _trial.exists(str(chat))
+
+
+def _parse_trial_target(tokens: list[str]) -> str | None:
+    if len(tokens) == 1 and tokens[0].count(":") >= 2:
+        try:
+            chat = ChatKey.parse(tokens[0])
+        except ValueError:
+            return None
+        return str(chat) if chat.native_id.isdigit() else None
+    if len(tokens) == 2 and tokens[0] in {"group", "private"}:
+        scope, native_id = tokens
+        if native_id.isdigit() and len(native_id) <= 32:
+            return f"onebot12:{scope}:{native_id}"
+    return None
+
+
+@trial_message_gate.handle()
+async def _gate_trial_message(bot: Bot, event: Event, matcher: Matcher) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None or await _trial_allows(inbound.chat, inbound.sender_id):
+        return
+    matcher.stop_propagation()
+    await matcher.finish()
+
+
+@trial_notice_gate.handle()
+async def _gate_trial_notice(bot: Bot, event: Event, matcher: Matcher) -> None:
+    chat = _event_chat(event)
+    if chat is None:
+        return
+    actor = str(event.model_dump().get("user_id") or "")
+    if await _trial_allows(chat, actor):
+        return
+    matcher.stop_propagation()
+    await matcher.finish()
 
 
 async def _ambient_beat(chat_id: str) -> None:
@@ -928,6 +992,48 @@ async def _on_admin(bot: Bot, event: Event) -> None:
     await admin_cmd.finish("已移除。" if removed else "本来就不在名单里。")
 
 
+@trial_cmd.handle()
+async def _on_trial(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE:
+        await trial_cmd.finish("私聊里发 /trial 才有效。")
+    if _trial is None or _audit is None:
+        await trial_cmd.finish("还没准备好。")
+    if not await _is_admin(inbound.sender_id):
+        await trial_cmd.finish("只有监护人能改白名单。")
+    parts = event.get_plaintext().strip().split()
+    sub = parts[1].lower() if len(parts) > 1 else "list"
+    if sub == "list":
+        items = await _trial.all()
+        lines = [
+            f"测试模式：{'开' if SETTINGS.trial_mode else '关'}（DXKUMA_TRIAL_MODE）。"
+            f"白名单 {len(items)} 个。"
+        ]
+        lines.extend(items[:50])
+        if not SETTINGS.trial_mode:
+            lines.append("当前未启用；名单先保留。")
+        lines.append(
+            "用法：/trial [list|add group <群号>|add private <qq>|"
+            "add <platform:scope:id>|remove ...]"
+        )
+        await trial_cmd.finish("\n".join(lines))
+    target = _parse_trial_target(parts[2:])
+    if sub not in {"add", "remove"} or target is None:
+        await trial_cmd.finish(
+            "用法：/trial add group <群号> | add private <qq> | "
+            "add <platform:scope:id> | remove <同上>"
+        )
+    if sub == "add":
+        await _trial.add(target)
+        await _audit.write("trial_added", chat_id=target, by=inbound.sender_id)
+        await trial_cmd.finish(f"已加入测试白名单：{target}")
+    removed = await _trial.remove(target)
+    await _audit.write("trial_removed", chat_id=target, by=inbound.sender_id)
+    await trial_cmd.finish("已移除。" if removed else "本来就不在名单里。")
+
+
 @notice.handle()
 async def _on_notice(bot: Bot, event: Event) -> None:
     if _service is None:
@@ -997,7 +1103,7 @@ async def _on_notice(bot: Bot, event: Event) -> None:
 async def _on_message(bot: Bot, event: Event) -> None:
     if _service is None:
         return
-    if event.get_plaintext().strip().startswith("/forget"):
+    if event.get_plaintext().strip().startswith(("/forget", "/trial")):
         return
     inbound = normalize(to_onebot12(event))
     if inbound is None:

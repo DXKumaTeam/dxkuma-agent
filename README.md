@@ -3,7 +3,7 @@
 以旧规格重建的 nonebot2 harness，Claude Agent SDK 的回合为运行底物。
 
 - **设计**：[`docs/design.md`](docs/design.md)（验收基准）
-- **ADR**：[`docs/adr/README.md`](docs/adr/README.md)（保留 16／改形 13／重写 1／作废 2／新增 1）
+- **ADR**：[`docs/adr/README.md`](docs/adr/README.md)（保留 16／改形 13／重写 1／作废 2／新增 2）
 - **可执行契约（reef）**：[`docs/contract-cli.md`](docs/contract-cli.md)
 - **状态**：门 0 骨架验收通过（真机 QQ 待接入）；见 [`docs/gate0-acceptance.md`](docs/gate0-acceptance.md)
 
@@ -63,6 +63,8 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
   （JSON 有序 `[{model,kinds}]`，逐条描述兜底，同样仅 image）；旧 `DXKUMA_MULTIMODAL_MODEL` /
   `DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS` 作为单条兜底兼容。
 - 管理/护栏：`DXKUMA_ADMIN_IDS`（逗号分隔的初始监护人 QQ，仅名单为空时播种；两侧都空则任何人可管理，用 `/admin add|remove` 增删）、
+  `DXKUMA_TRIAL_MODE`（默认关；开启后只放行管理员私聊与 `/trial add` 加入的会话，
+  其余消息与 notice 静默丢弃，见 [ADR-0034](docs/adr/0034-trial-session-gate.md)）、
   `DXKUMA_DECISION_SNAPSHOT_RETAIN_PER_CHAT`（默认 50）、`DXKUMA_AUDIT_EXPORT_DIR`（默认 `data/audit`）、
   `DXKUMA_DELEGATE_ENABLED`（默认开）、
   `DXKUMA_COST_CAP_REPLY|PROACTIVE|REFLECTION|MULTIMODAL|EMBEDDING|DELEGATE`（上限按“次数 + tokens/1000”点数比较，0 为无限）、

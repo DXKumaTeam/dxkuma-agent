@@ -18,6 +18,8 @@
   - 生产形状：`DXKUMA_ENV=prod`，起 PG/Qdrant，先 `uv run alembic upgrade head`，
     设 `DXKUMA_PG_DSN`/`DXKUMA_QDRANT_URL`。
 - [ ] 单实例运行：SQLite 后端不要多进程共享同一 `data/`。
+- [ ] 开测试期闸门：`DXKUMA_TRIAL_MODE=1`；启动后用管理员私聊 `/trial add group <测试群号>`
+  放行测试群。未放行的群与陌生人私聊应完全静默（命令也不响应）。
 
 ## 1. 启动配置
 
@@ -29,6 +31,7 @@ HOST=127.0.0.1
 PORT=8080
 ONEBOT_V11_ACCESS_TOKEN=<随机长串>
 DXKUMA_ADMIN_IDS=<管理员QQ>
+DXKUMA_TRIAL_MODE=1
 DXKUMA_CC_BIN=claude
 # 可选：SIDE / EMBEDDING / DXKUMA_ENV=prod + PG/QDRANT
 ```
@@ -48,7 +51,8 @@ HTTP 端口可访问。失败信号：403（token 不符）、1008 Missing X-Sel
 
 | # | 操作 | 通过信号 | 失败/记录点 |
 |---|---|---|---|
-| 1 | 私聊发“你好” | 有已读延迟与 typing 后回复；`action`/`archive` 有落库 | 墙钟 120s 内无回复 |
+| 0 | 管理员私聊 `/trial add group <测试群>`；再用未放行群发 @、陌生人私聊发“你好” | 白名单群与管理员私聊响应；未放行会话静默 | 未放行也响应；管理员命令被挡 |
+| 1 | 管理员私聊发“你好” | 有已读延迟与 typing 后回复；`action`/`archive` 有落库 | 墙钟 120s 内无回复 |
 | 2 | 同一私聊连发两条 | 防抖合并为一批，回复引用最新 | 两次独立回合 |
 | 3 | 回复 bot 的上一条消息 | 正常再入；`quote_message_id` 指向该条 | 引用丢失 |
 | 4 | 群内 @bot | 正常回复；群消息进入上下文 | 无响应或自消息回环 |

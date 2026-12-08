@@ -213,6 +213,7 @@ class Settings:
     )
     personality: str = os.environ.get("DXKUMA_PERSONALITY", "default")
     admin_ids: str = os.environ.get("DXKUMA_ADMIN_IDS", "")
+    trial_mode: bool = os.environ.get("DXKUMA_TRIAL_MODE", "0") != "0"
     audit_export_dir: str = os.environ.get("DXKUMA_AUDIT_EXPORT_DIR", "data/audit")
     delegate_enabled: bool = os.environ.get("DXKUMA_DELEGATE_ENABLED", "1") != "0"
     delegate_max_rounds: int = _int("DXKUMA_DELEGATE_MAX_ROUNDS", 10)

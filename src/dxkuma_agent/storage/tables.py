@@ -480,6 +480,13 @@ guardian = Table(
     _created(),
 )
 
+trial_whitelist = Table(
+    "trial_whitelist",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    _created(),
+)
+
 reflection_state = Table(
     "reflection_state",
     metadata,

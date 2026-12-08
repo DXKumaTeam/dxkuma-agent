@@ -26,6 +26,7 @@ from dxkuma_agent.ops.audit_view import render_jsonl
 from dxkuma_agent.ops.cost import render as render_cost
 from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.ops.why_query import render as render_why_query
+from dxkuma_agent.ops.why_query import render_offline
 from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
 from dxkuma_agent.runner.callback_scan import scan as scan_callbacks
@@ -705,13 +706,21 @@ async def _on_why_query(bot: Bot, event: Event) -> None:
         return
     if inbound.chat.scope is not Scope.PRIVATE:
         await why_query_cmd.finish("私聊里发 /why_query 才有效。")
-    if _memory is None or _embedder is None or _weights is None or _service is None:
+    if _memory is None or _weights is None or _service is None:
         await why_query_cmd.finish("检索还没准备好。")
     tail = event.get_plaintext().strip()
     tail = tail.split(maxsplit=1)[1] if len(tail.split(maxsplit=1)) > 1 else ""
     if not tail:
         await why_query_cmd.finish("用法：/why_query <query> [@valence,energy]")
     query, _, mood_raw = tail.partition(" @")
+    if _embedder is None:
+        rows = await _memory.search_text(
+            inbound.chat,
+            inbound.sender_id,
+            query,
+            pool=SETTINGS.recall_candidate_pool,
+        )
+        await why_query_cmd.finish(render_offline(rows))
     mood = None
     if mood_raw:
         try:
@@ -730,7 +739,13 @@ async def _on_why_query(bot: Bot, event: Event) -> None:
     try:
         vector = (await _embedder.embed([query[:200]]))[0]
     except Exception:
-        await why_query_cmd.finish("embedding 暂时不可用。")
+        rows = await _memory.search_text(
+            inbound.chat,
+            inbound.sender_id,
+            query,
+            pool=SETTINGS.recall_candidate_pool,
+        )
+        await why_query_cmd.finish(render_offline(rows))
     rows = await _memory.explain_recall(
         inbound.chat,
         inbound.sender_id,

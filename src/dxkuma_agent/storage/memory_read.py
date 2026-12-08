@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.recall import (
@@ -347,6 +347,45 @@ class SqlMemory:
                 }
             )
         out.sort(key=lambda x: -x["total"])
+        return out
+
+    async def search_text(
+        self,
+        chat: ChatKey,
+        actor_id: str,
+        query: str,
+        *,
+        pool: int = 20,
+    ) -> list[dict]:
+        """无 embedding 的离线回退：按空白切词做 description 字面匹配。"""
+        terms = [t for t in query.split() if t][:5]
+        if not terms:
+            return []
+        pattern = or_(*(event_t.c.description.ilike(f"%{t}%") for t in terms))
+        async with self._db.session() as s:
+            rows = (
+                await s.execute(
+                    select(event_t)
+                    .where(pattern)
+                    .where(event_t.c.archived.is_(False))
+                    .order_by(event_t.c.occurred_at.desc())
+                    .limit(pool * 2)
+                )
+            ).all()
+        out = []
+        for row in rows:
+            e = _event(row)
+            if not is_visible(e, chat, actor_id):
+                continue
+            out.append(
+                {
+                    "id": e.id,
+                    "description": e.description,
+                    "occurred_at": e.occurred_at,
+                }
+            )
+            if len(out) >= pool:
+                break
         return out
 
     async def last_interaction(self, user_id: str) -> datetime | None:

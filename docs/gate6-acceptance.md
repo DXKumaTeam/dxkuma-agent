@@ -7,7 +7,7 @@
 六池成本记账与查询：`/cost` 私聊只读汇总、`delegate` 池超限拒绝、`reflection`/`reply`/`proactive`
 计数与 token 用量、30 天与 `/forget` 清理。上限口径为“点数”（1 次 = 1 点，1k tokens = 1 点）。`/why_query` 假设性
 检索：给定 query 与可选模拟情感坐标，召回候选并展示 recency/importance/relevance/mood 分维度
-得分（不产生回合）。沙盒配置 fail-closed：启动前校验，`enabled+failIfUnavailable` 下缺网络
+得分与 id（不产生回合）；无 embedding 时回退字面匹配。沙盒配置 fail-closed：启动前校验，`enabled+failIfUnavailable` 下缺网络
 白名单/未开 strict 直接拒绝启动，非致命问题按列表返回。reef 契约入口：套件本身已按
 `DXKUMA_CC_BIN` 可切换，新增 `scripts/contract_both.py` 双跑与 CI 条件 reef job（二进制缺失
 如实跳过）。`/audit` 私聊只读最近审计摘要（默认 50，夹 1–200），支持 `chat=`/`kind=`
@@ -36,7 +36,8 @@
 - `/audit` 只私聊、只读、按时间倒序；payload 截 120 字；可按 `chat=`/`kind=` 过滤，
   `export` 把同样过滤结果写成 JSONL 到本地目录；审计仍 30 天清理、绝不进模型上下文。
 - `/why_query` 只私聊；query 截 200 字；`@valence,energy` 可显式给坐标，缺省取当前有效情感态；
-  可见性过滤与正式召回同源；只读 top 10，不改任何状态。
+  可见性过滤与正式召回同源；只读 top 10，不改任何状态。无 embedding 时按空白切词做
+  description 字面匹配（同样过可见性），并明确标注是离线回退。
 
 ## 未完成
 
@@ -46,4 +47,4 @@
 - 沙盒只在配置层 fail-closed，未在 Linux 目标机实测；Windows 无能力位，已知会在回合内报错。
 - reef 未实测：缺二进制；CI job 只在 workflow_dispatch 且找不到二进制时静默跳过。
 - embedding 无 token usage 上报，只按调用计次；turn 超时时已拿到的 usage 仍会入账。
-- `/why_query` 无 embedding 时不可用，未给离线回退；不展示候选 id。
+- `/why_query` 无 embedding 或调用失败时回退到字面匹配；在线/离线候选都展示 id。

@@ -114,6 +114,7 @@ def service(
     offsets=None,
     slow=None,
     slow_window: float = 120.0,
+    slow_max_per_window: int = 3,
     status=None,
 ) -> tuple[RoundService, MemoryAudit]:
     audit = MemoryAudit()
@@ -146,6 +147,7 @@ def service(
                 read_delay_ceiling_group=20,
                 read_delay_ceiling_cold=5,
                 slow_window=slow_window,
+                slow_max_per_window=slow_max_per_window,
             ),
         ),
         audit,

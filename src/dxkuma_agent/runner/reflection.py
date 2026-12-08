@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from dxkuma_agent.memory.write import write_chat_profile
+from dxkuma_agent.ops.audit import AuditSink
 from dxkuma_agent.reflection.offset import hit_rate
 from dxkuma_agent.reflection.parse import (
     Lesson,
@@ -46,6 +47,7 @@ class ReflectionLoop:
         offset_floor: float = -0.2,
         offset_ceiling: float = 0.3,
         cost=None,
+        audit: AuditSink | None = None,
     ) -> None:
         self._db = db
         self._drive = drive
@@ -60,6 +62,11 @@ class ReflectionLoop:
         self._floor = offset_floor
         self._ceiling = offset_ceiling
         self._cost = cost
+        self._audit = audit
+
+    async def _audit_write(self, kind: str, **fields) -> None:
+        if self._audit is not None:
+            await self._audit.write(kind, **fields)
 
     async def _judge(self, lesson: Lesson) -> tuple[bool, str, bool]:
         """返回 (放行, 理由, 判断调用是否失败)。"""
@@ -130,12 +137,18 @@ class ReflectionLoop:
                     kind="reflection_error",
                     payload={"error": str(exc)},
                 )
+                await self._audit_write(
+                    "reflection_error", chat_id=chat_id, error=str(exc)
+                )
                 continue
             except Exception as exc:
                 await self._decisions.write(
                     chat_id,
                     kind="reflection_error",
                     payload={"error": type(exc).__name__},
+                )
+                await self._audit_write(
+                    "reflection_error", chat_id=chat_id, error=type(exc).__name__
                 )
                 continue
             for lesson in lessons:
@@ -151,6 +164,14 @@ class ReflectionLoop:
                             "reason": reason,
                             "judge_failed": failed,
                         },
+                    )
+                    await self._audit_write(
+                        "drift_veto",
+                        chat_id=chat_id,
+                        lesson=lesson.kind,
+                        name=lesson.name,
+                        reason=reason,
+                        judge_failed=failed,
                     )
                     continue
                 await self._commit(chat_id, lesson, rows[-1]["round_id"])

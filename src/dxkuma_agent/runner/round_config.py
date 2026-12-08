@@ -45,5 +45,6 @@ class RoundConfig:
     slow_peak_boost: float = 0.1
     slow_half_life: float = 60.0
     slow_window: float = 120.0
+    slow_max_per_window: int = 3
     typing_ttl: float = 10.0
     online_ratio: float = 0.2

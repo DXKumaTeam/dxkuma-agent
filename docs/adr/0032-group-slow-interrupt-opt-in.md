@@ -144,6 +144,11 @@ issue #159（PR #168，已合并入 main）落地时对本文件"留给实现票
 **处置：与 [ADR-0024](0024-learned-stickers.md) 贴纸学习的同类问题一并排期，给这类氛围性触发源
 统一加阶性节流/优先级机制，追踪于 [issue #180](https://code.srcz.one/ProjectKuma/arise/issues/180)。**
 
+## 更新（2026-12-08）：burst 节流落地
+
+`DXKUMA_SLOW_INTERRUPT_MAX_PER_WINDOW`（默认 3，0＝不限）按 chat 记录当前能量窗内已放行次数，
+超限的消息直接不触发。与 @ 提问共享沉默预算的分池部分未动，issue #180 该半仍开放。
+
 ## 底物差异（本仓）
 - per-chat opt-in、能量窗、tier-1 恒开、群管理员判定、过后即焚不变。
 - 窗口由调度器维护，接话续期。

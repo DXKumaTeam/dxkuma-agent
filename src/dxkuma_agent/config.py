@@ -185,6 +185,11 @@ class Settings:
     read_status: bool = os.environ.get("DXKUMA_READ_STATUS", "1") != "0"
     typing_status_ttl_seconds: float = _float("DXKUMA_TYPING_STATUS_TTL_SECONDS", 10.0)
     online_reconnect_ratio: float = _float("DXKUMA_ONLINE_RECONNECT_RATIO", 0.2)
+    sticker_learn_concurrency: int = _int("DXKUMA_STICKER_LEARN_CONCURRENCY", 2)
+    sticker_learn_per_minute: int = _int("DXKUMA_STICKER_LEARN_PER_MINUTE", 20)
+    slow_interrupt_max_per_window: int = _int(
+        "DXKUMA_SLOW_INTERRUPT_MAX_PER_WINDOW", 3
+    )
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)

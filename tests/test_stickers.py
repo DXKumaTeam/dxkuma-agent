@@ -36,6 +36,20 @@ class Costs:
         self.pools.append(pool)
 
 
+class SlowFake(Fake):
+    def __init__(self):
+        super().__init__()
+        self.inflight = 0
+        self.peak = 0
+
+    async def analyze(self, prompt: str) -> str:
+        self.inflight += 1
+        self.peak = max(self.peak, self.inflight)
+        await asyncio.sleep(0.01)
+        self.inflight -= 1
+        return await super().analyze(prompt)
+
+
 @pytest.fixture
 async def store() -> SqlStickers:
     db = Database("sqlite+aiosqlite://")
@@ -100,6 +114,31 @@ def test_render_media_lines() -> None:
     assert "[图片] http://x/a.png" in text
     assert "[语音] http://x/a.amr" in text
     assert "[视频] http://x/a.mp4" in text
+
+
+async def test_concurrency_gate(store: SqlStickers) -> None:
+    await store.set_enabled("c", True)
+    fake = SlowFake()
+    learner = StickerLearner(store, fake, "猫娘", concurrency=2)
+    learner.submit("c", [f"u{i}" for i in range(6)])
+    await drain(learner)
+    assert fake.peak == 2
+    assert len(await store.all("c")) == 6
+
+
+async def test_per_minute_cap(store: SqlStickers) -> None:
+    await store.set_enabled("c", True)
+    fake = Fake()
+    learner = StickerLearner(store, fake, "猫娘", per_minute=2)
+    learner.submit("c", [f"u{i}" for i in range(5)])
+    await drain(learner)
+    assert len(fake.analyzed) == 2
+    assert len(await store.all("c")) == 2
+    learner._recent[0] -= 61
+    learner._recent[1] -= 61
+    learner.submit("c", ["u9"])
+    await drain(learner)
+    assert len(await store.all("c")) == 3
 
 
 async def test_url_sticker_uses_vision_and_cost(store: SqlStickers) -> None:

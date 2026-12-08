@@ -137,6 +137,8 @@ async def _start() -> None:
         SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model),
         load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
         cost=_cost,
+        concurrency=SETTINGS.sticker_learn_concurrency,
+        per_minute=SETTINGS.sticker_learn_per_minute,
     )
     _puller = Puller(
         _db,
@@ -267,6 +269,7 @@ async def _start() -> None:
             slow_peak_boost=SETTINGS.slow_interrupt_peak_boost,
             slow_half_life=SETTINGS.slow_interrupt_half_life_seconds,
             slow_window=SETTINGS.slow_interrupt_window_seconds,
+            slow_max_per_window=SETTINGS.slow_interrupt_max_per_window,
             typing_ttl=SETTINGS.typing_status_ttl_seconds,
             online_ratio=SETTINGS.online_reconnect_ratio,
             lore=[
@@ -423,6 +426,7 @@ async def _reflection_loop() -> None:
         offset_floor=SETTINGS.proactivity_offset_floor,
         offset_ceiling=SETTINGS.proactivity_offset_ceiling,
         cost=_cost,
+        audit=_audit,
     )
     while True:
         await asyncio.sleep(SETTINGS.reflection_interval_seconds)

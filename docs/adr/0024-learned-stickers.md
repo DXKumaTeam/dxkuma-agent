@@ -96,6 +96,12 @@ ADR-0021（人设漂移守护管辖范围扩展）。与资源 port 的静态贴
 **处置：与 [ADR-0032](0032-group-slow-interrupt-opt-in.md) 插句嘴的同类问题一并排期，追踪于
 [issue #180](https://code.srcz.one/ProjectKuma/arise/issues/180)。**
 
+## 更新（2026-12-08）：并发/速率闸落地
+
+`submit` 先过每分钟滑动窗（`DXKUMA_STICKER_LEARN_PER_MINUTE`，默认 20），超额候选直接丢弃、
+不排队（下条消息还会再遇到）；`_learn` 再受 `DXKUMA_STICKER_LEARN_CONCURRENCY`（默认 2）
+信号量约束。目的是别让突发贴纸刷屏把共享 multimodal 池拖进熔断。
+
 ## 底物差异（本仓）
 - 贴纸识别来自 UniMessage 图片段；per-chat opt-in、精确去重、漂移闸、`search_stickers` 不变。
 - 习得贴纸与静态目录并存不合并。

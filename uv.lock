@@ -362,19 +362,19 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "claude-agent-sdk", specifier = ">=0.2.190" },
-    { name = "httpx2", extras = ["http2"], specifier = ">=2.17.1" },
+    { name = "httpx2", extras = ["http2"], specifier = ">=2.18.1" },
     { name = "nonebot-plugin-alconna", specifier = ">=0.62.1" },
     { name = "nonebot-plugin-all4one", specifier = ">=0.1.0a4" },
     { name = "nonebot-plugin-uninfo", specifier = ">=0.11.2" },
     { name = "nonebot2", extras = ["fastapi"], specifier = ">=2.5.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "qdrant-client", specifier = ">=1.20.0" },
-    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.59" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "aiosqlite", specifier = ">=0.21.0" },
+    { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "nonebug", specifier = ">=0.4.4" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },

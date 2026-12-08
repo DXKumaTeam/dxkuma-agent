@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
+from dxkuma_agent.ops.audit import MemoryAudit
 from dxkuma_agent.reflection.parse import LessonError, parse_lessons
 from dxkuma_agent.runner.reflection import ReflectionLoop
 from dxkuma_agent.storage.decision import SqlDecisions
@@ -70,7 +71,7 @@ async def env():
     await db.dispose()
 
 
-def build(env, reflector) -> tuple[ReflectionLoop, SqlDecisions]:
+def build(env, reflector, audit=None) -> tuple[ReflectionLoop, SqlDecisions]:
     db, drive, offsets = env
     dec = SqlDecisions(db)
     loop = ReflectionLoop(
@@ -82,6 +83,7 @@ def build(env, reflector) -> tuple[ReflectionLoop, SqlDecisions]:
         dec,
         reflector=reflector,
         persona="猫娘，口癖喵",
+        audit=audit,
     )
     return loop, dec
 
@@ -130,10 +132,33 @@ async def test_judge_failure_is_fail_closed(env) -> None:
 
 
 async def test_analyze_failure_keeps_attempts(env) -> None:
-    loop, _dec = build(env, FakeReflector([], fail_analyze=True))
+    audit = MemoryAudit()
+    loop, _dec = build(env, FakeReflector([], fail_analyze=True), audit)
     assert await loop.run_once() == 0
     db, drive, _ = env
     async with db.session() as s:
         kinds = [r["kind"] for r in (await s.execute(select(decision))).mappings()]
     assert kinds == ["reflection_error"]
+    assert audit.rows[0]["kind"] == "reflection_error"
     assert len(await drive.unreflected()) == 1
+
+
+async def test_veto_and_judge_failure_exported_to_audit(env) -> None:
+    audit = MemoryAudit()
+    loop, _dec = build(
+        env, FakeReflector([{"kind": "offset", "delta": 0.1}], conflict=True), audit
+    )
+    await loop.run_once()
+    assert audit.rows[0]["kind"] == "drift_veto"
+    assert audit.rows[0]["judge_failed"] is False
+
+    audit.rows.clear()
+    _db, drive, _ = env
+    aid = await drive.add_attempt("c", "r2", now=datetime.now(UTC))
+    await drive.mark(aid, "fell_flat")
+    loop, _dec = build(
+        env, FakeReflector([{"kind": "offset", "delta": 0.1}], fail_judge=True), audit
+    )
+    await loop.run_once()
+    assert audit.rows[0]["kind"] == "drift_veto"
+    assert audit.rows[0]["judge_failed"] is True

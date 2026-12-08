@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+from collections import deque
 
 from dxkuma_agent.reflection.parse import strip_fence
 from dxkuma_agent.storage.stickers import SqlStickers
@@ -17,21 +19,48 @@ def describe_prompt(url: str) -> str:
 
 class StickerLearner:
     def __init__(
-        self, store: SqlStickers, reflector, persona: str, *, cost=None
+        self,
+        store: SqlStickers,
+        reflector,
+        persona: str,
+        *,
+        cost=None,
+        concurrency: int = 2,
+        per_minute: int = 20,
     ) -> None:
         self._store = store
         self._reflector = reflector
         self._persona = persona
         self._cost = cost
+        self._sem = asyncio.Semaphore(max(1, concurrency))
+        self._per_minute = per_minute
+        self._recent: deque[float] = deque()
         self._tasks: set[asyncio.Task] = set()
+
+    def _allow(self) -> bool:
+        if self._per_minute <= 0:
+            return True
+        now = time.monotonic()
+        while self._recent and now - self._recent[0] >= 60:
+            self._recent.popleft()
+        if len(self._recent) >= self._per_minute:
+            return False
+        self._recent.append(now)
+        return True
 
     def submit(self, chat_id: str, refs: list[str]) -> None:
         for ref in refs:
+            if not self._allow():
+                return
             task = asyncio.create_task(self._learn(chat_id, ref))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
 
     async def _learn(self, chat_id: str, ref: str) -> None:
+        async with self._sem:
+            await self._learn_one(chat_id, ref)
+
+    async def _learn_one(self, chat_id: str, ref: str) -> None:
         try:
             if not await self._store.enabled(chat_id):
                 return

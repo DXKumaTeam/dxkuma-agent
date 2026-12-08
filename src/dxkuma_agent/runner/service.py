@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import random
+import time
 import uuid
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -173,6 +175,8 @@ class RoundService:
         self._slow_peak = cfg.slow_peak_boost
         self._slow_half_life = cfg.slow_half_life
         self._slow_window = cfg.slow_window
+        self._slow_max = cfg.slow_max_per_window
+        self._slow_recent: dict[str, deque[float]] = {}
         self._status = status
         self._typing_ttl = cfg.typing_ttl
         self._online_ratio = cfg.online_ratio
@@ -429,6 +433,8 @@ class RoundService:
         seconds = (datetime.now(UTC) - last).total_seconds()
         if not slow_active(seconds, window_seconds=self._slow_window):
             return False
+        if not self._slow_allow(str(event.chat)):
+            return False
         boost = slow_boost(
             seconds, peak=self._slow_peak, half_life_seconds=self._slow_half_life
         )
@@ -443,6 +449,19 @@ class RoundService:
             skip_delay=False,
             energy_boost=boost,
         )
+
+    def _slow_allow(self, chat_id: str) -> bool:
+        """同一窗口内最多插嘴 N 次，避免短时刷屏。"""
+        if self._slow_max <= 0:
+            return True
+        now = time.monotonic()
+        recent = self._slow_recent.setdefault(chat_id, deque())
+        while recent and now - recent[0] >= self._slow_window:
+            recent.popleft()
+        if len(recent) >= self._slow_max:
+            return False
+        recent.append(now)
+        return True
 
     async def typing_notice(self, user_id: str) -> None:
         if self._status:

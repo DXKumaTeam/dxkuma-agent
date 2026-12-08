@@ -68,6 +68,41 @@ async def test_slow_interrupt_service_path() -> None:
         await db.dispose()
 
 
+async def test_slow_interrupt_burst_cap() -> None:
+    from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+    from dxkuma_agent.storage.engine import Database
+    from dxkuma_agent.storage.slow_interrupt import SqlSlowInterrupt
+    from tests.test_service import Committer, service
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    slow = SqlSlowInterrupt(db)
+    chat = ChatKey("test", Scope.GROUP, "g1")
+    try:
+        await slow.set_enabled(str(chat), True)
+        await slow.touch(str(chat))
+        svc, _ = service(Committer(), db=db, slow=slow, slow_max_per_window=2)
+        results = []
+        for i in range(3):
+            ev = InboundEvent(
+                message_id=f"m{i}",
+                chat=chat,
+                sender_id="u1",
+                sender_name="u",
+                text=f"第{i}句",
+            )
+            results.append(await svc.slow_interrupt(ev))
+        assert results == [True, True, False]
+
+        svc._slow_recent[str(chat)].clear()
+        ev = InboundEvent(
+            message_id="m9", chat=chat, sender_id="u1", sender_name="u", text="又"
+        )
+        assert await svc.slow_interrupt(ev)
+    finally:
+        await db.dispose()
+
+
 async def test_slow_interrupt_respects_opt_in() -> None:
     from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
     from dxkuma_agent.storage.engine import Database

@@ -2,20 +2,49 @@
 
 from __future__ import annotations
 
+import hashlib
+from dataclasses import dataclass
 from typing import Any
 
 STICKER_TYPES = {"mface", "face"}
 
 
-def sticker_refs(segments: list[dict[str, Any]]) -> list[str]:
+@dataclass(frozen=True, slots=True)
+class StickerRef:
+    key: str
+    url: str | None = None
+    data_base64: str | None = None
+    mime_type: str = "image/png"
+
+
+def sticker_refs(segments: list[dict[str, Any]]) -> list[StickerRef]:
     refs = []
     for seg in segments:
         if seg.get("type") not in STICKER_TYPES:
             continue
         data = seg.get("data") or {}
-        ref = data.get("url") or data.get("file") or data.get("id")
-        if ref:
-            refs.append(str(ref))
+        url = data.get("url")
+        file = str(data.get("file") or "")
+        raw_b64 = data.get("base64")
+        if not raw_b64 and file.startswith("base64://"):
+            raw_b64 = file.removeprefix("base64://")
+        b64 = str(raw_b64) if raw_b64 else None
+        http = None
+        if url and str(url).startswith(("http://", "https://")):
+            http = str(url)
+        key = http or (file or None) or (data.get("id") and str(data["id"]))
+        if b64:
+            key = key or "b64:" + hashlib.sha1(b64.encode()).hexdigest()[:16]
+        if not key:
+            continue
+        refs.append(
+            StickerRef(
+                key=str(key),
+                url=http,
+                data_base64=b64,
+                mime_type=str(data.get("mime_type") or "image/png"),
+            )
+        )
     return refs
 
 

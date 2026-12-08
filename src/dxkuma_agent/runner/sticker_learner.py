@@ -7,6 +7,7 @@ import json
 import time
 from collections import deque
 
+from dxkuma_agent.memory.media import StickerRef
 from dxkuma_agent.reflection.parse import strip_fence
 from dxkuma_agent.storage.stickers import SqlStickers
 
@@ -50,7 +51,7 @@ class StickerLearner:
         self._recent.append(now)
         return True
 
-    def submit(self, chat_id: str, refs: list[str]) -> None:
+    def submit(self, chat_id: str, refs: list[StickerRef]) -> None:
         for ref in refs:
             if not self._allow():
                 return
@@ -58,15 +59,15 @@ class StickerLearner:
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
 
-    async def _learn(self, chat_id: str, ref: str) -> None:
+    async def _learn(self, chat_id: str, ref: StickerRef) -> None:
         async with self._sem:
             await self._learn_one(chat_id, ref)
 
-    async def _learn_one(self, chat_id: str, ref: str) -> None:
+    async def _learn_one(self, chat_id: str, ref: StickerRef) -> None:
         try:
             if not await self._store.enabled(chat_id):
                 return
-            if await self._store.known(chat_id, ref):
+            if await self._store.known(chat_id, ref.key):
                 return
             if self._cost is not None and await self._cost.over(
                 "multimodal", self._cap
@@ -74,10 +75,15 @@ class StickerLearner:
                 return
             analyze_image = getattr(self._reflector, "analyze_image", None)
             tokens = 0
-            if analyze_image is not None and ref.startswith(("http://", "https://")):
-                raw = await analyze_image(describe_prompt(ref), ref)
+            if analyze_image is not None and (ref.url or ref.data_base64):
+                raw = await analyze_image(
+                    describe_prompt(ref.url or ref.key),
+                    ref.url,
+                    data_base64=ref.data_base64,
+                    mime_type=ref.mime_type,
+                )
             else:
-                raw = await self._reflector.analyze(describe_prompt(ref))
+                raw = await self._reflector.analyze(describe_prompt(ref.key))
             tokens += getattr(raw, "tokens", 0)
             if self._cost is not None:
                 await self._cost.add("multimodal", tokens=tokens, chat_id=chat_id)
@@ -98,6 +104,6 @@ class StickerLearner:
             verdict = json.loads(strip_fence(judge_raw))
             if verdict.get("conflict"):
                 return
-            await self._store.learn(chat_id, ref, meaning)
+            await self._store.learn(chat_id, ref.key, meaning)
         except Exception:
             return

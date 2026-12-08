@@ -57,8 +57,16 @@ class AnyLlmSide:
     async def judge(self, prompt: str) -> RunText:
         return await self._ask(prompt)
 
-    async def analyze_image(self, prompt: str, url: str) -> RunText:
-        return await self._ask(_image_blocks(prompt, url))
+    async def analyze_image(
+        self,
+        prompt: str,
+        url: str | None = None,
+        *,
+        data_base64: str | None = None,
+        mime_type: str | None = None,
+    ) -> RunText:
+        ref = _image_ref(url, data_base64, mime_type)
+        return await self._ask(_image_blocks(prompt, ref))
 
     async def describe(
         self,
@@ -69,14 +77,18 @@ class AnyLlmSide:
         mime_type: str | None = None,
     ) -> RunText:
         prompt = "客观描述下面这张图，一两句中文，不要寒暄。"
-        if data_base64:
-            mime = mime_type or "image/png"
-            ref = f"data:{mime};base64,{data_base64}"
-        elif url:
-            ref = url
-        else:
-            raise ValueError("描述需要 url 或 data_base64")
+        ref = _image_ref(url, data_base64, mime_type)
         return await self._ask(_image_blocks(prompt, ref), model=model)
+
+
+def _image_ref(
+    url: str | None, data_base64: str | None, mime_type: str | None
+) -> str:
+    if data_base64:
+        return f"data:{mime_type or 'image/png'};base64,{data_base64}"
+    if url:
+        return url
+    raise ValueError("图片需要 url 或 data_base64")
 
 
 def _image_blocks(prompt: str, url: str) -> list[dict[str, Any]]:

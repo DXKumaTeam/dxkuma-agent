@@ -72,7 +72,7 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   描述兜底用 `DXKUMA_MULTIMODAL_FALLBACKS` 有序链取第一个支持者，图片可走 URL 或 base64
   （data URI）。
 - 贴纸学习已加并发闸（默认 2）与每分钟速率上限（默认 20，超额丢弃）；
-  识别已改走视觉块并计 multimodal 池；真实视觉仅靠上述可选契约，本机网关可能 xfail。
+  识别支持 URL 与 base64（data URI）并计 multimodal 池；真实视觉仅靠可选契约，本机网关可能 xfail。
 - 漂移否决/反思错误除 decisions 快照外已同步导出 audit；无独立的 drift_veto 表。
 - 跨平台拉取未接主模型轮内决策（当前由 drive 循环直接起任务）；无工具港，抓取靠子智能体 Bash/WebFetch；
   无关卡/频控上限，无 persona_id 维度；失败不重试。

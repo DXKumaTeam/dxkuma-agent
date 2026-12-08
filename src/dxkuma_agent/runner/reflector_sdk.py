@@ -53,10 +53,25 @@ class SdkReflector:
     async def analyze(self, prompt: str) -> str:
         return await self._ask(prompt)
 
-    async def analyze_image(self, prompt: str, url: str) -> str:
-        return await self._ask(
-            prompt, [{"type": "image", "source": {"type": "url", "url": url}}]
-        )
+    async def analyze_image(
+        self,
+        prompt: str,
+        url: str | None = None,
+        *,
+        data_base64: str | None = None,
+        mime_type: str | None = None,
+    ) -> str:
+        if data_base64:
+            source = {
+                "type": "base64",
+                "media_type": mime_type or "image/png",
+                "data": data_base64,
+            }
+        elif url:
+            source = {"type": "url", "url": url}
+        else:
+            raise ValueError("图片需要 url 或 data_base64")
+        return await self._ask(prompt, [{"type": "image", "source": source}])
 
     async def judge(self, prompt: str) -> str:
         return await self._ask(prompt)

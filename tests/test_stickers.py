@@ -4,6 +4,7 @@ import json
 import pytest
 
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+from dxkuma_agent.memory.media import StickerRef
 from dxkuma_agent.runner.context import render_batch
 from dxkuma_agent.runner.sticker_learner import StickerLearner
 from dxkuma_agent.storage.engine import Database
@@ -20,8 +21,8 @@ class Fake:
         self.analyzed.append(prompt)
         return json.dumps({"meaning": "开心地打滚"})
 
-    async def analyze_image(self, prompt: str, url: str) -> str:
-        self.images.append(url)
+    async def analyze_image(self, prompt: str, url: str | None = None, **kw) -> str:
+        self.images.append(url or kw.get("data_base64"))
         return await self.analyze(prompt)
 
     async def judge(self, prompt: str) -> str:
@@ -77,18 +78,18 @@ async def test_enabled_roundtrip(store: SqlStickers) -> None:
 
 async def test_learn_dedupes_and_skips_when_off(store: SqlStickers) -> None:
     learner = StickerLearner(store, Fake(), "猫娘")
-    learner.submit("c", ["u1"])
+    learner.submit("c", [StickerRef("u1")])
     await drain(learner)
     assert await store.known("c", "u1") is False
     await store.set_enabled("c", True)
-    learner.submit("c", ["u1", "u1"])
+    learner.submit("c", [StickerRef("u1"), StickerRef("u1")])
     await drain(learner)
     assert await store.known("c", "u1") is True
     rows = await store.all("c")
     assert len(rows) == 1 and rows[0]["meaning"] == "开心地打滚"
     hits = await store.search("c", "打滚")
     assert len(hits) == 1
-    learner.submit("c", ["u1"])
+    learner.submit("c", [StickerRef("u1")])
     await drain(learner)
     assert len(await store.all("c")) == 1
 
@@ -96,7 +97,7 @@ async def test_learn_dedupes_and_skips_when_off(store: SqlStickers) -> None:
 async def test_conflict_vetoes(store: SqlStickers) -> None:
     await store.set_enabled("c", True)
     learner = StickerLearner(store, Fake(conflict=True), "猫娘")
-    learner.submit("c", ["u1"])
+    learner.submit("c", [StickerRef("u1")])
     await drain(learner)
     assert await store.all("c") == []
 
@@ -124,7 +125,7 @@ async def test_concurrency_gate(store: SqlStickers) -> None:
     await store.set_enabled("c", True)
     fake = SlowFake()
     learner = StickerLearner(store, fake, "猫娘", concurrency=2)
-    learner.submit("c", [f"u{i}" for i in range(6)])
+    learner.submit("c", [StickerRef(f"u{i}") for i in range(6)])
     await drain(learner)
     assert fake.peak == 2
     assert len(await store.all("c")) == 6
@@ -134,13 +135,13 @@ async def test_per_minute_cap(store: SqlStickers) -> None:
     await store.set_enabled("c", True)
     fake = Fake()
     learner = StickerLearner(store, fake, "猫娘", per_minute=2)
-    learner.submit("c", [f"u{i}" for i in range(5)])
+    learner.submit("c", [StickerRef(f"u{i}") for i in range(5)])
     await drain(learner)
     assert len(fake.analyzed) == 2
     assert len(await store.all("c")) == 2
     learner._recent[0] -= 61
     learner._recent[1] -= 61
-    learner.submit("c", ["u9"])
+    learner.submit("c", [StickerRef("u9")])
     await drain(learner)
     assert len(await store.all("c")) == 3
 
@@ -149,17 +150,33 @@ async def test_multimodal_cap_skips(store: SqlStickers) -> None:
     await store.set_enabled("c", True)
     fake, costs = Fake(), Costs(over=True)
     learner = StickerLearner(store, fake, "猫娘", cost=costs, cap=1)
-    learner.submit("c", ["u1"])
+    learner.submit("c", [StickerRef("u1")])
     await drain(learner)
     assert fake.analyzed == []
     assert costs.pools == []
+
+
+async def test_base64_sticker_uses_vision(store: SqlStickers) -> None:
+    from dxkuma_agent.memory.media import sticker_refs
+
+    segments = [{"type": "mface", "data": {"base64": "AAAA", "mime_type": "image/gif"}}]
+    refs = sticker_refs(segments)
+    assert len(refs) == 1 and refs[0].data_base64 == "AAAA"
+    assert refs[0].mime_type == "image/gif" and refs[0].key.startswith("b64:")
+    await store.set_enabled("c", True)
+    fake = Fake()
+    learner = StickerLearner(store, fake, "猫娘")
+    learner.submit("c", refs)
+    await drain(learner)
+    assert fake.images == ["AAAA"]
+    assert await store.known("c", refs[0].key) is True
 
 
 async def test_url_sticker_uses_vision_and_cost(store: SqlStickers) -> None:
     fake, costs = Fake(), Costs()
     learner = StickerLearner(store, fake, "猫娘", cost=costs)
     await store.set_enabled("c", True)
-    learner.submit("c", ["https://x/s.png"])
+    learner.submit("c", [StickerRef("https://x/s.png", url="https://x/s.png")])
     await drain(learner)
     assert fake.images == ["https://x/s.png"]
     assert costs.pools == ["multimodal"]

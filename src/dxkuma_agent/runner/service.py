@@ -400,18 +400,22 @@ class RoundService:
                 str(chat), now=now, seconds=max(1.0, self._reconnect_base / 2)
             )
 
+    @staticmethod
+    def _synthetic(chat: ChatKey, actor: str, prefix: str, text: str) -> InboundEvent:
+        return InboundEvent(
+            message_id=f"{prefix}:{uuid.uuid4().hex}",
+            chat=chat,
+            sender_id=actor,
+            sender_name="",
+            text=text,
+        )
+
     async def callback_tick(self, chat: ChatKey, content: str) -> bool:
         """委托完成：无门控（履约）再入一次全量上下文回合。"""
         if self._dispatcher.busy(str(chat)):
             return False
         actor = chat.native_id if chat.scope is Scope.PRIVATE else ""
-        event = InboundEvent(
-            message_id=f"callback:{uuid.uuid4().hex}",
-            chat=chat,
-            sender_id=actor,
-            sender_name="",
-            text="",
-        )
+        event = self._synthetic(chat, actor, "callback", "")
         batch = Batch(str(chat), [event])
         return await self._run(
             batch,
@@ -428,13 +432,7 @@ class RoundService:
         """平台显著信号（poke/reaction）：全上下文、过统一门。"""
         if self._dispatcher.busy(str(chat)):
             return
-        event = InboundEvent(
-            message_id=f"env:{uuid.uuid4().hex}",
-            chat=chat,
-            sender_id=actor,
-            sender_name="",
-            text=text,
-        )
+        event = self._synthetic(chat, actor, "env", text)
         batch = Batch(str(chat), [event])
         await self._run(
             batch,
@@ -522,13 +520,7 @@ class RoundService:
             payload["platform"], Scope(payload["scope"]), payload["native_id"]
         )
         actor = payload.get("actor") or ""
-        event = InboundEvent(
-            message_id=f"linger:{job['id']}",
-            chat=chat,
-            sender_id=actor,
-            sender_name="",
-            text="",
-        )
+        event = self._synthetic(chat, actor, "linger", "")
         batch = Batch(job["chat_id"], [event])
         try:
             await self._run(

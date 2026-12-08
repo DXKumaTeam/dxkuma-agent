@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import proactivity_offset as off_t
+from dxkuma_agent.storage.upsert import upsert
 
 
 class SqlOffset:
@@ -33,16 +34,9 @@ class SqlOffset:
 
     async def set(self, chat_id: str, value: float) -> None:
         async with self._db.session() as s:
-            exists = (
-                await s.execute(
-                    select(off_t.c.chat_id).where(off_t.c.chat_id == chat_id)
-                )
-            ).first()
-            if exists:
-                await s.execute(
-                    off_t.update()
-                    .where(off_t.c.chat_id == chat_id)
-                    .values(offset=value, updated_at=datetime.now(UTC))
-                )
-            else:
-                await s.execute(off_t.insert().values(chat_id=chat_id, offset=value))
+            await upsert(
+                s,
+                off_t,
+                {"chat_id": chat_id},
+                {"offset": value, "updated_at": datetime.now(UTC)},
+            )

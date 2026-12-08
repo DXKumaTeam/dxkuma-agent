@@ -24,6 +24,7 @@ from dxkuma_agent.memory.trigger import sanitize_query
 from dxkuma_agent.memory.write import write_profile
 from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
+from dxkuma_agent.runner.sdk_text import collect_text
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.memory_read import SqlMemory
@@ -784,13 +785,7 @@ class SdkRoundExecutor:
                 yield {"type": "user", "message": {"role": "user", "content": items}}
 
             await client.query(stream())
-            parts: list[str] = []
-            async for message in client.receive_response():
-                for block in getattr(message, "content", None) or []:
-                    text = getattr(block, "text", None)
-                    if text:
-                        parts.append(text)
-        return "".join(parts).strip()
+            return (await collect_text(client.receive_response())).strip()
 
     @staticmethod
     async def _drain(stream: Any) -> None:

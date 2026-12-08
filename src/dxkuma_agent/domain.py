@@ -22,6 +22,15 @@ class ChatKey:
     def __str__(self) -> str:
         return f"{self.platform}:{self.scope}:{self.native_id}"
 
+    @classmethod
+    def parse(cls, value: str) -> ChatKey:
+        platform, scope, native_id = value.split(":", 2)
+        return cls(platform, Scope(scope), native_id)
+
+    @staticmethod
+    def is_group(value: str) -> bool:
+        return value.split(":")[1:2] == [Scope.GROUP.value]
+
 
 @dataclass(frozen=True, slots=True)
 class EnvironmentSignal:

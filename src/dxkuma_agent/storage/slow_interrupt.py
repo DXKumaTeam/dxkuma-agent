@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import slow_interrupt as t
+from dxkuma_agent.storage.upsert import upsert
 
 
 class SqlSlowInterrupt:
@@ -23,32 +24,19 @@ class SqlSlowInterrupt:
 
     async def set_enabled(self, chat_id: str, enabled: bool) -> None:
         async with self._db.session() as s:
-            row = (
-                await s.execute(select(t.c.chat_id).where(t.c.chat_id == chat_id))
-            ).first()
-            if row:
-                await s.execute(
-                    t.update()
-                    .where(t.c.chat_id == chat_id)
-                    .values(enabled=enabled, updated_at=datetime.now(UTC))
-                )
-            else:
-                await s.execute(t.insert().values(chat_id=chat_id, enabled=enabled))
+            await upsert(
+                s,
+                t,
+                {"chat_id": chat_id},
+                {"enabled": enabled, "updated_at": datetime.now(UTC)},
+            )
 
     async def touch(self, chat_id: str, *, now: datetime | None = None) -> None:
         now = now or datetime.now(UTC)
         async with self._db.session() as s:
-            row = (
-                await s.execute(select(t.c.chat_id).where(t.c.chat_id == chat_id))
-            ).first()
-            if row:
-                await s.execute(
-                    t.update()
-                    .where(t.c.chat_id == chat_id)
-                    .values(last_at=now, updated_at=now)
-                )
-            else:
-                await s.execute(t.insert().values(chat_id=chat_id, last_at=now))
+            await upsert(
+                s, t, {"chat_id": chat_id}, {"last_at": now, "updated_at": now}
+            )
 
     async def last_at(self, chat_id: str) -> datetime | None:
         async with self._db.session() as s:

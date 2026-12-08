@@ -10,6 +10,7 @@ from sqlalchemy import select
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import learned_sticker as learned_t
 from dxkuma_agent.storage.tables import sticker_learning as learn_t
+from dxkuma_agent.storage.upsert import upsert
 
 
 class SqlStickers:
@@ -27,21 +28,12 @@ class SqlStickers:
 
     async def set_enabled(self, chat_id: str, enabled: bool) -> None:
         async with self._db.session() as s:
-            exists = (
-                await s.execute(
-                    select(learn_t.c.chat_id).where(learn_t.c.chat_id == chat_id)
-                )
-            ).first()
-            if exists:
-                await s.execute(
-                    learn_t.update()
-                    .where(learn_t.c.chat_id == chat_id)
-                    .values(enabled=enabled, updated_at=datetime.now(UTC))
-                )
-            else:
-                await s.execute(
-                    learn_t.insert().values(chat_id=chat_id, enabled=enabled)
-                )
+            await upsert(
+                s,
+                learn_t,
+                {"chat_id": chat_id},
+                {"enabled": enabled, "updated_at": datetime.now(UTC)},
+            )
 
     async def known(self, chat_id: str, sticker_ref: str) -> bool:
         async with self._db.session() as s:

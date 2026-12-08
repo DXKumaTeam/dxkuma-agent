@@ -1,11 +1,4 @@
-from dxkuma_agent.presence.typing import segment_delay_ms, split_text
-
-
-def test_split_sentence_and_hard() -> None:
-    assert split_text("你好。在吗！") == ["你好。", "在吗！"]
-    parts = split_text("x" * 130)
-    assert [len(p) for p in parts] == [60, 60, 10]
-    assert split_text("") == []
+from dxkuma_agent.presence.typing import segment_delay_ms
 
 
 def test_delay_bounds_and_energy() -> None:

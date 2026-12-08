@@ -8,6 +8,7 @@ from typing import Any
 
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
+from dxkuma_agent.runner.sdk_text import collect_text
 from dxkuma_agent.storage.callbacks import SqlCallbacks
 from dxkuma_agent.storage.delegate import SqlDelegate
 
@@ -38,18 +39,9 @@ def sdk_runner(
             extra_args={"permission-prompts": "none"},
             sandbox=sandbox,
         )
-        parts: list[str] = []
         async with ClaudeSDKClient(options=options) as client:
             await client.query(prompt)
-            async for message in client.receive_response():
-                content = getattr(message, "content", None)
-                if content is None:
-                    continue
-                for block in content:
-                    text = getattr(block, "text", None)
-                    if text:
-                        parts.append(text)
-        return "".join(parts)
+            return await collect_text(client.receive_response())
 
     return run
 

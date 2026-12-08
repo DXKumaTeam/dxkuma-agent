@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
+from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.affect import (
     AffectState,
     FastRates,
@@ -152,7 +153,7 @@ class SqlAffect:
             delta = dampen(
                 polarity * polarity_scale, repeat=repeat, factor=repeat_factor
             )
-            is_group = chat_id.split(":")[1:2] == ["group"]
+            is_group = ChatKey.is_group(chat_id)
             slow = (
                 await self._slow(s, "group", chat_id)
                 if is_group
@@ -206,7 +207,7 @@ class SqlAffect:
         rates = rates or FastRates()
         async with self._db.session() as s:
             fast, _, _ = await self._fast(s, chat_id)
-            is_group = chat_id.split(":")[1:2] == ["group"]
+            is_group = ChatKey.is_group(chat_id)
             slow = await self._slow(s, "group", chat_id) if is_group else AffectState()
             updated = update_fast(
                 fast, slow=slow, valence_delta=dv, energy_delta=de, rates=rates
@@ -227,7 +228,7 @@ class SqlAffect:
             fast, _, _ = await self._fast(s, chat_id)
             slow = (
                 await self._slow(s, "group", chat_id)
-                if chat_id.split(":")[1:2] == ["group"]
+                if ChatKey.is_group(chat_id)
                 else AffectState()
             )
             updated = update_fast(

@@ -366,12 +366,11 @@ async def _start() -> None:
                             await _offsets.set(row["chat_id"], moved)
                 for state in await _drive.due(now):
                     chat_id = state["chat_id"]
-                    platform, scope, native = chat_id.split(":", 2)
-                    chat = ChatKey(platform, Scope(scope), native)
-                    actor = native if scope == Scope.PRIVATE.value else ""
+                    chat = ChatKey.parse(chat_id)
+                    actor = chat.native_id if chat.scope is Scope.PRIVATE else ""
                     if (
                         _puller is not None
-                        and scope == Scope.PRIVATE.value
+                        and chat.scope is Scope.PRIVATE
                         and await _puller.maybe_start(chat, actor)
                     ):
                         await _drive.defer(
@@ -385,7 +384,7 @@ async def _start() -> None:
                         else TriggerPath.DRIVE_TICK
                     )
                     if (
-                        scope == Scope.GROUP.value
+                        chat.scope is Scope.GROUP
                         and not intents
                         and path is TriggerPath.DRIVE_TICK
                     ):
@@ -433,7 +432,7 @@ async def _start() -> None:
     async def _callback_loop() -> None:
         from datetime import UTC, datetime
 
-        from dxkuma_agent.domain import ChatKey, Scope
+        from dxkuma_agent.domain import ChatKey
 
         while True:
             try:
@@ -441,8 +440,7 @@ async def _start() -> None:
                 for row in await _callbacks.due(now):
                     if _service._dispatcher.busy(row["chat_id"]):
                         continue
-                    platform, scope, native = row["chat_id"].split(":", 2)
-                    chat = ChatKey(platform, Scope(scope), native)
+                    chat = ChatKey.parse(row["chat_id"])
                     if await _service.callback_tick(chat, row["payload"]["content"]):
                         await _callbacks.done(row["id"])
             except Exception:

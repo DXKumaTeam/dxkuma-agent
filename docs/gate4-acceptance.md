@@ -12,7 +12,7 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 221 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 220 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（迁移往返、50 并发回合此前项保留） |
 | 契约（真 claude） | `uv run pytest -m contract` | 13 passed |
 | 迁移往返 | upgrade head → downgrade base | 通过（0011–0013 单独往返亦通过） |

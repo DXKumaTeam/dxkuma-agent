@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from dxkuma_agent.presence.cold_start import cold_start_notice
 from dxkuma_agent.storage.memory_read import EventRow, FactRow
 
 
@@ -96,7 +97,7 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
         if data.period:
             w.section(f"当前时段：{data.period}")
         if data.cold_start:
-            w.section("这是一个新的部署环境，目前积累的互动与了解还很少。")
+            w.section(cold_start_notice())
         if data.intents and w.section("未结事项："):
             for i in data.intents:
                 if not w.line(f"- {i['content']}", 300):
@@ -107,7 +108,7 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
         if data.time_since:
             w.section(data.time_since)
         if data.cold_start:
-            w.section("这是一个新的部署环境，目前积累的互动与了解还很少。")
+            w.section(cold_start_notice())
         if data.intents and w.section("未结事项："):
             for i in data.intents:
                 if not w.line(f"- {i['content']}", 300):

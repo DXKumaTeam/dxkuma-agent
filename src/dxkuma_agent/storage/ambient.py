@@ -9,6 +9,7 @@ from sqlalchemy import select
 from dxkuma_agent.presence.ambient import ema, instant_rate, nudge
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import chat_activity as t
+from dxkuma_agent.storage.upsert import upsert
 
 
 class SqlAmbient:
@@ -42,22 +43,10 @@ class SqlAmbient:
             else:
                 instant = 1.0
             rate = ema(previous, instant, alpha=alpha)
-            if row:
-                await s.execute(
-                    t.update()
-                    .where(t.c.chat_id == chat_id)
-                    .values(
-                        ambient_rate=rate,
-                        last_activity_at=now,
-                        updated_at=now,
-                    )
-                )
-            else:
-                await s.execute(
-                    t.insert().values(
-                        chat_id=chat_id,
-                        ambient_rate=rate,
-                        last_activity_at=now,
-                    )
-                )
+            await upsert(
+                s,
+                t,
+                {"chat_id": chat_id},
+                {"ambient_rate": rate, "last_activity_at": now, "updated_at": now},
+            )
         return nudge(rate, baseline=baseline, gain=gain, limit=limit)

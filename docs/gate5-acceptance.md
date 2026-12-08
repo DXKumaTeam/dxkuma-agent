@@ -20,7 +20,7 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 221 passed |
+| 单测 | `uv run pytest -m "not contract and not integration"` | 220 passed |
 | 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（含迁移 0005 往返） |
 | 契约（真 claude） | `uv run pytest -m contract` | 13 passed（含反思器 JSON 产出与 judge 二元判断） |
 | 迁移 0005–0009 往返 | upgrade head → downgrade base | 通过 |

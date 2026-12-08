@@ -14,6 +14,7 @@ from dxkuma_agent.storage.tables import chat_activity as act_t
 from dxkuma_agent.storage.tables import chat_unlock as unlock_t
 from dxkuma_agent.storage.tables import silence_budget as budget_t
 from dxkuma_agent.storage.tables import unanswered as un_t
+from dxkuma_agent.storage.upsert import upsert
 
 
 def _aware(value: datetime) -> datetime:
@@ -27,23 +28,12 @@ class SqlPresence:
     async def touch(self, chat_id: str, *, now: datetime | None = None) -> None:
         now = now or datetime.now(UTC)
         async with self._db.session() as s:
-            row = (
-                await s.execute(
-                    select(act_t.c.chat_id).where(act_t.c.chat_id == chat_id)
-                )
-            ).first()
-            if row:
-                await s.execute(
-                    act_t.update()
-                    .where(act_t.c.chat_id == chat_id)
-                    .values(last_activity_at=now, updated_at=now)
-                )
-            else:
-                await s.execute(
-                    act_t.insert().values(
-                        chat_id=chat_id, last_activity_at=now, updated_at=now
-                    )
-                )
+            await upsert(
+                s,
+                act_t,
+                {"chat_id": chat_id},
+                {"last_activity_at": now, "updated_at": now},
+            )
 
     async def last_activity(self, chat_id: str) -> datetime | None:
         async with self._db.session() as s:

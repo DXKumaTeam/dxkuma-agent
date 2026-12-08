@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import typing_status as t
+from dxkuma_agent.storage.upsert import upsert
 
 
 class SqlTyping:
@@ -17,13 +18,7 @@ class SqlTyping:
     async def touch(self, user_id: str, *, now: datetime | None = None) -> None:
         now = now or datetime.now(UTC)
         async with self._db.session() as s:
-            row = (
-                await s.execute(select(t.c.user_id).where(t.c.user_id == user_id))
-            ).first()
-            if row:
-                await s.execute(t.update().where(t.c.user_id == user_id).values(at=now))
-            else:
-                await s.execute(t.insert().values(user_id=user_id, at=now))
+            await upsert(s, t, {"user_id": user_id}, {"at": now})
 
     async def active(
         self, user_id: str, *, ttl_seconds: float = 10.0, now: datetime | None = None

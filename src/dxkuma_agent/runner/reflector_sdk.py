@@ -6,6 +6,8 @@ from typing import Any
 
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
+from dxkuma_agent.runner.sdk_text import collect_text
+
 
 class SdkReflector:
     def __init__(
@@ -46,16 +48,7 @@ class SdkReflector:
                 await client.query(stream())
             else:
                 await client.query(prompt)
-            parts: list[str] = []
-            async for message in client.receive_response():
-                content = getattr(message, "content", None)
-                if content is None:
-                    continue
-                for block in content:
-                    text = getattr(block, "text", None)
-                    if text:
-                        parts.append(text)
-        return "".join(parts)
+            return await collect_text(client.receive_response())
 
     async def analyze(self, prompt: str) -> str:
         return await self._ask(prompt)

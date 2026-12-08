@@ -12,6 +12,7 @@ from dxkuma_agent.storage.tables import intent as intent_t
 from dxkuma_agent.storage.tables import proactive_attempt as att_t
 from dxkuma_agent.storage.tables import recall_state as st_t
 from dxkuma_agent.storage.tables import reflection_state as refl_t
+from dxkuma_agent.storage.upsert import upsert
 
 
 class SqlDrive:
@@ -27,12 +28,7 @@ class SqlDrive:
 
     async def _set(self, s, chat_id: str, values: dict) -> None:
         values["updated_at"] = datetime.now(UTC)
-        if await self._state(s, chat_id):
-            await s.execute(
-                st_t.update().where(st_t.c.chat_id == chat_id).values(**values)
-            )
-        else:
-            await s.execute(st_t.insert().values(chat_id=chat_id, **values))
+        await upsert(s, st_t, {"chat_id": chat_id}, values)
 
     async def reset(self, chat_id: str, *, now: datetime, base_seconds: float) -> None:
         async with self._db.session() as s:

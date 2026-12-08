@@ -48,7 +48,7 @@
 - linger 的“窗口内发言撤销”在本 harness 落为**发送后**撤销（回合内原子发送，无法在真正
   flush 前礼让）；与设计“发送前礼让”仍有语义差。
 - linger 到点走全量快照，未实现 ADR-0029 的周期 light context。
-- 决策快照仅落库，`/why` 渲染未接（门 6）。
+- 决策快照与 `/why` 渲染已接（门 6 收尾：drift_veto／reflection_error／未知 kind 均有分支）。
 - 情感态刺激极性消费方目前只有服务门控/延迟/打字；自我披露、兴趣门独立标量未接。
 - 相对时间、真实 embedding、archive 召回、embedding 补扫仍未接（沿用门 1/2 开放项）。
 - 真实 QQ 冒烟（typing/已读延迟窗无法在 nonebug 里验证真实平台时序）。

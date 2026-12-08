@@ -22,6 +22,7 @@ from dxkuma_agent.memory.media import sticker_refs
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.vectors import QdrantStore
 from dxkuma_agent.ops.audit_view import render as render_audit
+from dxkuma_agent.ops.audit_view import render_jsonl
 from dxkuma_agent.ops.cost import render as render_cost
 from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.ops.why_query import render as render_why_query
@@ -734,6 +735,8 @@ async def _on_why_query(bot: Bot, event: Event) -> None:
 
 @audit_cmd.handle()
 async def _on_audit(bot: Bot, event: Event) -> None:
+    from datetime import UTC, datetime
+
     inbound = normalize(to_onebot12(event))
     if inbound is None:
         return
@@ -743,13 +746,41 @@ async def _on_audit(bot: Bot, event: Event) -> None:
         await audit_cmd.finish("只有监护人能看审计。")
     if _audit is None:
         await audit_cmd.finish("还没准备好。")
-    tail = event.get_plaintext().strip().split(maxsplit=1)
-    try:
-        limit = int(tail[1]) if len(tail) > 1 else 50
-    except ValueError:
-        limit = 50
+    tokens = event.get_plaintext().strip().split()[1:]
+    export = bool(tokens and tokens[0] == "export")
+    if export:
+        tokens = tokens[1:]
+    limit, chat_id, kind = 50, None, None
+    for token in tokens:
+        if token.startswith("chat="):
+            chat_id = token[5:].strip() or None
+        elif token.startswith("kind="):
+            value = token[5:].strip()
+            if value and len(value) <= 32 and all(
+                c.isalnum() or c == "_" for c in value
+            ):
+                kind = value
+        else:
+            try:
+                limit = int(token)
+            except ValueError:
+                pass
     limit = max(1, min(200, limit))
-    await audit_cmd.finish(render_audit(await _audit.recent(limit)))
+    rows = await _audit.recent(limit, chat_id=chat_id, kind=kind)
+    if export:
+        folder = Path(SETTINGS.audit_export_dir)
+        name = datetime.now(UTC).strftime("audit-%Y%m%d-%H%M%S.jsonl")
+        payload = render_jsonl(rows)
+
+        def _write() -> Path:
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / name
+            path.write_text(payload, encoding="utf-8")
+            return path
+
+        path = await asyncio.to_thread(_write)
+        await audit_cmd.finish(f"已导出 {len(rows)} 条到 {path}")
+    await audit_cmd.finish(render_audit(rows))
 
 
 @notice.handle()

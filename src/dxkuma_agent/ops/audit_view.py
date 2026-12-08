@@ -14,5 +14,22 @@ def render(rows: list) -> str:
         if len(payload) > 120:
             payload = payload[:119] + "…"
         stamp = r["ts"].astimezone().strftime("%m-%d %H:%M:%S")
-        lines.append(f"- {stamp} {r['kind']} {payload}")
+        chat = r["payload"].get("chat_id", "-")
+        lines.append(f"- {stamp} {r['kind']} [{chat}] {payload}")
     return "\n".join(lines)
+
+
+def render_jsonl(rows: list) -> str:
+    return "".join(
+        json.dumps(
+            {
+                "ts": r["ts"].isoformat(),
+                "kind": r["kind"],
+                "payload": r["payload"],
+            },
+            ensure_ascii=False,
+            default=str,
+        )
+        + "\n"
+        for r in rows
+    )

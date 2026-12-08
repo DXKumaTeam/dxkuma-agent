@@ -31,3 +31,25 @@ def test_explain_outcome_coverage() -> None:
         }
     )
     assert "发出 1 条" in text and "m1" in text and "跳过" in text and "m2" in text
+
+
+def test_explain_drift_veto_and_reflection_error() -> None:
+    text = explain(
+        {
+            "kind": "drift_veto",
+            "payload": {
+                "lesson": "skill",
+                "name": "少@",
+                "reason": "太机械",
+                "judge_failed": True,
+            },
+        }
+    )
+    assert "少@" in text and "太机械" in text and "失败" in text
+    error = explain({"kind": "reflection_error", "payload": {"error": "down"}})
+    assert "down" in error
+
+
+def test_explain_unknown_kind_falls_back() -> None:
+    text = explain({"kind": "reaction_sent", "payload": {"emoji_id": "66"}})
+    assert "reaction_sent" in text and "66" in text

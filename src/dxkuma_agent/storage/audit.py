@@ -25,16 +25,18 @@ class SqlAudit:
                 )
             )
 
-    async def recent(self, limit: int = 50) -> list:
+    async def recent(
+        self,
+        limit: int = 50,
+        *,
+        chat_id: str | None = None,
+        kind: str | None = None,
+    ) -> list:
+        stmt = select(audit)
+        if chat_id:
+            stmt = stmt.where(audit.c.payload["chat_id"].as_string() == chat_id)
+        if kind:
+            stmt = stmt.where(audit.c.kind == kind)
         async with self._db.session() as s:
-            return (
-                (
-                    await s.execute(
-                        select(audit)
-                        .order_by(audit.c.ts.desc(), audit.c.id.desc())
-                        .limit(limit)
-                    )
-                )
-                .mappings()
-                .all()
-            )
+            stmt = stmt.order_by(audit.c.ts.desc(), audit.c.id.desc()).limit(limit)
+            return (await s.execute(stmt)).mappings().all()

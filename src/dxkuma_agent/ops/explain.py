@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 
 def explain(row: dict) -> str:
     payload = row.get("payload") or {}
@@ -17,6 +19,21 @@ def explain(row: dict) -> str:
         if skipped:
             parts.append(f"跳过：{', '.join(map(str, skipped))}。")
         return "".join(parts)
+    if kind == "drift_veto":
+        text = (
+            f"反思候选被否决：{payload.get('lesson')}/{payload.get('name')}，"
+            f"理由：{payload.get('reason') or '无'}。"
+        )
+        if payload.get("judge_failed"):
+            text += "（判断调用失败，按否决处理。）"
+        return text
+    if kind == "reflection_error":
+        return f"反思批处理失败：{payload.get('error')}。"
+    if "verdict" not in payload:
+        detail = json.dumps(payload, ensure_ascii=False, default=str)
+        if len(detail) > 200:
+            detail = detail[:199] + "…"
+        return f"决策 {kind}（{path}）：{detail}"
     verdict = payload.get("verdict", "unknown")
     affect = payload.get("affect") or {}
     score = payload.get("score")

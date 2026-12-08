@@ -4,7 +4,6 @@
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 旧 ADR 全默认 OneBot v11。独立发布面对 OneBot v11/v12、QQ 频道、Satori、Telegram 等多适配器。
@@ -128,6 +127,7 @@ LLM交互入口自2026-07-04起就是一段写死的占位文案，公共装配�
 推翻既有能力抽象设计，只如实记录这条风险评估从未在真实场景里被检验过这一事实。
 
 ## 底物差异（本仓）
+
 - `CapabilitySet` 按适配器声明，取值来自 alconna 支持矩阵＋平台差异；降级分支（无 edit→撤回重发、无 voice→文本等）全部保留。
 - 发送前门控留在 harness 工具层；出口经 `UniMessage`，能力位为假时在调用前降级。
 - 平台管理能力仍不映射。

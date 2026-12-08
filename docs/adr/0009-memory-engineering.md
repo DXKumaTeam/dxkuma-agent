@@ -4,7 +4,6 @@
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 研究判定"上下文/记忆工程"是旧实现相对 SOTA 唯一的纯工程债、投入产出比最高。旧实现缺陷：归档器把
@@ -40,6 +39,7 @@ importance/去重）、delta_buffer 每轮写全量 `state.messages`（名 delta
 ## 更新（2026-07-03 选型 grill，见 ADR-0011）
 
 deferred 的向量/embedding 已定：
+
 - **向量后端 = Qdrant**（`qdrant-client` async 直连，弃 langchain 包裹）；结构化持久化 = Postgres via `nonebot-plugin-orm`。
 - **embedding = API 非本地**，默认 `text-embedding-3-small`(1536)（config 可换，中文敏感部署可 swap DashScope v3/v4）。
 - **新增域规则（硬）**：collection 维度建库固定，**embedding 模型+维度每部署一次性冻结；换模型 = 全量 re-index 迁移**，
@@ -193,8 +193,8 @@ select → delete → commit → return，**删除先于压缩**，而 `delta.py
 
 - **落地方式 = 原样写回 Delta 缓冲**。原文回到它本来的位置，
   `list_chats_with_pending_delta` 下一轮自然重新捡起来——本 ADR 要的"标记该 chat 待重试
-  + 降级状态需要能被自愈机制探测"由此天然满足，不新增状态或字段。每个 chat 各自 try、
-  不中断循环（本 ADR 明文"不阻塞后续 chat 的处理"）。
+  - 降级状态需要能被自愈机制探测"由此天然满足，不新增状态或字段。每个 chat 各自 try、
+    不中断循环（本 ADR 明文"不阻塞后续 chat 的处理"）。
 - **try 罩整段 per-chat 处理**，不只是 `compress()`：写事件要调 embedding、写 Knowledge
   要调 `judge_persona_drift`，任何一处抛出的后果都一样是丢原文。
 - **熔断（`PoolExhausted`）单独接：写回 + 停整轮。** `__init__.py` 在 cycle 开始前就查过
@@ -220,7 +220,7 @@ select → delete → commit → return，**删除先于压缩**，而 `delta.py
 **age 锚点 = `updated_at`（距上次被重新断言多久），不新增 `created_at`**：
 `ProfileFactModel` 早就有 `updated_at` 列（`_upsert_fact` 每次重复提炼同一
 `(scope, scope_id, key, status)` 都会刷新），只是 `_to_fact`/`ProfileFact` 没把它
-带出来——补上即可，不需要另开一个"首次写入"时间戳。这不是权宜之计：本 ADR 
+带出来——补上即可，不需要另开一个"首次写入"时间戳。这不是权宜之计：本 ADR
 2026-07-10 更新节早就把这件事定过性——"画像（confirmed/tentative 桶**无单条时间戳
 概念，只有画像级'最后更新时间'**）"（当时在排查事件记忆 `occurred_at`/`created_at`
 脱节问题时顺带划清的范围）。这个语义本身也是遗忘曲线该有的样子：持续被重新提起=
@@ -268,6 +268,7 @@ grill 引入的另一个新打分维度 `RecallWeights.mood_congruence` 默认�
 
 **四个 `importance` 写入口的取值**（`ProfileCandidate.importance` 不带默认值，逼着
 每个构造点显式决定）：
+
 - `delta.py::_parse_candidate`（`_EXTRACT_MEMORIES_TOOL` 新增 `facts[].importance`
   属性）：真实 LLM 值，复用既有 `_resolve_importance`（不确定时缺省 5，同
   events/knowledge）。
@@ -348,12 +349,13 @@ issue #108 grill Q6（2026-08-18 拍板"现在实现"，此前 #101/#103 那轮�
 
 上一节拆给 issue #165 的"产出方"（连续失败→整批转存降级路径）已经落地：新增跨重启存活
 的连续失败计数（`DeltaCompressionFailureStoragePort`，per-chat_id 计数，成功压缩即清零）
-+ 静态阈值 `DXKUMA_DELTA_COMPRESSION_ARCHIVE_THRESHOLD`（ADR-0011 阈值三层分类，默认 3）+
-`run_delta_compression_cycle` 达阈值时调用 `_archive_failed_delta` 整批转存（逐条 `DeltaEntry`
-→ 独立 `ArchiveCandidate`，不合并成 blob）。至此 2026-07-08 更新节设计的两档降级（原样写回/
-整批转存）全部落地。熔断（`PoolExhausted`）不计入连续失败计数——无论发生在压缩阶段还是
-转存阶段自己的 embedding 调用——都走"写回 + 停整个 cycle"，与既有单次失败的熔断处理
-同一套逻辑，不当作"这个 chat 内容有问题"。
+
+- 静态阈值 `DXKUMA_DELTA_COMPRESSION_ARCHIVE_THRESHOLD`（ADR-0011 阈值三层分类，默认 3）+
+  `run_delta_compression_cycle` 达阈值时调用 `_archive_failed_delta` 整批转存（逐条 `DeltaEntry`
+  → 独立 `ArchiveCandidate`，不合并成 blob）。至此 2026-07-08 更新节设计的两档降级（原样写回/
+  整批转存）全部落地。熔断（`PoolExhausted`）不计入连续失败计数——无论发生在压缩阶段还是
+  转存阶段自己的 embedding 调用——都走"写回 + 停整个 cycle"，与既有单次失败的熔断处理
+  同一套逻辑，不当作"这个 chat 内容有问题"。
 
 "是否要把归档接入三因子/四因子召回"这条评估**仍未做**——上一节拆出的两件事只完成了一件。
 留给单独评估/开票（不在本次更新节里预先下结论）。
@@ -417,6 +419,7 @@ agent对抗式反驳后确认这个前提在写下当时就已经不成立：[AD
 ——是否需要为向量库补一条降级路径留待后续如有需要单独评估。
 
 ## 底物差异（本仓）
+
 - 取消 message 表：用户侧不留原文，事件记录带选择性原话引用；助理发送记 `sent`。
 - 快照每回合从记忆重建；`commit_memory` 是唯一写入，importance/情绪标签/回指解析同负载。
 - 四因子（含 mood_congruence）、敏感 fail-closed、archive 拆分、遗忘曲线、向量必备全部保留；embedding 每回合批量一次、上限 16。

@@ -4,7 +4,6 @@
 > **定性**：重写（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 ADR-0002 弃 LangGraph,也就弃了它的 checkpointer。ADR-0012 把输出改为工具驱动（`send_message→句柄`、Sent Log、
@@ -124,6 +123,7 @@ Design-Verify阶段已确认的多处session/事务边界实现陷阱的更根�
 已作为评论追加到 issue #151（拆片时一并纳入设计考虑，不单独开票）。
 
 ## 底物差异（本仓）
+
 - 回合即事务：批次开始即 ack；崩溃不重放；sent log 独立提交实现 at-most-once。
 - `commit_memory` 成功后才关回合；崩溃由审计转录跑一次恢复 ingest；下一回合带失败注记。
 - 刹车命中走收尾轮并标 `braked`；模型不回复是预期，机制不代发。

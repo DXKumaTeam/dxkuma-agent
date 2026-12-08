@@ -4,7 +4,6 @@
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 `docs/design.md` 上线路线第三阶段名为"能力与多模态"，其中"能力 port + 优雅降级"已由
@@ -166,6 +165,7 @@ Claude Code 及其使用的 Anthropic Messages API 只接受文本与图像输�
   （原 ADR 更新节本就要求"按 config 声明顺序"，此前实现只有单模型）。
 
 ## 底物差异（本仓）
+
 - 媒体以 UniMessage 段到达并落盘；主模型支持则给文件路径，不支持则一次兜底描述调用，再不行文本占位。
 - 媒体不进记忆管线；逐条 kind 判断不变。
 

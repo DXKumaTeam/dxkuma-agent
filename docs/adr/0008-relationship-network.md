@@ -4,7 +4,6 @@
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 旧 ADR-0009 定关系网为两层（显式声明边即 fact + 隐式同群/同事件共现查询时派生）、不上图子系统、
@@ -91,18 +90,19 @@
 ## 更新（2026-07-13，issue #36 实现反馈）
 
 issue #36 落地本 ADR 全部决策面（两层网+知情-gate 沿用旧 0009，四轴新增），实现期内两处修正
-+ 一处需要作者确认的口径分歧，记在这里：
 
-- **隐式关系此前只在测试里被验证，生产从未真正调用**：`lookup_relation`/`get_known_chat_ids` 在
+- 一处需要作者确认的口径分歧，记在这里：
+
+* **隐式关系此前只在测试里被验证，生产从未真正调用**：`lookup_relation`/`get_known_chat_ids` 在
   code review 前只有单测覆盖，`RuntimeLoop.run()` 从未实际调用，AC1"隐式同群/同事件共现查询时派生"
   形同虚设。补了 `gather_implicit_relations()`，在每轮组装冻结快照时对当轮批次里共现的发言人对
   做一次隐式关系查询，结果喂进 `render_relationship_snapshot(..., implicit_pairs=...)`；已有显式边
   的用户对不重复渲染隐式行（显式优先）。
-- **Delta 压缩重跑会无限堆积重复关系边**：`run_delta_compression_cycle` 原实现每次压缩循环都无条件
+* **Delta 压缩重跑会无限堆积重复关系边**：`run_delta_compression_cycle` 原实现每次压缩循环都无条件
   `write_relationship_edge`，同一对用户被反复提及会在存储里堆出大量内容相同的边。改为写入前先按
   `(user_a_id, user_b_id)` 查已有边，命中且 `label` 相同则跳过；`label` 不同（如"同事"与"室友"）
   仍分别保留——同一对用户允许并存多条不同标签的边，只去重完全重复的声明。
-- **familiarity 的 `interaction_date` 曾读墙钟**：`RuntimeLoop.run()` 最初用 `datetime.now()` 作为
+* **familiarity 的 `interaction_date` 曾读墙钟**：`RuntimeLoop.run()` 最初用 `datetime.now()` 作为
   分桶用的互动日期，与 ADR/AC 反复强调的"不读墙钟，用消息自身时间戳"原则不符（尤其在批处理/重放
   场景下，墙钟时间与消息实际发生时间可能不是同一天）。改为按发言人分组、取该发言人在本批次内最新
   一条消息的 `.time` 作为 `interaction_date` 输入。
@@ -289,6 +289,7 @@ move_the_anchor` 用同一组数值钉住。
 真正部署过，无真实长期使用数据支撑衰减参数标定，本条只如实记录这个缺口，不排期实现。
 
 ## 底物差异（本仓）
+
 - 单人设后关系图为全局单图；per-persona 维度塌缩，四轴与知情-gate 不变。
 - 注入分档与每轮显式边上限保留；`lookup_relation` 仍为工具。
 

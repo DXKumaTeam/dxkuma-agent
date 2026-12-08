@@ -4,7 +4,6 @@
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 ADR-0006 多次提到"人设漂移守护"作为反思闭环写 profile/skill 的安全阀——"离线 eval 检测行为越出
@@ -148,6 +147,7 @@ issue #41 落地本 ADR 时，独立否决闸接了两处：反思闭环（issue
 **决定：现在实现，给judge加溯源/编造检测判断维度 + 批后累积复审能力，追踪于 [issue #179](https://code.srcz.one/ProjectKuma/arise/issues/179)。**
 
 ## 底物差异（本仓）
+
 - judge 在落库前、用新鲜上下文；静态人格基线、fail-closed、管辖 profile/skill/Knowledge 不变。
 - 反思批内候选一次 judge。
 

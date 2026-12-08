@@ -4,7 +4,6 @@
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 `docs/design.md` 的 Runtime Loop 伪代码里有一行"其它工具走 适配器/core 注册"——这是全部设计文档里唯一
@@ -44,8 +43,8 @@
 
 ## 拒绝了
 
-- **并入能力 port**：能力项是 *closed set*（数量有限、core 深度理解语义、需要"降级策略"，如无 `edit`
-  退化 `recall+resend`）；自定义工具是 *open set*、任意 schema、**core 不需要理解语义**——没有
+- **并入能力 port**：能力项是 _closed set_（数量有限、core 深度理解语义、需要"降级策略"，如无 `edit`
+  退化 `recall+resend`）；自定义工具是 _open set_、任意 schema、**core 不需要理解语义**——没有
   这个工具，模型就是看不到它，不存在"降级"这个概念，跟能力项的核心形状矛盾。
 - **旧实现内置 MCP 客户端依赖**：ADR-0002/0011 花了很大力气把旧实现从 langchain/框架生态里摘出来
   （`any-llm` bare、`qdrant-client` 直连）。工具项若反过来内置 MCP 协议依赖，等于开新口子让某个协议库
@@ -76,6 +75,7 @@ reactive轮次无限期挂起。这与[ADR-0020](0020-deep-task-delegation.md)�
 [issue #189](https://code.srcz.one/ProjectKuma/arise/issues/189)。
 
 ## 底物差异（本仓）
+
 - 外部工具变进程内 MCP；按回合上下文决定可见工具集，实质轮计入刹车（reply/send/commit 豁免）。
 - 失败即普通 tool result、不自动重试、成本记调用方池。
 

@@ -4,7 +4,6 @@
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 "贴纸收录"提出让智能体对贴纸做多模态识别、纳入某种库供 `send_sticker` 复用，来源拆两条：
@@ -103,6 +102,7 @@ ADR-0021（人设漂移守护管辖范围扩展）。与资源 port 的静态贴
 信号量约束。目的是别让突发贴纸刷屏把共享 multimodal 池拖进熔断。
 
 ## 底物差异（本仓）
+
 - 贴纸识别来自 UniMessage 图片段；per-chat opt-in、精确去重、漂移闸、`search_stickers` 不变。
 - 习得贴纸与静态目录并存不合并。
 

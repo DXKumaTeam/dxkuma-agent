@@ -4,7 +4,6 @@
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 idea grill（other/ideas.md「激进反耦合」）指出：`poke`/`reaction` 这套交互原语（ADR-0023）高度绑定
@@ -82,13 +81,13 @@ egress 模式：
   "你可以用哪些 inline 标签"的用法提示，入站方向没有这回事——模型只是读到渲染结果，
   不需要知道有哪些 `kind` 可用。
 - **交互原语怎么进 core：新增 `IngressPort.to_interaction(event) -> ConversationInput | None`
-  + 一个 `@event_postprocessor` 入口。** 本 ADR 只规定了 `ConversationInput.interaction`
-  的形状，对"它从哪儿进来"完全沉默，而在此之前那个字段在生产里恒为 `None`（唯一构造
-  入口 `to_conversation_input` 只在 `on_message` 里调，而戳一戳/表情回应是 notice）。
-  形状沿用同 port 内 `recalled_message_id`/`to_environment_signal` 那套"同一 ingress port
-  内归一化、不是则返回 `None`"的既有先例。挂 postprocessor 而不是 `on_notice()`：
-  交互原语在 OB11 上是 notice，但那是 OB11 的形状，本 ADR 的出发点就是不把 QQ 的形状
-  写进 core。
+  - 一个 `@event_postprocessor` 入口。** 本 ADR 只规定了 `ConversationInput.interaction`
+    的形状，对"它从哪儿进来"完全沉默，而在此之前那个字段在生产里恒为 `None`（唯一构造
+    入口 `to_conversation_input` 只在 `on_message` 里调，而戳一戳/表情回应是 notice）。
+    形状沿用同 port 内 `recalled_message_id`/`to_environment_signal` 那套"同一 ingress port
+    内归一化、不是则返回 `None`"的既有先例。挂 postprocessor 而不是 `on_notice()`：
+    交互原语在 OB11 上是 notice，但那是 OB11 的形状，本 ADR 的出发点就是不把 QQ 的形状
+    写进 core。
 - **未注册 `kind` 的拦截点在入口，不在渲染层。** 本 ADR 只说了渲染改由 注册，没说
   未注册时怎么办。实现期先只做了渲染层剔除（`render()` 返回 `None`），两轴 review 抓到
   这不够：事件照样入队、跑完两级门控、发起一次 LLM 调用，而那一轮的 context 里一条
@@ -146,6 +145,7 @@ egress 模式：
   当前发言人；成功写 `poke_sent` 审计。与 `react` 相同，仅 sender 有 `poke` 时注册。
 
 ## 底物差异（本仓）
+
 - `kind` 由适配器能力＋MCP 工具承载；`target_is_self` 由适配器判，旁观转 EnvironmentSignal。
 - 未登记 kind 整条丢弃；出站交互仍走工具。
 

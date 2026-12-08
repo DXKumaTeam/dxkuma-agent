@@ -4,7 +4,6 @@
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 ADR-0002 立"自研 loop、不用框架"时刻意把"用哪个库/哪个后端"全部搁置到本轮**选型 grill**（0002/0009/0010
@@ -25,29 +24,35 @@ ADR-0002 立"自研 loop、不用框架"时刻意把"用哪个库/哪个后端"�
 ## 决策
 
 ### 1. 后端归属：默认打包 PG+Qdrant（与旧实现同栈），port 仍可换
+
 旧实现**自带默认参考实现**采用 **Postgres（结构化）+ Qdrant（向量）**，与旧实现现役栈完全对齐，只维护一条代码路径；
 storage port 保持可替换。放弃"SQLite 零配置单文件开箱"卖点——定位对齐旧实现而非追求零依赖开箱。
 core 仅对**向量契约**（维度可配、cosine、支持 metadata filter）有硬要求，不对具体库有硬要求。
 
 ### 2. Provider substrate：any-llm，弃 litellm/langchain/langgraph
+
 自研 loop 底下的 provider 调用（completion/流式/tool 协议/embedding）用 **`any-llm`(mozilla-ai)**：纯库非框架、
 底层调各 provider **官方 SDK**（不重实现不漂移）、响应归一为 OpenAI `ChatCompletion` 形状、支持流式/tools。
 它同时满足"要多 provider + 嫌 litellm + 优先现成库 + 最小化"四条约束。**彻底出 langchain/langgraph/deepagents**。
+
 - `requires-python` 抬到 **`>=3.11`**（any-llm 底线；旧实现已在 3.14 实证）。
 - **embedding 走 any-llm**（`any_llm.embedding`/`aembedding`）——旧实现的 `AnyLLMEmbeddings` 已证实覆盖，无需 openai SDK 逃生口。
 - 实现期须验证（旧实现经 `langchain-anyllm` 封裹用，旧实现用 **bare** `any_llm`，故这些仍需自测）：`api_base` 覆盖
   （第三方兼容端点必需）、**bare** completion 的流式 delta + tool_calls 形状供 parser 消费。
 
 ### 3. 结构化持久化：PostgreSQL via nonebot-plugin-orm
+
 storage port 默认适配用 **`nonebot-plugin-orm`（SQLAlchemy 2.0 async + Alembic 迁移）**——NoneBot 生态标准、
 旧实现已在用。模型**注册进同一 registry、迁移链共用**，插件集成最干净。core 经 storage port
 与具体 ORM 解耦，纯函数内核可测性不受影响。
 
 ### 4. 向量：Qdrant via qdrant-client 直连
+
 **`qdrant-client`(async) 直连**，丢弃 `langchain_qdrant` 包裹（顺势彻底出 langchain）。选 Qdrant 而非 pgvector：
 专用向量库的 filter/payload/HNSW 调优强于 co-located pgvector，且复用现有 `VectorMemory` 心智。
 
 ### 5. Embedding：默认 text-embedding-3-small(1536)，API 非本地，维度冻结
+
 - **用 API embedding，不用本地模型**（本地 bge/sentence-transformers 拖 torch 重依赖、给运行环境加算力，违背可发布最小化）。
 - 默认 **`text-embedding-3-small`(1536 维)**——与旧实现现役一致、便宜、多语种对中文 chat 记忆的模糊召回够用；
   具体默认值不敏感（config 可换）。中文召回敏感的部署可 swap **DashScope `text-embedding-v3/v4`**（dxkuma 有账号）。
@@ -56,6 +61,7 @@ storage port 默认适配用 **`nonebot-plugin-orm`（SQLAlchemy 2.0 async + Ale
   （1536→1024/512 省存储、召回微损）作调优旋钮，默认仍 1536。
 
 ### 6. TTS：可选能力，不打包引擎，引擎无关 port 契约
+
 TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是否支持语音，core 无则优雅降级为文本）。旧实现
 **不打包任何 TTS 引擎**。资源 port 的 TTS 契约保持**引擎无关**：`synthesize(text, voice_id) → (audio_ref, char_count?)`；
 `char_count` 喂经济 hook（扣星）。**发音/口癖 override（`mai→mai1`、`滴蜡熊→迪拉熊`）全归人格素材**（persona 侧预处理
@@ -63,13 +69,14 @@ TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是�
 `gpt-4o-mini-tts`（现经 DashScope `HttpSpeechSynthesizer` 壳打兼容端点），按需可换，纯运行配置，不进旧规格仓。
 
 ### 7. 阈值治理：三层分类 + 回放标定，数字推迟
+
 具体数字无真实 QQ 数据无法确定，本轮**不拍任何具体数字**，只钉治理模型：
 
-| 层 | 谁定 | 例 |
-|---|---|---|
-| **静态 config**（结构/安全） | 运维设，不自动改 | run_limit、智能体死循环熔断计数、per-能力预算、三因子权重 w1w2w3 初值、Qdrant score_threshold |
-| **情感态调制**（per-chat 动态） | 机械方程，系数是 config | 兴趣门阈值、打字速度、linger 概率、**门控阈值(基值)** |
-| **反思自动调**（有界步长，fail-closed） | 反思闭环在界内 nudge | **门控阈值偏移(offset)**、per-chat 画像派生阈值 |
+| 层                                      | 谁定                    | 例                                                                                            |
+| --------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------- |
+| **静态 config**（结构/安全）            | 运维设，不自动改        | run_limit、智能体死循环熔断计数、per-能力预算、三因子权重 w1w2w3 初值、Qdrant score_threshold |
+| **情感态调制**（per-chat 动态）         | 机械方程，系数是 config | 兴趣门阈值、打字速度、linger 概率、**门控阈值(基值)**                                         |
+| **反思自动调**（有界步长，fail-closed） | 反思闭环在界内 nudge    | **门控阈值偏移(offset)**、per-chat 画像派生阈值                                               |
 
 （门控阈值不跨层：**基值**归情感态调制层由机械方程产出，反思层只在界内 nudge 一个**偏移量**叠加其上，二者非同一量。）
 
@@ -112,7 +119,7 @@ TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是�
   **单轮多步工具循环内 reasoning/thinking 内容块的往返处理**（2026-07-10 第三方项目对照 grill 第二轮，
   对旧实现 `agent_impl_old` 缺口再审计发现——不同 provider 对"是否要求原样回传 reasoning 块"
   要求不同，这是协议正确性问题、应由 any-llm 归一化，不是旧实现 core 该发明策略的地方；跨轮场景因
-旧实现的 `assemble_context()` 从压缩记忆重组而非回放原始消息，结构性不存在此问题，不需处理）；
+  旧实现的 `assemble_context()` 从压缩记忆重组而非回放原始消息，结构性不存在此问题，不需处理）；
   **provider completion 调用的瞬时失败重试/退避行为**（同一轮审计发现——大概率已随"裸 any_llm 走
   官方 SDK"选型免费继承官方 SDK 的默认重试，需确认是否够用/要不要暴露可调参数，不新造重试机制）。
 
@@ -314,6 +321,7 @@ ADR 原决策的 any-llm：embedding、媒体描述、贴纸识别、反思/漂�
 - 旁路调用仍按池计次/计 token，并受对应成本上限约束。
 
 ## 底物差异（本仓）
+
 - 保留 Postgres/Qdrant/embedding 维度冻结/TTS 可选/三层阈值治理。
 - any-llm 与 `on_command` 作废：模型由 SDK 选项指定，命令由 alconna 解析。
 - 新依赖钉版本；embedding 默认 API、批量调用。

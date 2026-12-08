@@ -12,14 +12,14 @@
 
 ## 证据
 
-| 项 | 命令 | 结果 |
-|---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 151 passed |
-| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed（含迁移往返、50 并发回合） |
-| 契约（真 claude） | `uv run pytest -m contract` | 11 passed |
-| 迁移 0003 往返 | upgrade head → downgrade base | 通过（含旧库补列/唯一约束换名去重） |
-| 压测 | `test_fifty_concurrent_rounds` | 50 chat 全量 archived，无派发异常 |
-| 静态 | `uv run ruff check .` | 通过 |
+| 项                       | 命令                                                  | 结果                                |
+| ------------------------ | ----------------------------------------------------- | ----------------------------------- |
+| 单测                     | `uv run pytest -m "not contract and not integration"` | 151 passed                          |
+| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration`                        | 7 passed（含迁移往返、50 并发回合） |
+| 契约（真 claude）        | `uv run pytest -m contract`                           | 11 passed                           |
+| 迁移 0003 往返           | upgrade head → downgrade base                         | 通过（含旧库补列/唯一约束换名去重） |
+| 压测                     | `test_fifty_concurrent_rounds`                        | 50 chat 全量 archived，无派发异常   |
+| 静态                     | `uv run ruff check .`                                 | 通过                                |
 
 ## 已定行为
 

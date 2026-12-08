@@ -4,7 +4,6 @@
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 research §A-8「话题记忆与回指」后半——"回指要置信度门槛防张冠李戴"（话题记忆前半见 ADR-0015）。既有
@@ -104,6 +103,7 @@ subject` 语义上是这批解析里"通过代词/模糊指代上下文推断出
 额外标记该消解到哪个位置？）。本片不处理，留待后续单独评估是否需要新开 ADR 补丁。
 
 **event_id 半明确留后续，留两条面包屑供未来实现者起步**（不只是"延后"两个字）：
+
 1. `_build_prompt` 目前只喂"已知画像"（`current_profile`）/"已知话题记忆"（`current_knowledge`）两类
    上下文，**没有"已知事件"这一类**。event_id 半要做，第一步是给 LLM 一份"最近有哪些事件、id 是什么"
    的上下文（类比 `current_profile`/`current_knowledge` 新增一个 `current_events`-style 参数），否则
@@ -170,6 +170,7 @@ grill时核实上一节提到的两个可能方向，均不是"现成可选"：
 评估细节，留待 #175 完成后再回头看。**
 
 ## 底物差异（本仓）
+
 - 回指解析并入 commit 负载；`resolved_subject` 二元、`null` fail-closed；按目标区别处理照旧。
 
 ## 落点

@@ -4,7 +4,6 @@
 > **定性**：改形（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 需求：让智能体对**自己发出的消息**有控制力——修改 / 撤回。研究底稿 §A-3「口误/补充/更正」(P3) 曾提
@@ -18,17 +17,21 @@
 ## 决策
 
 ### 1. 两 regime，分层
+
 - **pre-send**（还在 Outbox、未发出）：改写/丢弃未发段。**纯 core、无平台调用、总是可用、零风控**。
 - **post-send**（已发到平台）：撤回（`delete_msg`）/ 编辑。**能力门控 + 句柄↔message_id 日志 + 速率预算 + 平台窗口**约束。
 - 术语拆清：`recall`（撤回联动，ingress，既有）vs 新增 **`self_recall` / `edit`**（egress 动作，本 ADR）。
 
 ### 2. 触发：前台输出路径内，含窗口内跨轮
+
 控制意图只在**生成输出的前台轮次**产生（含 drive-tick 主动轮，其生成本身即 mini 回复轮）：改当轮 outbox 段、
 或撤/改**近期已发**消息（限当前会话 + 平台撤回窗口，允许"下一轮才反应过来撤上一轮"）。
 **反思/后台绝不驱动回溯撤回**——反思若判"不该说"，写**教训**（下次别说），不回头撤（QQ 窗口已过 + 违红线1 前台至高优先级）。
 
 ### 3. 输出工具化：send 也是工具，返回 core 句柄（用户提议，取代流式输出模型）
+
 **发送不再是"流式吐字→core 分段→outbox 自发"，而是模型显式调 `send_message` 工具。**
+
 - `send_message(content) → handle`：**立即返回 core 句柄**（如 `m7`），core **异步**把 `句柄→平台 message_id` 核对回填。
   同步可寻址、免 block、保 outbox 节奏。
 - `content` **单一多态**：text（内含 `@` 等 **inline 括号**，core 仍解析）/ sticker ref / voice ref，各返回一个句柄；
@@ -39,18 +42,22 @@
 - `send_message` **不计入 `run_limit`**（否则一条多段回复即撞穿前台硬刹车）；`run_limit` 只数真·推理工具迭代。
 
 ### 4. 寻址与 send-state 统一路由（消解"注入句柄"方案）
+
 句柄即寻址——来源是 send 工具返回，无需 core 另建注入通道。`self_recall(handle)` / `edit(handle, new)` 由 core
 **按目标 send-state 自动路由**：
+
 - 句柄仍在 **outbox（未发）** → 直接丢弃/改写，**零平台调用、零风控**；
 - 句柄**已发**（有回填 message_id）→ `delete_msg` / 原生 edit，**能力门控**；
 - 天然兜住"决定与执行之间刚好发出去"的竞态（同一句柄，状态变了路由自动切）。
 
 ### 5. 编辑降级：recall+resend（core 单一路径）
+
 `caps.edit=true`（TG 等）→ 真·原地编辑；`caps.edit=false`（OB11）→ core 降级为 **撤回旧 + 重发新**（窗口+预算内，
 新消息句柄回填）。**"更正消息"不是特殊机制** = 模型改用普通 `send_message` 发纠正文本（更想那样、或 recall 已过窗口/超预算时）。
 研究 §A-3 的 `<correction>` 表达被**普通发送吸收**，废弃。QQ 上"对方撤回了一条消息"是正常真人行为，不破坏拟人。
 
 ### 6. 治理：默认 ON + 速率预算兜底
+
 - **默认 ON**，**不走渐进解锁晚放**（用户取向：信任硬约束 + 速率预算足够）。**取代 §A-3"自撤重发默认关闭"**。
 - **硬约束（结构不变量）**：只针对 **智能体自己的、窗口内**消息；句柄必须解析，否则工具失败**不动**
   （**fail-closed：误撤比不撤更糟**）；**每条消息 `self_recall≤1`、`edit≤N`**（反 edit↔recall↔resend 死循环，接智能体死循环熔断精神）。
@@ -59,6 +66,7 @@
 - 每次 `self_recall`/`edit` 记**决策快照**（接 `/why`，ADR-0010）。**不接情感态**（YAGNI，模型判断足够，可后加）。
 
 ### 7. 基础设施（既定后果）
+
 - **已发日志（Sent Log）**：`句柄 ↔ 平台 message_id / content / chat / time / send-state`，storage port。
   同源治旧 `send_record 时序竞态`（旁路动作统一走此账本）。
 - **能力 port 扩项**：`probe()` 增 `self_recall` / `edit`（与 `recall`=联动 拆开）；core 拥降级（无 self_recall→撤回不可用但发送/编辑-as-resend 视情况；无 edit→recall+resend）。
@@ -215,6 +223,7 @@ issue #83 落地，还没有任何真实用户问过这个问题；改动面也�
 可给，不照搬 `edit` 降级那种"没有等价兜底内容"下的硬错误）。
 
 ## 底物差异（本仓）
+
 - `reply`/`send`、`self_recall`、`edit`、`like_profile` 全变进程内 MCP 工具；句柄与 sent log 留在 harness。
 - Outbox 与流式分句作废；打字节奏在发送工具内，每回合发送硬顶与速率预算保留。
 - fail-closed（句柄不解析不动）、撤回窗口、edit→recall+resend 降级不变；允许同轮并行多次工具调用。

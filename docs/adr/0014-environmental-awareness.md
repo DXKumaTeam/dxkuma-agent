@@ -4,7 +4,6 @@
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 research §4.4 / A-7（后半）标了一个 **P2 缺口**：旧实现对**同群其它插件/命令的产出装瞎**——有人查了成绩、抽了卡、点了
@@ -268,7 +267,8 @@ grill 时核实：本条与 [issue #180](https://code.srcz.one/ProjectKuma/arise
 “平台信号入口未接”，不再把平行感知算作遗留。
 
 ## 底物差异（本仓）
-- *`EnvironmentSignal`/`AmbientTelemetrySignal` 的分型与 tier-1/tier-2 语义不变*；产出通道改为既有事件入口，不写 postprocessor 平行感知（2026-12-08 裁，见上）。
+
+- _`EnvironmentSignal`/`AmbientTelemetrySignal` 的分型与 tier-1/tier-2 语义不变_；产出通道改为既有事件入口，不写 postprocessor 平行感知（2026-12-08 裁，见上）。
 - 易逝不入库、智能体源熔断、隐私分型全部保留。
 
 ## 落点

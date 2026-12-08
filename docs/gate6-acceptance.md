@@ -14,12 +14,12 @@
 
 ## 证据
 
-| 项 | 命令 | 结果 |
-|---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 198 passed |
-| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 7 passed |
-| 契约（真 claude） | `uv run pytest -m contract` | 13 passed |
-| 静态 | `uv run ruff check .` | 通过 |
+| 项                       | 命令                                                  | 结果       |
+| ------------------------ | ----------------------------------------------------- | ---------- |
+| 单测                     | `uv run pytest -m "not contract and not integration"` | 198 passed |
+| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration`                        | 7 passed   |
+| 契约（真 claude）        | `uv run pytest -m contract`                           | 13 passed  |
+| 静态                     | `uv run ruff check .`                                 | 通过       |
 
 ## 已定行为
 
@@ -39,7 +39,6 @@
   description 字面匹配（同样过可见性），并明确标注是离线回退。
 
 ## 未完成
-
 
 - 监护人名单落 `guardian` 表，`/admin [list|add <qq>|remove <qq>]` 增删；仅名单为空时用
   `DXKUMA_ADMIN_IDS` 播种，两侧都空则开放管理（先 add 一个锁定）。

@@ -4,7 +4,6 @@
 > **定性**：保留（语义按下方底物差异改写；代码全部重写）。
 > **底物**：Claude Agent SDK 回合、nonebot＋alconna/uninfo/all4one、无通道/CLI/常驻会话。
 
-
 ## 背景
 
 research A-2「已读/延迟已读 + 选择性回应」（P2）：低 energy/深夜概率性延迟回；被 @ 可只挑一两条回；
@@ -150,6 +149,7 @@ cancel 掉正在等待的任务、已取出的整批消息直接丢失、新消�
 `compute_read_delay_seconds`/`read_delay_window` 本体逻辑不受影响，变的只是 `energy` 参数的来源。
 
 ## 底物差异（本仓）
+
 - 已读延迟窗按 energy 计算，在批次就绪与起回合之间；倒计时不被新消息重置。
 - 覆盖判定（addressed/skipped）从 `quote_message_id` 推导，折进决策快照。
 

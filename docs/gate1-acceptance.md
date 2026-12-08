@@ -9,12 +9,12 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
 
 ## 证据
 
-| 项 | 命令 | 结果 |
-|---|---|---|
-| 单测 | `uv run pytest -m "not contract and not integration"` | 58 passed |
-| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration` | 4 passed（含 embed→Qdrant 检索、PG 崩溃演练） |
-| 契约（真 claude） | `uv run pytest -m contract` | 11 passed（含真执行器 reply→commit→归档、墙钟降级） |
-| 静态 | `uv run ruff check .` | 通过 |
+| 项                       | 命令                                                  | 结果                                                |
+| ------------------------ | ----------------------------------------------------- | --------------------------------------------------- |
+| 单测                     | `uv run pytest -m "not contract and not integration"` | 58 passed                                           |
+| 集成（真 PG 19／Qdrant） | `uv run pytest -m integration`                        | 4 passed（含 embed→Qdrant 检索、PG 崩溃演练）       |
+| 契约（真 claude）        | `uv run pytest -m contract`                           | 11 passed（含真执行器 reply→commit→归档、墙钟降级） |
+| 静态                     | `uv run ruff check .`                                 | 通过                                                |
 
 ## 已定行为
 

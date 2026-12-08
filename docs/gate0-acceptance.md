@@ -4,15 +4,15 @@
 
 ## 结果
 
-| 项 | 命令 | 结果 |
-|---|---|---|
-| 单测 | `pytest -m "not contract and not integration"` | 35 passed |
-| 集成（真实 PG/Qdrant） | `pytest -m integration` | 2 passed |
-| 契约（真实 claude） | `pytest -m contract` | 9 passed |
-| lint/format | `ruff check .` / `ruff format --check .` | 干净 |
-| 迁移 | `alembic upgrade head` → `\dt` → `alembic downgrade base` | 18 表建立/拆除 |
-| 入口 | nonebug 投递 `PrivateMessageEvent` | matcher 收到并归一化 |
-| import-contract | `tests/test_import_contract.py` | 核心零 nonebot/适配器 import |
+| 项                     | 命令                                                      | 结果                         |
+| ---------------------- | --------------------------------------------------------- | ---------------------------- |
+| 单测                   | `pytest -m "not contract and not integration"`            | 35 passed                    |
+| 集成（真实 PG/Qdrant） | `pytest -m integration`                                   | 2 passed                     |
+| 契约（真实 claude）    | `pytest -m contract`                                      | 9 passed                     |
+| lint/format            | `ruff check .` / `ruff format --check .`                  | 干净                         |
+| 迁移                   | `alembic upgrade head` → `\dt` → `alembic downgrade base` | 18 表建立/拆除               |
+| 入口                   | nonebug 投递 `PrivateMessageEvent`                        | matcher 收到并归一化         |
+| import-contract        | `tests/test_import_contract.py`                           | 核心零 nonebot/适配器 import |
 
 ## 门 0 清单对照
 

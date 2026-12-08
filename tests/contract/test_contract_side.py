@@ -43,9 +43,7 @@ async def test_analyze_text() -> None:
 
 
 async def test_judge_json() -> None:
-    raw = await side().judge(
-        '只输出 JSON：{"conflict": false, "reason": "ok"}'
-    )
+    raw = await side().judge('只输出 JSON：{"conflict": false, "reason": "ok"}')
     data = json.loads(strip_fence(raw))
     assert data["conflict"] is False
 

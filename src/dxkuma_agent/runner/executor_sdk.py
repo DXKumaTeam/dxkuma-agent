@@ -845,8 +845,15 @@ class SdkRoundExecutor:
 
     async def _describe(self, media: list, model: str) -> str:
         """兜底模型旁路：只描述媒体，不驱动对话。"""
-        if self._side is not None and media and media[0].url:
-            return await self._side.describe(media[0].url, model)
+        if self._side is not None and media:
+            item = media[0]
+            if item.url or item.data_base64:
+                return await self._side.describe(
+                    model,
+                    url=item.url,
+                    data_base64=item.data_base64,
+                    mime_type=item.mime_type,
+                )
         items: list[dict[str, Any]] = [
             {"type": "text", "text": "客观描述下面这些媒体内容，一两句中文，不要寒暄。"}
         ]

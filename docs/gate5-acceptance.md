@@ -69,7 +69,8 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 - 原生多模态新增可选契约 `tests/contract/test_contract_vision.py`（设 `DXKUMA_VISION_MODEL`
   或 `DXKUMA_MULTIMODAL_MODEL` 才跑；网关不支持视觉时 xfail）。底物裁定：Claude Code 与
   Anthropic Messages API 只支持文本与图像，语音/视频恒走文本占位，原生/描述路由仅对 image 生效；
-  描述兜底用 `DXKUMA_MULTIMODAL_FALLBACKS` 有序链取第一个支持者。
+  描述兜底用 `DXKUMA_MULTIMODAL_FALLBACKS` 有序链取第一个支持者，图片可走 URL 或 base64
+  （data URI）。
 - 贴纸学习已加并发闸（默认 2）与每分钟速率上限（默认 20，超额丢弃）；
   识别已改走视觉块并计 multimodal 池；真实视觉仅靠上述可选契约，本机网关可能 xfail。
 - 漂移否决/反思错误除 decisions 快照外已同步导出 audit；无独立的 drift_veto 表。

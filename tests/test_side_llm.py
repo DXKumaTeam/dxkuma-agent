@@ -32,8 +32,19 @@ async def test_describe_passes_model(monkeypatch) -> None:
     side = side_llm.AnyLlmSide(
         provider="anthropic", model="base", api_base=None, api_key="k"
     )
-    await side.describe("http://x/a.png", "override")
+    await side.describe("override", url="http://x/a.png")
     assert fake.kwargs["model"] == "override"
+
+
+async def test_describe_base64_builds_data_uri(monkeypatch) -> None:
+    fake = completion("描述")
+    monkeypatch.setattr(side_llm, "acompletion", fake)
+    side = side_llm.AnyLlmSide(
+        provider="anthropic", model="base", api_base=None, api_key="k"
+    )
+    await side.describe("m", data_base64="AAAA", mime_type="image/jpeg")
+    content = fake.kwargs["messages"][1]["content"]
+    assert content[1]["image_url"]["url"] == "data:image/jpeg;base64,AAAA"
 
 
 async def test_embed(monkeypatch) -> None:

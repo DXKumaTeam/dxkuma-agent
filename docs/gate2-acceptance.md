@@ -58,3 +58,9 @@ commit 事务落库（事件/画像/关系/知识/别名/intent/action、回指 
   commit 工具 schema 增可选 `date`。窗口归静态 config 层，默认 3 天。
 - 新增覆盖：`tests/test_snapshot.py`（近/远/窗口关闭/关键词+日期去重）、
   `tests/test_context.py::test_parse_knowledge_date`。
+
+## 复核（2026-12-09，检索 eval set）
+
+- `tests/eval/retrieval_cases.json` 8 例确定性排序/可见性回归；`memory/eval.py` 用既有
+  `score`/`visible` 跑 recall@3/MRR，`scripts/eval_retrieval.py` 可手动跑。
+- 不含 embedding 语义质量（relevance 为常量），真实语料趋势仍开放。

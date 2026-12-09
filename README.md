@@ -20,6 +20,8 @@ uv run ty check .
   `uv run python bot.py`（OneBot 11 反向 WS `/onebot/v11/ws`）。
 - 契约：需真实 `claude` 与鉴权，`uv run pytest -m contract`；旁路用例另需 `DXKUMA_SIDE_MODEL`，
   embedding 契约另需 `DXKUMA_EMBEDDING_URL`/`KEY`，视觉网关不支持时 xfail。
+- 检索回归：`uv run python scripts/eval_retrieval.py`（recall@3/MRR，低于门槛退出 1；
+  样例在 `tests/eval/retrieval_cases.json`，不含 embedding 语义质量）。
 - 集成：仍用真实 Postgres／Qdrant（`DXKUMA_ENV=prod`）；`DXKUMA_TEST_PG_DSN`、
   `DXKUMA_TEST_QDRANT_URL` 指向测试实例后 `uv run python -m pytest -m integration`。CI 起服务跑。
 

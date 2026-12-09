@@ -1,0 +1,156 @@
+[
+  {
+    "name": "近期相关压过陈旧相关",
+    "now": "2026-12-09T12:00:00+00:00",
+    "current_chat": "g:1",
+    "current_scope": "group",
+    "actor": "u1",
+    "candidates": [
+      {"id": "fresh", "age_seconds": 600, "importance": 5, "relevance": 0.9},
+      {"id": "stale", "age_seconds": 86400, "importance": 5, "relevance": 0.9}
+    ],
+    "expected": ["fresh", "stale"]
+  },
+  {
+    "name": "高重要压过低重要",
+    "now": "2026-12-09T12:00:00+00:00",
+    "current_chat": "g:1",
+    "current_scope": "group",
+    "actor": "u1",
+    "candidates": [
+      {"id": "vital", "age_seconds": 3600, "importance": 9, "relevance": 0.5},
+      {"id": "minor", "age_seconds": 3600, "importance": 3, "relevance": 0.5}
+    ],
+    "expected": ["vital", "minor"]
+  },
+  {
+    "name": "相关压过不相关",
+    "now": "2026-12-09T12:00:00+00:00",
+    "current_chat": "g:1",
+    "current_scope": "group",
+    "actor": "u1",
+    "candidates": [
+      {"id": "on-topic", "age_seconds": 3600, "importance": 5, "relevance": 0.95},
+      {"id": "off-topic", "age_seconds": 3600, "importance": 5, "relevance": 0.1}
+    ],
+    "expected": ["on-topic", "off-topic"]
+  },
+  {
+    "name": "正面情绪偏好同调",
+    "now": "2026-12-09T12:00:00+00:00",
+    "current_chat": "g:1",
+    "current_scope": "group",
+    "actor": "u1",
+    "current_mood": [1.0, 0.0],
+    "candidates": [
+      {
+        "id": "happy",
+        "age_seconds": 3600,
+        "importance": 5,
+        "relevance": 0.5,
+        "mood": [0.9, 0.1]
+      },
+      {
+        "id": "sad",
+        "age_seconds": 3600,
+        "importance": 5,
+        "relevance": 0.5,
+        "mood": [-1.0, 0.0]
+      }
+    ],
+    "expected": ["happy", "sad"]
+  },
+  {
+    "name": "负情绪削弱情绪项但同调仍占优",
+    "now": "2026-12-09T12:00:00+00:00",
+    "current_chat": "g:1",
+    "current_scope": "group",
+    "actor": "u1",
+    "current_mood": [-1.0, 0.0],
+    "candidates": [
+      {
+        "id": "matching",
+        "age_seconds": 3600,
+        "importance": 5,
+        "relevance": 0.5,
+        "mood": [-1.0, 0.0]
+      },
+      {"id": "neutral", "age_seconds": 3600, "importance": 5, "relevance": 0.6}
+    ],
+    "expected": ["matching", "neutral"]
+  },
+  {
+    "name": "敏感同群可见",
+    "now": "2026-12-09T12:00:00+00:00",
+    "current_chat": "g:1",
+    "current_scope": "group",
+    "actor": "u1",
+    "candidates": [
+      {
+        "id": "secret",
+        "age_seconds": 3600,
+        "importance": 5,
+        "relevance": 0.9,
+        "sensitivity": "sensitive",
+        "source_chat_id": "g:1"
+      },
+      {
+        "id": "open",
+        "age_seconds": 3600,
+        "importance": 5,
+        "relevance": 0.8
+      }
+    ],
+    "expected": ["secret", "open"]
+  },
+  {
+    "name": "敏感他群在群聊不可见",
+    "now": "2026-12-09T12:00:00+00:00",
+    "current_chat": "g:1",
+    "current_scope": "group",
+    "actor": "u1",
+    "candidates": [
+      {
+        "id": "elsewhere",
+        "age_seconds": 3600,
+        "importance": 5,
+        "relevance": 0.95,
+        "sensitivity": "sensitive",
+        "source_chat_id": "g:2",
+        "participants": ["u1"]
+      },
+      {
+        "id": "open",
+        "age_seconds": 3600,
+        "importance": 5,
+        "relevance": 0.2
+      }
+    ],
+    "expected": ["open"]
+  },
+  {
+    "name": "敏感本人在私聊可见",
+    "now": "2026-12-09T12:00:00+00:00",
+    "current_chat": "p:9",
+    "current_scope": "private",
+    "actor": "u1",
+    "candidates": [
+      {
+        "id": "secret",
+        "age_seconds": 86400,
+        "importance": 5,
+        "relevance": 0.9,
+        "sensitivity": "sensitive",
+        "source_chat_id": "g:1",
+        "participants": ["u1"]
+      },
+      {
+        "id": "open",
+        "age_seconds": 86400,
+        "importance": 5,
+        "relevance": 0.2
+      }
+    ],
+    "expected": ["secret", "open"]
+  }
+]

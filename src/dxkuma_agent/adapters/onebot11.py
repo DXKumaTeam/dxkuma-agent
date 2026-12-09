@@ -7,6 +7,7 @@ from typing import Any
 
 from dxkuma_agent.adapters.capabilities import CapabilitySet
 from dxkuma_agent.domain import ChatKey, Outbound, Scope
+from dxkuma_agent.runner.inline_tags import TagRegistry, render_inline
 
 CAPABILITIES = CapabilitySet(
     typing=True,
@@ -23,11 +24,27 @@ def _id(value: str) -> int | str:
     return int(value) if value.isdigit() else value
 
 
+TAGS = TagRegistry()
+TAGS.register("all", "全体成员", lambda _p: {"type": "at", "data": {"qq": "all"}})
+TAGS.register(
+    "user",
+    "指定用户，写法 @user:QQ",
+    lambda p: {"type": "at", "data": {"qq": _id(p)}} if p else None,
+)
+TAGS.register(
+    "face",
+    "平台表情，写法 @face:ID",
+    lambda p: {"type": "face", "data": {"id": _id(p)}} if p else None,
+)
+
+
 async def send(bot: Any, out: Outbound) -> str:
     message: list[dict[str, Any]] = []
     if out.reply_to:
         message.append({"type": "reply", "data": {"id": out.reply_to}})
-    message.append({"type": "text", "data": {"text": out.text}})
+    message.extend(
+        render_inline(out.text, TAGS) or [{"type": "text", "data": {"text": out.text}}]
+    )
     if out.chat.scope is Scope.GROUP:
         action = "send_group_msg"
         params: dict[str, Any] = {"group_id": _id(out.chat.native_id)}

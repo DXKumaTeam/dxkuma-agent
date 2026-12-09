@@ -46,6 +46,7 @@ flowchart TD
 - **阶段固定**：`assemble → sdk → tools → sends → commit → embed → archive`。不允许旁路插入额外模型调用（恢复/压缩除外）。
 - **刹车**：实质轮计数，只含 reply/send/贴纸/语音/文件/打字/自撤编辑/点赞/Agent 派发/commit/工具搜索的轮不计。6 轮由 `UserPromptSubmit` 钩子尾注提醒一次；10 轮 `PreToolUse` 拒绝除 reply/commit 外的调用并回文案"只剩 reply/commit，请收尾"；命中标 `braked`。墙钟 120 秒 interrupt；`max_turns=50` 仅安全网。模型不回复是预期，机制不代发。
 - **发送**：`reply`/`send` 等多态工具；每回合硬顶 `MAX_SENDS_PER_TURN`（默认 4，config）；速率预算兜底；失败下轮回灌。
+  文本内 `@all`/`@user:<id>`/`@face:<id>` 由 core `inline_tags` 解析、适配器注册渲染器，未注册/渲染失败整体剔除；schema 用法提示按注册表动态生成（ADR-0003）。
 - **Commit 闸**：`Stop` 钩子检查最后一条发送之后已有成功 commit；没有则阻塞补一轮；连续失败标 `ingest_degraded`，下一回合延迟开启直到恢复。模型不回复也必须 commit。
 - **Ack 与崩溃**：批次一到即 ack 入队；崩溃不重放；sent log 独立提交实现 at-most-once；崩溃由审计转录跑一次恢复 ingest；下一回合带失败注记。无 commit 的回合由恢复作业补写。
 - **并发**：worker 信号量 64、目标 50、全局队列 200；排队超 60 秒真人回合回"忙，稍等"并丢弃、调度作业直接丢；跨 chat 轮转公平；单 chat 单飞。

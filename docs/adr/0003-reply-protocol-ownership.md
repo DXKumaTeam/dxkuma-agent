@@ -93,6 +93,21 @@
 只是从未真正建过。留痕：格式化器机制（发音 override + 括号表达语义）与已落地的
 `@` 标签渲染表是并列的两件事，前者尚未实现，不因后者落地而算完成。
 
+## 更新（2026-12-09，重建版落地）：`@` 标签 registry
+
+重建版此前发送是纯文本段，`@` 家族完全没有。本次按 2026-07-09 节补齐：
+
+- 新增 core 解析器 `runner/inline_tags.py`：`TagRegistry` 持 `{name: TagRenderer(usage, render)}`，
+  `segments(text)` 按 `@all`/`@user:<id>`/`@face:<id>` 切段；未注册标签与 renderer 返回 `None`
+  都整体剔除。
+- 适配器 `adapters/onebot11.py` 注册三个渲染器，分别产出 `at(qq=all)`、`at(qq=id)`、
+  `face(id)` 段，并在 `send` 前调用解析。
+- `reply` 工具的文本描述由已注册标签的 `usage` 动态拼出；未注册不出现，沿用"注册即支持"的
+  单一信源，不设能力位。
+
+**底物偏离**：renderer 返回的是 OneBot 消息段 dict，不是 ADR 原文的字符串内联语法——
+重建版发送本来就走段数组，直接产出段省一次再解析。`@all` 在文本里仍是裸写，模型侧语法不变。
+
 ## 底物差异（本仓）
 
 - 富文本/多媒体解析交给 `UniMessage` 段；人格侧 `@user`/`face` 等标签仍由渲染表换成段。

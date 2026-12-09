@@ -15,7 +15,7 @@ from nonebot.internal.matcher import Matcher
 
 from dxkuma_agent.adapters.interactions import REGISTRY as INTERACTIONS
 from dxkuma_agent.adapters.interactions import to_interaction
-from dxkuma_agent.adapters.onebot11 import CAPABILITIES, OneBot11Sender
+from dxkuma_agent.adapters.onebot11 import CAPABILITIES, TAGS, OneBot11Sender
 from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
 from dxkuma_agent.config import SETTINGS
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
@@ -268,6 +268,7 @@ async def _start() -> None:
         persona_path=Path(SETTINGS.persona_path) if SETTINGS.persona_path else None,
         sandbox=SETTINGS.sandbox,
         workspace_root=workspace_root,
+        tags=TAGS,
         memory=memory,
         embedder=_embedder,
         recall_weights=weights,

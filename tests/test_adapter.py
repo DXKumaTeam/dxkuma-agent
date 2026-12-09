@@ -142,6 +142,44 @@ async def test_onebot11_sender_poke() -> None:
     ]
 
 
+async def test_onebot11_send_renders_inline_tags() -> None:
+    from dxkuma_agent.adapters.onebot11 import send
+    from dxkuma_agent.domain import ChatKey, Outbound, Scope
+
+    calls = []
+
+    class Bot:
+        async def call_api(self, action, **params):
+            calls.append((action, params))
+            return {"message_id": "m1"}
+
+    message_id = await send(
+        Bot(),
+        Outbound(
+            ChatKey("onebot11", Scope.GROUP, "123"),
+            "看 @user:42 和 @face:66 @all @nope",
+        ),
+    )
+    assert message_id == "m1"
+    assert calls == [
+        (
+            "send_group_msg",
+            {
+                "group_id": 123,
+                "message": [
+                    {"type": "text", "data": {"text": "看 "}},
+                    {"type": "at", "data": {"qq": 42}},
+                    {"type": "text", "data": {"text": " 和 "}},
+                    {"type": "face", "data": {"id": 66}},
+                    {"type": "text", "data": {"text": " "}},
+                    {"type": "at", "data": {"qq": "all"}},
+                    {"type": "text", "data": {"text": " "}},
+                ],
+            },
+        )
+    ]
+
+
 def test_environment_signal_poke_and_reaction() -> None:
     from dxkuma_agent.adapters.onebot12 import environment_signal
 

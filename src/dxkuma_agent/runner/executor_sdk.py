@@ -114,6 +114,7 @@ class SdkRoundExecutor:
         mcp_servers: dict[str, Any] | None = None,
         tool_timeout_seconds: float = 30.0,
         workspace_root: str | None = None,
+        tags: Any = None,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
@@ -154,6 +155,7 @@ class SdkRoundExecutor:
         self._mcp_servers = mcp_servers or {}
         self._tool_timeout = tool_timeout_seconds
         self._workspace_root = workspace_root
+        self._tags = tags
 
     async def execute(
         self,
@@ -200,10 +202,17 @@ class SdkRoundExecutor:
                     payload=payload,
                 )
 
+        hints = self._tags.hints() if self._tags is not None else ""
+        reply_desc = (
+            "发一条 QQ 消息；可不发。返回 handle 供 self_recall/edit。"
+            "引用某条消息时填 quote_message_id。"
+        )
+        if hints:
+            reply_desc += f"可用内联标签：{hints}。"
+
         @tool(
             "reply",
-            "发一条 QQ 消息；可不发。返回 handle 供 self_recall/edit。"
-            "引用某条消息时填 quote_message_id。",
+            reply_desc,
             {
                 "type": "object",
                 "properties": {

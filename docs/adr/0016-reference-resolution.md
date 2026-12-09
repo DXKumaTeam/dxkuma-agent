@@ -169,6 +169,12 @@ grill时核实上一节提到的两个可能方向，均不是"现成可选"：
 #175落地前"给events/relations引入类似机制"这个方向连参照实现都不存在，无法有意义地
 评估细节，留待 #175 完成后再回头看。**
 
+## 更新（2026-12-10）：阻塞前提解除——#175 晋升通道已在重建版落地
+
+上一节把 issue #187 挂在 #175 上。#175 定案的 profile tentative→confirmed 原地晋升已在
+重建版落地（`memory/write.py`，独立日期计数、N=2、`source=auto_promoted`），events/relations
+若要套用，参照实现与存储字段形状现在都有了；#187 本身仍是待评估，不随本注自动开票。
+
 ## 底物差异（本仓）
 
 - 回指解析并入 commit 负载；`resolved_subject` 二元、`null` fail-closed；按目标区别处理照旧。

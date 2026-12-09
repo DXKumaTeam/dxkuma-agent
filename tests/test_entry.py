@@ -365,6 +365,45 @@ async def test_setslowinterrupt_requires_group_admin(monkeypatch) -> None:
     assert cast(Any, er._slow).writes == [("onebot12:group:g1", True)]
 
 
+async def test_diagnose_reports_health(monkeypatch) -> None:
+    import pytest
+    from nonebot.exception import FinishedException
+
+    import dxkuma_agent.entry_reactive as er
+    from dxkuma_agent.storage.engine import Database
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    done = []
+    audited = []
+
+    class Audit:
+        async def write(self, kind, **payload) -> None:
+            audited.append((kind, payload))
+
+    async def finish(msg: str) -> None:
+        done.append(msg)
+        raise FinishedException
+
+    async def admin(_user: str) -> bool:
+        return True
+
+    monkeypatch.setattr(er, "_db", db)
+    monkeypatch.setattr(er, "_audit", Audit())
+    monkeypatch.setattr(er, "_is_admin", admin)
+    monkeypatch.setattr(er.diagnose_cmd, "finish", finish)
+    raw = {
+        "message_id": "m9",
+        "user_id": "u1",
+        "message": [{"type": "text", "data": {"text": "/diagnose"}}],
+    }
+    with pytest.raises(FinishedException):
+        await er._on_diagnose(FakeBot(), FakeEvent(raw))
+    assert done and "健康检查" in done[0]
+    assert audited == []
+    await db.dispose()
+
+
 async def test_unaddressed_group_message_offers_slow_interrupt(monkeypatch) -> None:
     got = []
 

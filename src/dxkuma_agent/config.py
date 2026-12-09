@@ -50,6 +50,17 @@ DEFAULT_SANDBOX: dict[str, Any] = {
     "network": {"allow": ["api.anthropic.com"], "strictAllowlist": True},
 }
 
+DEFAULT_HEALTH: dict[str, Any] = {
+    "high_importance_days": 7,
+    "high_importance_threshold": 50,
+    "tentative_ratio": 0.7,
+    "tentative_min": 5,
+    "axes_stale_days": 14,
+    "axes_threshold": 10,
+    "embedding_backlog_hours": 24,
+    "embedding_backlog_threshold": 100,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class Settings:
@@ -264,6 +275,9 @@ class Settings:
     persona_path: str | None = os.environ.get("DXKUMA_PERSONA_PATH") or None
     sandbox: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_SANDBOX", DEFAULT_SANDBOX)
+    )
+    health: dict[str, Any] = field(
+        default_factory=lambda: _json("DXKUMA_HEALTH", DEFAULT_HEALTH)
     )
 
     def validate(self) -> None:

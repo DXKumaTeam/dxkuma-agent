@@ -36,6 +36,8 @@
   跟随该目录；`/forget` 删除、30 天 prune，`DXKUMA_WORKSPACE_ISOLATION=0` 回退进程 cwd。
 - `/audit` 只私聊、只读、按时间倒序；payload 截 120 字；可按 `chat=`/`kind=` 过滤，
   `export` 把同样过滤结果写成 JSONL 到本地目录；审计仍 30 天清理、绝不进模型上下文。
+- `/diagnose` 仅监护人：四个只读健康探针（高 importance 积压、tentative 未晋升比、零支撑关系轴、
+  embedding 积压），阈值走 `DXKUMA_HEALTH`，触发项写 `health_signal` 审计；不修复、不探主模型。
 - `/why_query` 只私聊；query 截 200 字；`@valence,energy` 可显式给坐标，缺省取当前有效情感态；
   可见性过滤与正式召回同源；只读 top 10，不改任何状态。无 embedding 或调用失败时按空白切词做
   description 字面匹配（同样过可见性），并明确标注是离线回退；在线/离线候选都展示 id。

@@ -28,6 +28,8 @@ from dxkuma_agent.ops.audit_view import render as render_audit
 from dxkuma_agent.ops.audit_view import render_jsonl
 from dxkuma_agent.ops.cost import render as render_cost
 from dxkuma_agent.ops.explain import explain
+from dxkuma_agent.ops.health import collect as collect_health
+from dxkuma_agent.ops.health import render as render_health
 from dxkuma_agent.ops.why_query import render as render_why_query
 from dxkuma_agent.ops.why_query import render_offline
 from dxkuma_agent.presence.unanswered import crossed
@@ -660,6 +662,7 @@ admin_cmd = on_command("admin", priority=5)
 trial_cmd = on_command("trial", priority=5)
 revoke_cmd = on_command("revoke", priority=5)
 slow_cmd = on_command("setslowinterrupt", priority=5)
+diagnose_cmd = on_command("diagnose", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -885,6 +888,26 @@ async def _on_setsticker(bot: Bot, event: Event) -> None:
             "开始学习本会话里的贴纸（采集的是他人发的内容，识别结果留在本会话）。"
         )
     await setsticker_cmd.finish("已停止学习贴纸。")
+
+
+@diagnose_cmd.handle()
+async def _on_diagnose(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if not await _is_admin(inbound.sender_id):
+        await diagnose_cmd.finish("只有监护人能看健康检查。")
+    if _db is None:
+        await diagnose_cmd.finish("还没准备好。")
+    try:
+        signals = await collect_health(_db, SETTINGS.health)
+    except Exception as exc:
+        await diagnose_cmd.finish(f"健康检查失败：{type(exc).__name__}（详情见日志）")
+    if _audit is not None:
+        for sig in signals:
+            if sig.triggered:
+                await _audit.write("health_signal", name=sig.name, value=sig.value)
+    await diagnose_cmd.finish(render_health(signals))
 
 
 @consent_cmd.handle()

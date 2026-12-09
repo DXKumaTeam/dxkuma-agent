@@ -10,7 +10,7 @@ ENV PYTHONUNBUFFERED=1 \
     DXKUMA_CC_BIN=/home/dxkuma/.local/bin/claude
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep tini \
+    && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep tini gcc \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 dxkuma
 
@@ -26,6 +26,8 @@ COPY src ./src
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN uv sync --frozen --no-dev \
     && chmod +x /usr/local/bin/docker-entrypoint.sh \
+    && apt-get purge -y gcc && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/* \
     && mkdir -p data \
     && chown -R dxkuma:dxkuma /app
 

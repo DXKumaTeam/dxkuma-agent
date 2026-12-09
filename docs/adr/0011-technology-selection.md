@@ -317,6 +317,9 @@ Q7）」，本节不重复。
 - `TtsEngine.synthesize(text, voice_id) -> (audio, char_count)`；默认实现 `AnyLlmTts` 经
   any-llm `aspeech` 打兼容端点，模型/音色/格式/长度全走 `DXKUMA_TTS_*` 静态配置，未设
   `DXKUMA_TTS_MODEL` 即完全不启用（可选能力，不打包引擎）。
+- 默认 `silk` 输出：向 provider 要 `pcm`，再经 `pilk` 在 24kHz/tencent 兼容模式下转 silk
+  （QQ 语音必需）；`mp3`/`wav`/`opus` 可 passthrough。编码放线程池，不堵事件循环。
+  `pilk` 只是格式编码依赖，不算打包 TTS 引擎。
 - `voice_id` 目录由 `DXKUMA_TTS_VOICES`（`[{id,label}]`）给出，工具描述动态列出；未知名回默认。
 - 出口为 `send_voice` 工具（仅 TTS 与 sender 能力同时具备时注册），OneBot 11 发 `record`
   段、`voice` 能力位转真。`char_count` 计 `tts` 成本池，合成即计、送达失败不回滚

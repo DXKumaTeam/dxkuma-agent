@@ -147,7 +147,7 @@ class Settings:
         or None
     )
     tts_voice: str = os.environ.get("DXKUMA_TTS_VOICE", "alloy")
-    tts_format: str = os.environ.get("DXKUMA_TTS_FORMAT", "mp3")
+    tts_format: str = os.environ.get("DXKUMA_TTS_FORMAT", "silk")
     tts_max_chars: int = _int("DXKUMA_TTS_MAX_CHARS", 300)
     tts_voices: list[dict[str, Any]] = field(
         default_factory=lambda: _json("DXKUMA_TTS_VOICES", [])

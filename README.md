@@ -59,7 +59,7 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
   用于 embedding、媒体描述、贴纸识别、反思/漂移判断，主回合仍由 Claude Agent SDK 驱动。
 - TTS（可选，不打包引擎）：`DXKUMA_TTS_MODEL` 为启用开关；`DXKUMA_TTS_PROVIDER`（默认 openai）、
   `DXKUMA_TTS_API_BASE/API_KEY`（默认取 side）、`DXKUMA_TTS_VOICE`（默认音色）、
-  `DXKUMA_TTS_VOICES` JSON 目录、`DXKUMA_TTS_FORMAT`（默认 mp3）、`DXKUMA_TTS_MAX_CHARS`（默认 300）、
+  `DXKUMA_TTS_VOICES` JSON 目录、`DXKUMA_TTS_FORMAT`（默认 silk，QQ 兼容；可 mp3/wav/opus）、`DXKUMA_TTS_MAX_CHARS`（默认 300）、
   `DXKUMA_COST_CAP_TTS`；`send_voice` 工具计 `tts` 池。
 - 召回/快照：`DXKUMA_RECALL_WEIGHT_RECENCY|IMPORTANCE|RELEVANCE|MOOD`、
   `DXKUMA_RECALL_HALF_LIFE_SECONDS`、`DXKUMA_RECALL_TOP_K`、`DXKUMA_SNAPSHOT_MAX_CHARS`、

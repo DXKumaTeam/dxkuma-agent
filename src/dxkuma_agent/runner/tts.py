@@ -1,10 +1,31 @@
-"""可选 TTS：引擎无关合成出口，经 any-llm 直连 provider。"""
+"""可选 TTS：合成后可选转 silk（QQ 语音），引擎无关。"""
 
 from __future__ import annotations
 
+import asyncio
+import tempfile
+from pathlib import Path
 from typing import Protocol
 
+import pilk
 from any_llm import aspeech
+
+MIME = {
+    "mp3": "audio/mpeg",
+    "wav": "audio/wav",
+    "opus": "audio/opus",
+    "silk": "audio/silk",
+}
+
+
+def _encode_silk(pcm: bytes) -> bytes:
+    """pilk 走文件；tencent 头供 QQ 兼容。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = Path(tmp, "in.pcm")
+        out = Path(tmp, "out.silk")
+        raw.write_bytes(pcm)
+        pilk.encode(str(raw), str(out), pcm_rate=24000, tencent=True)
+        return out.read_bytes()
 
 
 class TtsEngine(Protocol):
@@ -31,7 +52,7 @@ class AnyLlmTts:
         api_base: str | None,
         api_key: str | None,
         voice: str,
-        audio_format: str = "mp3",
+        audio_format: str = "silk",
         voices: list[dict[str, object]] | None = None,
         max_chars: int = 300,
     ) -> None:
@@ -40,7 +61,7 @@ class AnyLlmTts:
         self._api_base = api_base
         self._api_key = api_key
         self._default = voice
-        self._format = audio_format
+        self._format = audio_format.lower()
         self._max = max_chars
         self._voices = [
             (str(v.get("id", "")), str(v.get("label", v.get("id", ""))))
@@ -50,11 +71,11 @@ class AnyLlmTts:
 
     @property
     def mime(self) -> str:
-        return "audio/mpeg" if self._format == "mp3" else f"audio/{self._format}"
+        return MIME.get(self._format, "application/octet-stream")
 
     @property
     def ext(self) -> str:
-        return self._format
+        return "silk" if self._format == "silk" else self._format
 
     def voices(self) -> list[tuple[str, str]]:
         return list(self._voices)
@@ -71,6 +92,7 @@ class AnyLlmTts:
         body = text.strip()[: self._max]
         if not body:
             raise ValueError("空文本")
+        silk = self._format == "silk"
         audio = await aspeech(
             model=self._model,
             provider=self._provider,
@@ -78,6 +100,8 @@ class AnyLlmTts:
             voice=self.resolve(voice_id),
             api_base=self._api_base,
             api_key=self._api_key,
-            response_format=self._format,
+            response_format="pcm" if silk else self._format,
         )
+        if silk:
+            audio = await asyncio.to_thread(_encode_silk, audio)
         return audio, len(body)

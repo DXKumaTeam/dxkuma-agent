@@ -53,4 +53,6 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
 - 合成后无论送达与否按字符数计 `tts` 成本池（ADR-0013 不回滚）；池上限
   `DXKUMA_COST_CAP_TTS` 命中拒绝并写 `cost_rejected`，成功写 `tts_sent` 审计。
 - OneBot 11 发 `record` 段（base64），能力位 `voice=true`；`send_voice` 计入 LAYER2 白名单与
-  免实质轮工具。覆盖：`tests/test_tts.py`、`tests/test_adapter.py::test_onebot11_sender_voice`。
+  免实质轮工具。默认输出 silk：向 provider 要 PCM 后经 `pilk`（24k/tencent 头）转码，
+  `DXKUMA_TTS_FORMAT` 可改 mp3/wav/opus passthrough。覆盖：`tests/test_tts.py`、
+  `tests/test_adapter.py::test_onebot11_sender_voice`。

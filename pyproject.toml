@@ -15,6 +15,7 @@ dependencies = [
   "nonebot-plugin-all4one>=0.1.0a4",
   "nonebot-plugin-uninfo>=0.11.2",
   "nonebot2[fastapi]>=2.5.0",
+  "pilk>=0.2.4",
   "pydantic>=2.14.4",
   "qdrant-client>=1.20.0",
   "sqlalchemy[asyncio]>=2.1.10",

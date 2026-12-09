@@ -52,3 +52,26 @@ async def test_synthesize_truncates_and_counts(monkeypatch) -> None:
 async def test_synthesize_empty_rejected() -> None:
     with pytest.raises(ValueError, match="空文本"):
         await engine().synthesize("   ")
+
+
+async def test_synthesize_silk(monkeypatch) -> None:
+    captured = {}
+
+    async def fake(**kwargs):
+        captured.update(kwargs)
+        return b"\x00" * 9600  # 0.2s 24k 单声道 16bit
+
+    monkeypatch.setattr(tts_mod, "aspeech", fake)
+    e = AnyLlmTts(
+        provider="openai",
+        model="tts-1",
+        api_base=None,
+        api_key=None,
+        voice="alloy",
+        audio_format="silk",
+    )
+    audio, chars = await e.synthesize("你好")
+    assert captured["response_format"] == "pcm"
+    assert audio[:1] == b"\x02"  # tencent silk 头
+    assert e.ext == "silk" and e.mime == "audio/silk"
+    assert chars == 2

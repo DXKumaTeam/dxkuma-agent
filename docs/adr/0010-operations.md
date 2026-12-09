@@ -454,6 +454,18 @@ reply事实上永远不会真正被限，与"最后才限"矛盾。**处置：�
 - `/diagnose digest` 只读回看最近 7 条摘要；既有即时探针与 `health_signal` 审计不变。
 - 只落审计，不发消息、不修复；间隔 `DXKUMA_HEALTH_DIGEST_INTERVAL_SECONDS`（默认 300 秒）。
 
+## 更新（2026-12-09，重建版落地）：放行后异常/取消的快照缺口关闭
+
+2026-07-27 节"已知缺口"（门控放行后 Runtime Loop 抛异常/被取消时不留快照）在重建版由顺序结构
+消除：`proceed` 快照在预算消费之后、读延迟与模型调用之前立即写入。
+
+- executor 抛异常被 `except Exception` 接住，回合照常走完并写 `outcome`，`/why` 看到的是
+  "放行 → 结局"而不是上一条；
+- 取消（去抖顶掉以外）时 `proceed` 就是该 chat 最后一条，`/why` 能识别"评估过、放行了、
+  然后什么都没发生"；去抖顶掉仍是预期取消，由后一次 flush 留痕；
+- 回归：`tests/test_service.py::test_proceed_snapshot_survives_executor_crash` 与
+  `::test_proceed_snapshot_survives_cancelled_round`。
+
 ## 底物差异（本仓）
 
 - 成本按回合类型记账（result 的 usage），六池与熔断保留；`/cost` 保留。

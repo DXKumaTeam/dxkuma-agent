@@ -60,3 +60,10 @@
   `ruff check`、`ruff format --check`、`ty check .` 全绿。
 - linger 的发送前礼让语义差、linger 全量快照替代 light context、独立兴趣标量仍未接；
   其余开放项与真实 QQ 不变。
+
+## 复核（2026-12-09，放行后异常/取消快照）
+
+- `proceed` 快照在预算消费后、延迟/模型调用前写入：executor 异常照常收尾并写 `outcome`；
+  取消时 `proceed` 留作最后一条，`/why` 不再指向上一次。去抖顶掉仍按预期取消由后次 flush 留痕。
+- 覆盖：`tests/test_service.py::test_proceed_snapshot_survives_executor_crash`、
+  `::test_proceed_snapshot_survives_cancelled_round`。

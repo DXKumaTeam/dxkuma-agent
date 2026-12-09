@@ -498,6 +498,59 @@ async def test_decision_snapshot_gate_payload() -> None:
     assert proceed and proceed[0]["trigger_path"] == "reactive"
 
 
+async def test_proceed_snapshot_survives_executor_crash() -> None:
+    from dxkuma_agent.storage.decision import SqlDecisions
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    class Boom(Committer):
+        async def execute(self, *args, **kwargs) -> None:
+            raise RuntimeError("boom")
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres, dec = SqlPresence(db), SqlDecisions(db)
+    chat = str(event().chat)
+    try:
+        svc, audit = service(Boom(), db=db, presence=pres, decisions=dec)
+        await svc.submit(event())
+        await svc._dispatcher.join()
+        latest = await dec.latest(chat)
+    finally:
+        await db.dispose()
+    assert latest is not None and latest["kind"] == "outcome"
+    assert any(r["kind"] == "ingest_degraded" for r in audit.rows)
+
+
+async def test_proceed_snapshot_survives_cancelled_round(tmp_path) -> None:
+    import asyncio
+
+    from dxkuma_agent.storage.decision import SqlDecisions
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    # 文件库：取消可能让 aiosqlite 丢弃连接，内存库会连同表一起消失。
+    dsn = f"sqlite+aiosqlite:///{(tmp_path / 'cancel.db').as_posix()}"
+    db = Database(dsn)
+    await db.create_all()
+    pres, dec = SqlPresence(db), SqlDecisions(db)
+    chat = str(event().chat)
+    try:
+        svc, _ = service(Slow(), db=db, presence=pres, decisions=dec)
+        await svc.submit(event())
+        for _ in range(300):
+            latest = await dec.latest(chat)
+            if latest and latest["kind"] == "proceed":
+                break
+            await asyncio.sleep(0.01)
+        assert latest is not None and latest["kind"] == "proceed"
+        for task in list(svc._dispatcher._tasks):
+            task.cancel()
+        await svc._dispatcher.join()
+        latest = await dec.latest(chat)
+    finally:
+        await db.dispose()
+    assert latest is not None and latest["kind"] == "proceed"
+
+
 async def test_drive_tick_light_round_records_attempt() -> None:
     from datetime import UTC, datetime
 

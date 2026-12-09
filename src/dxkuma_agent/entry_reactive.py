@@ -48,6 +48,7 @@ from dxkuma_agent.runner.round_config import RoundConfig
 from dxkuma_agent.runner.sandbox import enforce as enforce_sandbox
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.runner.side_llm import AnyLlmEmbedder, AnyLlmSide
+from dxkuma_agent.runner.speech import SpeechFormatter
 from dxkuma_agent.runner.sticker_learner import StickerLearner
 from dxkuma_agent.runner.tts import AnyLlmTts
 from dxkuma_agent.runner.workspace import prune as prune_workspaces
@@ -198,6 +199,7 @@ async def _start() -> None:
         if SETTINGS.tts_model
         else None
     )
+    speech = SpeechFormatter(SETTINGS.speech_fixes)
     audit = SqlAudit(_db)
     _audit = audit
     _ambient = SqlAmbient(_db)
@@ -323,6 +325,7 @@ async def _start() -> None:
         ],
         side=_side,
         tts=tts,
+        speech=speech,
         tts_cap=SETTINGS.cost_cap_tts,
         audit=audit,
         cost=_cost,

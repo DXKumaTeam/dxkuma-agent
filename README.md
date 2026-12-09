@@ -62,7 +62,9 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
 - TTS（可选，不打包引擎）：`DXKUMA_TTS_MODEL` 为启用开关；`DXKUMA_TTS_PROVIDER`（默认 openai）、
   `DXKUMA_TTS_API_BASE/API_KEY`（默认取 side）、`DXKUMA_TTS_VOICE`（默认音色）、
   `DXKUMA_TTS_VOICES` JSON 目录、`DXKUMA_TTS_FORMAT`（默认 silk，QQ 兼容；可 mp3/wav/opus）、`DXKUMA_TTS_MAX_CHARS`（默认 300）、
-  `DXKUMA_COST_CAP_TTS`；`send_voice` 工具计 `tts` 池。
+  `DXKUMA_COST_CAP_TTS`；`send_voice` 工具计 `tts` 池。语音输入先过人格侧格式化器：`DXKUMA_SPEECH_FIXES`
+  （JSON 替换表，默认 `mai→mai1`、`滴蜡熊→迪拉熊`，ASCII 词按边界匹配）修读音/错写，`【…】`心理独白与
+  `（…）`动作表情整段不读；显示文本原样保留。
 - 召回/快照：`DXKUMA_RECALL_WEIGHT_RECENCY|IMPORTANCE|RELEVANCE|MOOD`、
   `DXKUMA_RECALL_HALF_LIFE_SECONDS`、`DXKUMA_RECALL_TOP_K`、`DXKUMA_SNAPSHOT_MAX_CHARS`、
   `DXKUMA_ARCHIVE_RECALL_TOP_K`（原文分条补充召回上限，默认 3）

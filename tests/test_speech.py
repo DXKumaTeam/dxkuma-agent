@@ -1,0 +1,44 @@
+import pytest
+
+from dxkuma_agent.runner.speech import SpeechFormatter
+
+FIXES = [["滴蜡熊", "迪拉熊"], ["mai", "mai1"]]
+
+
+def test_ascii_replacement_respects_word_boundary() -> None:
+    f = SpeechFormatter(FIXES)
+    assert f.render("maimai 的滴蜡熊说 mai~") == "maimai 的迪拉熊说 mai1~"
+    assert f.render("mai") == "mai1"
+    assert f.render("mai1 不用再改") == "mai1 不用再改"
+
+
+def test_bracketed_inner_and_action_are_dropped() -> None:
+    f = SpeechFormatter(FIXES)
+    assert f.render("【好难mai…】这个本熊不懂mai~（歪头）") == "这个本熊不懂mai1~"
+
+
+def test_nested_brackets_and_spacing() -> None:
+    f = SpeechFormatter()
+    assert f.render("【想（其实）想】 你好  （歪头）") == "你好"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("【嗯】", "嗯"),
+        ("（歪头）", "歪头"),
+        ("【在吗", "在吗"),
+        ("前半（后半", "前半后半"),
+    ],
+)
+def test_unpaired_or_only_brackets_keep_content(raw: str, expected: str) -> None:
+    assert SpeechFormatter().render(raw) == expected
+
+
+def test_only_markers_fall_back_to_original() -> None:
+    assert SpeechFormatter().render("（）【】") == "（）【】"
+
+
+def test_plain_text_untouched_and_malformed_pairs_skipped() -> None:
+    f = SpeechFormatter([["a"], ["", "x"], ["滴蜡熊", "迪拉熊"]])
+    assert f.render("滴蜡熊来了  a b") == "迪拉熊来了 a b"

@@ -34,6 +34,7 @@ from dxkuma_agent.runner.context import build_system_prompt, load_persona, rende
 from dxkuma_agent.runner.interactions import target_ok
 from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_split
 from dxkuma_agent.runner.self_control import RateBudget
+from dxkuma_agent.runner.speech import SpeechFormatter
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.runner.workspace import ensure as ensure_workspace
@@ -101,6 +102,7 @@ class SdkRoundExecutor:
         delegator: Any = None,
         stickers: Any = None,
         tts: Any = None,
+        speech: SpeechFormatter | None = None,
         tts_cap: int = 0,
         audit: Any = None,
         media_kinds: set[str] | None = None,
@@ -145,6 +147,7 @@ class SdkRoundExecutor:
         self._delegator = delegator
         self._stickers = stickers
         self._tts = tts
+        self._speech = speech or SpeechFormatter()
         self._tts_cap = tts_cap
         self._audit = audit
         self._media_kinds = media_kinds or set()
@@ -1153,8 +1156,9 @@ class SdkRoundExecutor:
                         pool="tts",
                     )
                 return fail("语音预算已到上限")
+            spoken = self._speech.render(text)
             try:
-                audio, chars = await self._tts.synthesize(text, voice_id)
+                audio, chars = await self._tts.synthesize(spoken, voice_id)
             except Exception as exc:
                 return fail(f"合成失败：{type(exc).__name__}: {exc}")
             if self._cost is not None:

@@ -57,6 +57,9 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
   `DXKUMA_TTS_FORMAT` 可改 mp3/wav/opus passthrough。覆盖：`tests/test_tts.py`、
   `tests/test_adapter.py::test_onebot11_sender_voice`、
   `tests/contract/test_contract_round.py::test_send_voice_then_commit`（假引擎，验模型触发/计费/审计）。
+- 语音输入先过 `runner/speech.py` 人格侧格式化：`【…】`心理独白与`（…）`动作表情不读，
+  `DXKUMA_SPEECH_FIXES` 替换表（默认 `mai→mai1`、`滴蜡熊→迪拉熊`，ASCII 键词边界）修读音/错写；
+  只改合成文本，显示与计费标签保留原文。覆盖：`tests/test_speech.py`。
 - 顺带修启动恢复自锁：`recover_stale` 原先在单个 session 事务里调用会另开 session 的
   enqueue/audit，SQLite 文件库下自锁；改为逐行短会话。
   覆盖：`tests/test_storage.py::test_recover_stale_file_db_no_self_lock`。

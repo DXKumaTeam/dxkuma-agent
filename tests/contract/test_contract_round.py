@@ -12,6 +12,7 @@ from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.sent_log import InMemorySentLog
 from dxkuma_agent.ops.audit import MemoryAudit
 from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
+from dxkuma_agent.runner.speech import SpeechFormatter
 from dxkuma_agent.runner.state import Round, RoundState, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 
@@ -54,12 +55,16 @@ class FakeSender:
 class FakeTts:
     ext = "silk"
 
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
     def voices(self) -> list[tuple[str, str]]:
         return [("alloy", "中性")]
 
     async def synthesize(
         self, text: str, voice_id: str | None = None
     ) -> tuple[bytes, int]:
+        self.texts.append(text)
         return b"\x02#!SILK_V3" + b"\x00" * 8, len(text)
 
 
@@ -241,13 +246,15 @@ async def test_send_voice_then_commit() -> None:
     try:
         r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
         tx = RoundTransaction(r, InMemorySentLog(), audit)
+        tts = FakeTts()
         executor = SdkRoundExecutor(
             lambda _t: sender,
             cc_bin=cast(str, BIN),
             model=os.environ.get("DXKUMA_MODEL") or None,
             wall_seconds=120,
             max_turns=12,
-            tts=FakeTts(),
+            tts=tts,
+            speech=SpeechFormatter([["在", "⟦在⟧"]]),
             cost=cost,
             audit=audit,
         )
@@ -261,6 +268,7 @@ async def test_send_voice_then_commit() -> None:
         )
         await executor.execute(r, [event], tx, None)
         assert sender.voices == [b"\x02#!SILK_V3" + b"\x00" * 8]
+        assert tts.texts and "⟦在⟧" in tts.texts[0]
         assert r.committed
         assert await cost.used_tokens("tts") > 0
         assert any(row["kind"] == "tts_sent" for row in audit.rows)

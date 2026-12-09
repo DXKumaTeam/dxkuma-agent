@@ -152,6 +152,11 @@ class Settings:
     tts_voices: list[dict[str, Any]] = field(
         default_factory=lambda: _json("DXKUMA_TTS_VOICES", [])
     )
+    speech_fixes: list[list[str]] = field(
+        default_factory=lambda: _json(
+            "DXKUMA_SPEECH_FIXES", [["滴蜡熊", "迪拉熊"], ["mai", "mai1"]]
+        )
+    )
     recall_weight_recency: float = _float("DXKUMA_RECALL_WEIGHT_RECENCY", 0.3)
     recall_weight_importance: float = _float("DXKUMA_RECALL_WEIGHT_IMPORTANCE", 0.3)
     recall_weight_relevance: float = _float("DXKUMA_RECALL_WEIGHT_RELEVANCE", 0.4)

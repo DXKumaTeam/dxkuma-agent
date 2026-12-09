@@ -42,6 +42,29 @@ async def test_batches_same_chat_while_running() -> None:
     assert batches == [["a"], ["b"]]
 
 
+async def test_has_pending_only_counts_humans() -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(batch: Batch) -> None:
+        started.set()
+        await release.wait()
+
+    d = make(handler)
+    await d.submit(event("c1", "a"))
+    await started.wait()
+    key = str(ChatKey("test", Scope.PRIVATE, "c1"))
+    bot = event("c1", "b")
+    bot.is_bot = True
+    await d.submit(bot)
+    assert d.has_pending(key) is False
+    await d.submit(event("c1", "c"))
+    assert d.has_pending(key) is True
+    release.set()
+    await d.join()
+    assert d.has_pending(key) is False
+
+
 async def test_global_concurrency() -> None:
     active = 0
     peak = 0

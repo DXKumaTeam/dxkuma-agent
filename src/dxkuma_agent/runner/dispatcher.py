@@ -69,6 +69,11 @@ class Dispatcher:
         slot = self._slots.get(chat_id)
         return bool(slot and slot.running)
 
+    def has_pending(self, chat_id: str) -> bool:
+        """是否有真人事件已到但尚未成批（自主委托的起点闸用）。"""
+        slot = self._slots.get(chat_id)
+        return bool(slot and any(not e.is_bot for e in slot.pending))
+
     def drain_pending(self, chat_id: str) -> list[InboundEvent]:
         """取走已到但尚未成批的事件（已读延迟窗内并入当前批）。"""
         slot = self._slots.get(chat_id)

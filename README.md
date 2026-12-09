@@ -95,7 +95,7 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
   `DXKUMA_TRIAL_MODE`（默认关；开启后只放行管理员私聊与 `/trial add` 加入的会话，
   其余消息与 notice 静默丢弃，见 [ADR-0034](docs/adr/0034-trial-session-gate.md)）、
   `DXKUMA_DECISION_SNAPSHOT_RETAIN_PER_CHAT`（默认 50）、`DXKUMA_AUDIT_EXPORT_DIR`（默认 `data/audit`）、
-  `DXKUMA_DELEGATE_ENABLED`（默认开）、
+  `DXKUMA_DELEGATE_ENABLED`（默认开）、`DXKUMA_DELEGATE_PREEMPTIBLE`（默认开；仅对非消息触发的自发委托生效，真人活跃时起闸、执行中可被抢占）、
   `DXKUMA_COST_CAP_REPLY|PROACTIVE|REFLECTION|MULTIMODAL|EMBEDDING|DELEGATE`（上限按“次数 + tokens/1000”点数比较，0 为无限）、
   `DXKUMA_DELEGATE_MAX_ROUNDS`（默认 10）、`DXKUMA_CALLBACK_MAX_ATTEMPTS`（默认 3）、
   `DXKUMA_CALLBACK_RETRY_BASE_SECONDS`（默认 60）、`DXKUMA_SLOW_INTERRUPT_PEAK_BOOST`（默认 0.1）、

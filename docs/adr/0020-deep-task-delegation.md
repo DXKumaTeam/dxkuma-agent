@@ -201,6 +201,17 @@ drive_tick 自发发起的 `delegate_task` 是同一类场景（智能体自主�
 [issue #188](https://code.srcz.one/ProjectKuma/arise/issues/188)（已从评估票转为
 实现票）。
 
+## 更新（2026-12-10，重建版落地）：#188 两段式可抢占落地
+
+- 触发源判据落在 `delegate_task` 工具：`TriggerKind.MESSAGE` 以外的回合（drive tick 等）
+  视为自主发起，`preemptible=True`，真人开口即被既有 `_delegator.preempt` 半途抢占；
+  MESSAGE 回合维持履约不可抢占。
+- 起点闸恒生效：自主回合调用时若 dispatcher 已有未成批的真人事件，直接回
+  "真人正说话，先让这轮"，不起任务。
+- 执行中那段可由静态 config `DXKUMA_DELEGATE_PREEMPTIBLE`（默认真）关闭，形状同
+  ADR-0027 的 `DXKUMA_CROSS_PLATFORM_PULL_PREEMPTIBLE`；关掉不等于恢复履约地位，
+  起点闸照旧。
+
 ## 更新（2026-12-08）：句柄持久化与 callback 重试
 
 - 运行句柄不再只存内存：`delegate_task` 增 `preemptible` 列，取消/抢占在内存句柄缺失时

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -118,6 +118,7 @@ class ExecutorConfig:
     skill_collection: str = "skill"
     tool_timeout_seconds: float = 30.0
     workspace_root: str | None = None
+    delegate_preemptible: bool = True
     tags: Any = None
     speech: SpeechFormatter | None = None
 
@@ -146,6 +147,7 @@ class SdkRoundExecutor:
         tool_registry: ToolRegistry | None = None,
         mcp_servers: dict[str, Any] | None = None,
         economic_hook: EconomicHook | None = None,
+        human_pending: Callable[[str], bool] | None = None,
     ) -> None:
         self._cfg = config
         self._sender_for = sender_for
@@ -180,6 +182,7 @@ class SdkRoundExecutor:
         self._tool_registry = tool_registry
         self._mcp_servers = mcp_servers or {}
         self._economic_hook = economic_hook
+        self._human_pending = human_pending
         self._drift = DriftGuard(
             side,
             self._persona,
@@ -1120,8 +1123,17 @@ class SdkRoundExecutor:
             chat_id = str(events[-1].chat)
             if self._delegator.busy(chat_id):
                 return fail("之前那个还在弄，先等它跑完")
+            autonomous = round.trigger is not TriggerKind.MESSAGE
+            if (
+                autonomous
+                and self._human_pending is not None
+                and self._human_pending(chat_id)
+            ):
+                return fail("真人正说话，先让这轮，稍后再委托")
             task_id = await self._delegator.start(
-                chat_id, prompt, preemptible=round.trigger is not TriggerKind.MESSAGE
+                chat_id,
+                prompt,
+                preemptible=autonomous and self._cfg.delegate_preemptible,
             )
             if task_id is None:
                 return fail("之前那个还在弄，先等它跑完")

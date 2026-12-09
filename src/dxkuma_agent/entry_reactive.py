@@ -334,6 +334,7 @@ async def _start() -> None:
             skill_full_text_max_chars=SETTINGS.skill_full_text_max_chars,
             skill_collection=SETTINGS.skill_collection,
             tool_timeout_seconds=SETTINGS.tool_timeout_seconds,
+            delegate_preemptible=SETTINGS.delegate_preemptible,
         ),
         memory=memory,
         embedder=_embedder,
@@ -352,6 +353,9 @@ async def _start() -> None:
         drive=_drive,
         tool_registry=_tool_registry,
         mcp_servers=SETTINGS.mcp_servers,
+        human_pending=lambda chat_id: (
+            _service is not None and _service._dispatcher.has_pending(chat_id)
+        ),
     )
     _weights = weights
     _executor = executor

@@ -282,6 +282,9 @@ class Settings:
     trial_mode: bool = os.environ.get("DXKUMA_TRIAL_MODE", "0") != "0"
     audit_export_dir: str = os.environ.get("DXKUMA_AUDIT_EXPORT_DIR", "data/audit")
     delegate_enabled: bool = os.environ.get("DXKUMA_DELEGATE_ENABLED", "1") != "0"
+    delegate_preemptible: bool = (
+        os.environ.get("DXKUMA_DELEGATE_PREEMPTIBLE", "1") != "0"
+    )
     delegate_max_rounds: int = _int("DXKUMA_DELEGATE_MAX_ROUNDS", 10)
     slow_interrupt_peak_boost: float = _float("DXKUMA_SLOW_INTERRUPT_PEAK_BOOST", 0.1)
     slow_interrupt_half_life_seconds: float = _float(

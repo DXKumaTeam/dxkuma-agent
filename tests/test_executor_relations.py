@@ -257,3 +257,96 @@ async def test_commit_knowledge_veto_leaves_trace(
         row = (await s.execute(select(decision))).mappings().one()
     assert row["payload"]["lesson"] == "knowledge"
     assert row["payload"]["name"] == "生日"
+
+
+class FakeDelegator:
+    def __init__(self) -> None:
+        self.started: list[bool] = []
+
+    def busy(self, chat_id: str) -> bool:
+        return False
+
+    async def start(
+        self, chat_id: str, prompt: str, *, preemptible: bool = False
+    ) -> str:
+        self.started.append(preemptible)
+        return "abcdef12345678"
+
+
+async def _delegate(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    trigger: TriggerKind,
+    pending: bool,
+    preemptible: bool = True,
+) -> tuple[dict[str, Any], FakeDelegator]:
+    captured: dict[str, Any] = {}
+    original = executor_sdk.create_sdk_mcp_server
+
+    def capture(name: str, tools: Any = None):
+        captured["tools"] = {t.name: t for t in tools or []}
+        return original(name, tools=tools)
+
+    monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
+    monkeypatch.setattr(executor_sdk, "create_sdk_mcp_server", capture)
+    FakeClient.seen.clear()
+    delegator = FakeDelegator()
+    executor = SdkRoundExecutor(
+        lambda _t: FakeSender(),
+        config=ExecutorConfig(
+            cc_bin="claude",
+            model=None,
+            wall_seconds=5,
+            max_turns=2,
+            delegate_preemptible=preemptible,
+        ),
+        delegator=delegator,
+        human_pending=lambda _c: pending,
+    )
+    r = Round(chat_id=str(CHAT), trigger=trigger)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    e = InboundEvent(
+        message_id="m1", chat=CHAT, sender_id="u1", sender_name="u", text="hi"
+    )
+    await executor.execute(r, [e], tx, unlock=0.0)
+    result = await captured["tools"]["delegate_task"].handler({"prompt": "查一下"})
+    return result, delegator
+
+
+async def test_autonomous_delegate_preemptible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result, delegator = await _delegate(
+        monkeypatch, trigger=TriggerKind.DRIVE, pending=False
+    )
+    assert not result.get("is_error")
+    assert delegator.started == [True]
+
+
+async def test_autonomous_delegate_blocked_by_human(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result, delegator = await _delegate(
+        monkeypatch, trigger=TriggerKind.DRIVE, pending=True
+    )
+    assert result.get("is_error")
+    assert delegator.started == []
+
+
+async def test_message_delegate_stays_non_preemptible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result, delegator = await _delegate(
+        monkeypatch, trigger=TriggerKind.MESSAGE, pending=True
+    )
+    assert not result.get("is_error")
+    assert delegator.started == [False]
+
+
+async def test_delegate_preemptible_can_be_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, delegator = await _delegate(
+        monkeypatch, trigger=TriggerKind.DRIVE, pending=False, preemptible=False
+    )
+    assert delegator.started == [False]

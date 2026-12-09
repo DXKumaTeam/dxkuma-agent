@@ -100,5 +100,7 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   `DXKUMA_SKILL_COLLECTION`（默认 `skill`），Qdrant/sqlite-vec 均建第三表。
 - PG 仍是技能唯一真相源；向量作写时查重索引，`inject_skills` query 同样向量检索，
   embedder/向量库失败或空结果退回 `ILIKE` 并标注离线。
-- 覆盖：`tests/test_skill_dedup.py`（新建/近义融合/幂等/远义新建/失败回退/补索引/环接线/
+- 启动时反思循环对齐技能索引：`audit` 比对 PG id 与向量 id，删陈旧点、补缺失项；
+  不整表重嵌。覆盖：`tests/test_skill_dedup.py::test_rebuild_removes_stale_and_fills_missing`。
+- 其余覆盖：`tests/test_skill_dedup.py`（新建/近义融合/幂等/远义新建/失败回退/环接线/
   向量候选与字面回退）。

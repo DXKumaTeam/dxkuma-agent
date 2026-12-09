@@ -48,6 +48,10 @@ class SqlSkills:
                 skill_t.update().where(skill_t.c.id == skill_id).values(content=content)
             )
 
+    async def delete(self, skill_id: str) -> None:
+        async with self._db.session() as s:
+            await s.execute(skill_t.delete().where(skill_t.c.id == skill_id))
+
     async def search(self, query: str, *, limit: int = 10) -> list[tuple[str, str]]:
         q = query.strip()
         async with self._db.session() as s:

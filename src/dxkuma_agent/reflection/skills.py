@@ -79,10 +79,27 @@ class SkillWriter:
         except Exception:
             pass
 
-    async def backfill(self) -> int:
-        """给尚无向量的技能补索引；返回补写条数。"""
-        count = 0
+    async def audit(self) -> tuple[set[str], set[str]]:
+        """返回 (PG 有而索引缺, 索引有而 PG 无)。"""
+        lister = getattr(self._vectors, "list_ids", None)
+        if lister is None:
+            raise RuntimeError("向量库不支持 list_ids")
+        indexed = set(await lister(self._collection))
+        rows = {skill_id for skill_id, _, _ in await self._skills.all()}
+        return rows - indexed, indexed - rows
+
+    async def rebuild(self) -> int:
+        """删陈旧向量、补缺失向量；返回修复条数。"""
+        missing, stale = await self.audit()
+        for skill_id in stale:
+            await self._vectors.delete(self._collection, skill_id)
+        fixed = len(stale)
         for skill_id, name, content in await self._skills.all():
-            await self._index(skill_id, name, content)
-            count += 1
-        return count
+            if skill_id in missing:
+                await self._index(skill_id, name, content)
+                fixed += 1
+        return fixed
+
+    async def backfill(self) -> int:
+        """启动补索引：等价 rebuild。"""
+        return await self.rebuild()

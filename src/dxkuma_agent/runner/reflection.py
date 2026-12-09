@@ -132,7 +132,7 @@ class ReflectionLoop:
             await self._offsets.set(chat_id, value)
 
     async def backfill_skills(self) -> int:
-        """给既有技能补向量索引；无写入器时 0。"""
+        """启动对齐技能索引：删陈旧、补缺失；返回修复条数。"""
         if self._skill_writer is None:
             return 0
         try:

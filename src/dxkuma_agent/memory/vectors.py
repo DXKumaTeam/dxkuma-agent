@@ -97,6 +97,15 @@ class QdrantStore:
     async def delete(self, collection: str, id: str) -> None:
         await self._client.delete(collection, points_selector=[self._point_id(id)])
 
+    async def list_ids(self, collection: str, *, limit: int = 1000) -> list[str]:
+        points, _ = await self._client.scroll(
+            collection, limit=limit, with_payload=True
+        )
+        return [
+            str((p.payload or {}).get("_id", (p.payload or {}).get("skill_id", p.id)))
+            for p in points
+        ]
+
     async def close(self) -> None:
         await self._client.close()
 
@@ -206,6 +215,16 @@ class SqliteVecStore:
                 f"DELETE FROM {self._payload_table(collection)} WHERE id = ?", (id,)
             )
             await db.commit()
+
+    async def list_ids(self, collection: str, *, limit: int = 1000) -> list[str]:
+        async with self._db() as db:
+            rows = await (
+                await db.execute(
+                    f"SELECT id FROM {self._payload_table(collection)} LIMIT ?",
+                    (limit,),
+                )
+            ).fetchall()
+        return [str(row[0]) for row in rows]
 
     async def close(self) -> None:
         pass

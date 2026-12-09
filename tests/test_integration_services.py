@@ -84,6 +84,7 @@ async def test_qdrant_collections() -> None:
         await store.upsert(episodic, "p1", [1.0, 0.0, 0.0, 0.0], {"x": 1})
         hits = await store.search(episodic, [1.0, 0.0, 0.0, 0.0])
         assert hits and hits[0].id == "p1"
+        assert await store.list_ids(episodic) == ["p1"]
         await store.delete(episodic, "p1")
         assert await store.search(episodic, [1.0, 0.0, 0.0, 0.0]) == []
     finally:

@@ -114,6 +114,23 @@ async def test_backfill_indexes_existing(env) -> None:
     assert hits[0].payload["name"] == "老技能"
 
 
+async def test_rebuild_removes_stale_and_fills_missing(env) -> None:
+    _db, skills, store = env
+    w = writer(skills, store, FakeEmbedder())
+    await w.write("保留", "甲")
+    stale_id = await skills.upsert("陈旧", "乙")
+    await w._index(stale_id, "陈旧", "乙")
+    await skills.delete(stale_id)
+    missing_id = await skills.upsert("缺索引", "丙")
+    missing, stale = await w.audit()
+    assert stale == {stale_id} and missing == {missing_id}
+    assert await w.rebuild() == 2
+    assert await w.audit() == (set(), set())
+    assert set(await store.list_ids("skill")) == {
+        skill_id for skill_id, _, _ in await skills.all()
+    }
+
+
 async def test_reflection_loop_uses_writer(env) -> None:
     db, skills, store = env
     loop = ReflectionLoop(
@@ -130,7 +147,7 @@ async def test_reflection_loop_uses_writer(env) -> None:
     )
     await loop._commit("c", Lesson(kind="skill", name="少@", value="重要才@全体"), "r")
     assert await skills.get("少@") == "重要才@全体"
-    assert await loop.backfill_skills() == 1
+    assert await loop.backfill_skills() == 0
 
 
 def executor(skills, store, embedder) -> SdkRoundExecutor:

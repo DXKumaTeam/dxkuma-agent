@@ -325,8 +325,9 @@ Knowledge 一侧升级为同轮 LLM 差异化融合，继续停留在"新内容�
   `DXKUMA_SKILL_SIMILARITY_THRESHOLD`（默认 0.85，静态 config 层）即视为语义重叠，
   **机械融合**进原条目（沿用 08-20 节确认的升级前机械版本：新内容已是旧内容子串则不重复，
   否则换行追加，条目名保留旧名），不追加新行；未命中才新建。写后重建该条向量。
-- **索引维护**：每次写入后 upsert 该技能向量；启动时反思循环先给既有技能补索引
-  （payload `skill_id`/`name`，point id 即 PG 行 id）。PG `skill` 表仍是唯一真相源。
+- **索引维护**：每次写入后 upsert 该技能向量；启动时 `SkillWriter.rebuild` 做一致性对齐
+  （PG id 与向量 id 差集：删陈旧点、只补缺失项，不整表重嵌）。payload `skill_id`/`name`，
+  point id 即 PG 行 id。PG `skill` 表仍是唯一真相源。
 - **消费侧同步向量化**：`inject_skills` 的 query 先嵌入、同 collection 取 top-K 后按 id
   回表；embedder/向量库失败或空结果退回 `ILIKE` 字面并标注"离线字面匹配"。空 query
   仍列最近条目。

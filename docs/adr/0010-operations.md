@@ -439,7 +439,8 @@ reply事实上永远不会真正被限，与"最后才限"矛盾。**处置：�
   四轴全零且久未更新的关系行、超时未补 embedding 的 event+archive。只读、不修复、不自动改阈值。
 - `/diagnose` 仅监护人可用，输出计数/比例与阈值命中标记；触发项写 `health_signal` 审计。
   阈值走 `DXKUMA_HEALTH` JSON（静态 config）。
-- **仍缺**：`diagnose model` 探主模型三态（`up`/`down`/`skipped`）未接——本次命令只报健康探针。
+- `/diagnose model` 探主模型三态 `up`/`down`/`skipped`（未配置模型即 skipped），15 秒超时，
+  结果写 `model_probe` 审计；不探旁路模型。
 - **仍缺**：ADR 原句的"写入日常摘要"没有独立摘要产物，目前只有 `/diagnose` 即时读取与触发的
   `health_signal` 审计两条出口。
 

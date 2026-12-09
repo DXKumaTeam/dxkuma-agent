@@ -36,6 +36,7 @@
   平台是否真的提供沙盒仍由 SDK 在回合内报错（Windows 即如此）。
 - 会话工作目录（ADR-0035）：每 chat 一个 `data/workspaces/<sha256>` 作为 cwd，沙盒写入边界
   跟随该目录；`/forget` 删除、30 天 prune，`DXKUMA_WORKSPACE_ISOLATION=0` 回退进程 cwd。
+- `/diagnose model` 另探主模型三态（`up`/`down`/`skipped`，15s 超时，写 `model_probe` 审计）。
 - `/audit` 只私聊、只读、按时间倒序；payload 截 120 字；可按 `chat=`/`kind=` 过滤，
   `export` 把同样过滤结果写成 JSONL 到本地目录；审计仍 30 天清理、绝不进模型上下文。
 - `/diagnose` 仅监护人：四个只读健康探针（高 importance 积压、tentative 未晋升比、零支撑关系轴、
@@ -89,3 +90,10 @@
   `audit_index`；无向量库或校验异常时不输出（不误报）。启动 rebuild 仍是修复路径，探针只报。
 - 覆盖：`tests/test_health.py::test_skill_index_signals`、
   `test_skill_signals_absent_without_vectors`。
+
+## 复核（2026-12-09，模型探针）
+
+- 补 ADR-0010 2026-12-09 节"仍缺"的 `diagnose model`：`ops/model_probe.py` 三态探针，
+  未配模型 skipped、异常/超时 down、收到消息流 up；仅监护人。
+- 覆盖：`tests/test_model_probe.py`（skipped/down）、
+  `tests/contract/test_contract_probe.py::test_main_model_up`。

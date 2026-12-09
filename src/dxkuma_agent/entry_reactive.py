@@ -31,6 +31,7 @@ from dxkuma_agent.ops.cost import render as render_cost
 from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.ops.health import collect as collect_health
 from dxkuma_agent.ops.health import render as render_health
+from dxkuma_agent.ops.model_probe import probe as probe_model
 from dxkuma_agent.ops.why_query import render as render_why_query
 from dxkuma_agent.ops.why_query import render_offline
 from dxkuma_agent.presence.unanswered import crossed
@@ -938,6 +939,15 @@ async def _on_diagnose(bot: Bot, event: Event) -> None:
         await diagnose_cmd.finish("只有监护人能看健康检查。")
     if _db is None:
         await diagnose_cmd.finish("还没准备好。")
+    parts = (inbound.text or "").strip().split(maxsplit=1)
+    sub = parts[1].strip().lower() if len(parts) > 1 else ""
+    if sub == "model":
+        state, ms = await probe_model(
+            cc_bin=SETTINGS.cc_bin, model=SETTINGS.model, sandbox=SETTINGS.sandbox
+        )
+        if _audit is not None:
+            await _audit.write("model_probe", state=state, ms=ms)
+        await diagnose_cmd.finish(f"主模型：{state}（{ms} ms）")
     try:
         signals = await collect_health(
             _db,

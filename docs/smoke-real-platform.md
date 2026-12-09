@@ -62,7 +62,7 @@ HTTP 端口可访问。失败信号：403（token 不符）、1008 Missing X-Sel
 | 8 | 告诉 bot 一个事实，重启进程后再问 | 重启后能召回该事实 | 重启丢失、启动报恢复错误 |
 | 9 | 发图片（若 SIDE 可用） | 原生图片块或文本描述；失败有占位 | 回合中断 |
 | 10 | 非管理员发 `/admin list`；管理员 `/admin add <id>` | 前者拒绝，后者成功并审计 | 权限错位 |
-| 11 | 私聊 `/why`、`/cost`、`/audit export`、`/why_query <词>` | 只读输出；audit JSONL 落 `data/audit` | 群聊也响应（应拒绝） |
+| 11 | 私聊 `/why`、`/cost`、`/audit export`、`/why_query <词>`、`/diagnose model` | 只读输出；audit JSONL 落 `data/audit`；探针回 up/down/skipped | 群聊也响应（应拒绝） |
 | 12 | 私聊回复 bot 消息发 `/revoke`；群内非监护人再试 | 私聊撤回该条；群内非监护人被拒 | 状态错乱 |
 | 13 | 私聊 `/forget` | 清理该会话短期上下文，画像/长期记忆降权不删 | 误删 |
 | 14 | 回合中途断开 OneBot WS 再重连 | 墙钟降级、恢复后新消息可处理 | 进程崩溃 |

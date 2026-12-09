@@ -168,7 +168,13 @@ issue #41 落地本 ADR 时，独立否决闸接了两处：反思闭环（issue
   `commit_memory` 工具产出，因此在 `tx.commit` 前、同一回合内整批送判，判否项从 payload
   移除；全部候选被否、payload 因此为空时仍允许 commit 成功（`allow_empty`），避免模型在
   同回合反复重试同一批候选。判断调用计 `reflection` 池。
-- 判断仍是独立一次调用、fail-closed、判断失败整批丢弃并逐条记 `judge_failed`。
+- 判断仍是独立一次调用、fail-closed、判断失败整批丢弃并逐条记 `judge_failed`；缺项/畸形
+  输出与调用异常同等标记为判断失败。判断调用一律计 `reflection` 池，不按宿主另计。
+- **judge 用恒可用反射器**：executor 接独立的 `judge`（生产传反思同一套
+  `side_reflector`，无 any-llm side key 时回退 `SdkReflector`），不直接拿可能为 `None` 的
+  媒体旁路 `side` 当判官——否则默认部署下 Knowledge 会永远"判断失败"被整批判否。
+- **来源要带实质内容**：反思传弱反馈证据，跨平台拉取传抓取摘要与入口线索；只有标签没有
+  证据文本时，"编造/溯源"维度等于空判。
 
 ## 底物差异（本仓）
 

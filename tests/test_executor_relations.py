@@ -73,6 +73,21 @@ async def _run(executor: SdkRoundExecutor) -> None:
     await executor.execute(r, [e], tx, unlock=0.0)
 
 
+def capture_tools(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """替换 SDK client/server，截获注册好的工具表。"""
+    captured: dict[str, Any] = {}
+    original = executor_sdk.create_sdk_mcp_server
+
+    def capture(name: str, tools: Any = None):
+        captured["tools"] = {t.name: t for t in tools or []}
+        return original(name, tools=tools)
+
+    monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
+    monkeypatch.setattr(executor_sdk, "create_sdk_mcp_server", capture)
+    FakeClient.seen.clear()
+    return captured
+
+
 def _executor(db: Database, memory: SqlMemory | None) -> SdkRoundExecutor:
     return SdkRoundExecutor(
         lambda _t: FakeSender(),
@@ -157,21 +172,12 @@ async def test_tts_char_count_charges_economic_hook(
     from dxkuma_agent.runner.transaction import RoundTransaction
 
     charged = []
-    captured: dict[str, Any] = {}
 
     class Hook:
         async def charge(self, chat_id: str, *, reason: str, amount: int) -> None:
             charged.append((chat_id, reason, amount))
 
-    original = executor_sdk.create_sdk_mcp_server
-
-    def capture(name: str, tools: Any = None):
-        captured["tools"] = {t.name: t for t in tools or []}
-        return original(name, tools=tools)
-
-    monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
-    monkeypatch.setattr(executor_sdk, "create_sdk_mcp_server", capture)
-    FakeClient.seen.clear()
+    captured = capture_tools(monkeypatch)
     executor = SdkRoundExecutor(
         lambda _t: VoiceSender(),
         config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=5, max_turns=2),
@@ -217,7 +223,7 @@ async def _commit(
         lambda _t: FakeSender(),
         config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=5, max_turns=2),
         memory=SqlMemory(db, FakeVectors()),
-        side=side,
+        judge=side,
         decisions=SqlDecisions(db),
     )
     r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)

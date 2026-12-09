@@ -9,7 +9,7 @@ from dxkuma_agent.memory.embedding import Embedder
 from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.memory.write import write_chat_profile
 from dxkuma_agent.ops.audit import AuditSink
-from dxkuma_agent.reflection.drift import Candidate, DriftGuard
+from dxkuma_agent.reflection.drift import DriftCandidate, DriftGuard
 from dxkuma_agent.reflection.offset import hit_rate
 from dxkuma_agent.reflection.parse import Lesson, LessonError, parse_lessons
 from dxkuma_agent.reflection.prompt import batch_prompt
@@ -93,11 +93,16 @@ class ReflectionLoop:
             )
 
     async def _judge(
-        self, chat_id: str, lessons: list[Lesson], known: list[str]
+        self, chat_id: str, lessons: list[Lesson], known: list[str], evidence: list[str]
     ) -> list[bool]:
         """lessons 已剔除不管辖的 offset；整批一次判断，逐条返回。"""
-        candidates = [Candidate(x.kind, x.name, x.value) for x in lessons]
-        return await self._guard.screen(chat_id, candidates, known=known)
+        candidates = [DriftCandidate(x.kind, x.name, x.value) for x in lessons]
+        return await self._guard.screen(
+            chat_id,
+            candidates,
+            known=known,
+            provenance=f"弱反馈证据：{'；'.join(evidence[-10:])}",
+        )
 
     async def _commit(self, chat_id: str, lesson: Lesson, round_id: str) -> None:
         if lesson.kind == "profile":
@@ -187,7 +192,7 @@ class ReflectionLoop:
                 )
                 continue
             judged = [x for x in lessons if x.kind != "offset"]
-            allowed = iter(await self._judge(chat_id, judged, profiles))
+            allowed = iter(await self._judge(chat_id, judged, profiles, evidence))
             for lesson in lessons:
                 if lesson.kind != "offset" and not next(allowed):
                     continue

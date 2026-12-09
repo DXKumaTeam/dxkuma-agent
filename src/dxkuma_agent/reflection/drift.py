@@ -21,7 +21,7 @@ class JudgeReflector(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class Candidate:
+class DriftCandidate:
     kind: str
     name: str
     value: str
@@ -49,19 +49,17 @@ class DriftGuard:
         decisions: SqlDecisions | None = None,
         audit: AuditSink | None = None,
         cost=None,
-        pool: str = "reflection",
     ) -> None:
         self._reflector = reflector
         self._persona = persona
         self._decisions = decisions
         self._audit = audit
         self._cost = cost
-        self._pool = pool
 
     async def screen(
         self,
         chat_id: str,
-        candidates: list[Candidate],
+        candidates: list[DriftCandidate],
         *,
         known: list[str] | None = None,
         provenance: str = "",
@@ -82,7 +80,7 @@ class DriftGuard:
     async def _judge(
         self,
         chat_id: str,
-        candidates: list[Candidate],
+        candidates: list[DriftCandidate],
         *,
         known: list[str] | None,
         provenance: str,
@@ -119,11 +117,12 @@ class DriftGuard:
                 bool(row.get("conflict")) or bool(row.get("fabricated")),
                 str(row.get("reason", "")).strip() or "无理由",
             )
+        missing = any(i not in by_index for i in range(len(candidates)))
         verdicts = [
             by_index.get(i) or _Verdict(True, "判断结果缺项")
             for i in range(len(candidates))
         ]
-        return _Result(verdicts, tokens=tokens)
+        return _Result(verdicts, missing, tokens)
 
     @staticmethod
     def _failed(count: int, reason: str, tokens: int = 0) -> _Result:
@@ -131,10 +130,12 @@ class DriftGuard:
 
     async def _charge(self, tokens: int, *, chat_id: str | None) -> None:
         if tokens and self._cost is not None:
-            await self._cost.add(self._pool, amount=0.0, tokens=tokens, chat_id=chat_id)
+            await self._cost.add(
+                "reflection", amount=0.0, tokens=tokens, chat_id=chat_id
+            )
 
     async def _record(
-        self, chat_id: str, candidate: Candidate, reason: str, failed: bool
+        self, chat_id: str, candidate: DriftCandidate, reason: str, failed: bool
     ) -> None:
         if self._decisions is not None:
             await self._decisions.write(

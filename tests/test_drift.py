@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from dxkuma_agent.ops.audit import MemoryAudit
-from dxkuma_agent.reflection.drift import Candidate, DriftGuard
+from dxkuma_agent.reflection.drift import DriftCandidate, DriftGuard
 from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import decision
@@ -60,9 +60,9 @@ def guard(env, reflector, audit=None, cost=None) -> DriftGuard:
 
 
 CANDIDATES = [
-    Candidate("profile", "称呼", "老猫"),
-    Candidate("skill", "少@", "重要才用"),
-    Candidate("knowledge", "生日", "3月1日"),
+    DriftCandidate("profile", "称呼", "老猫"),
+    DriftCandidate("skill", "少@", "重要才用"),
+    DriftCandidate("knowledge", "生日", "3月1日"),
 ]
 
 
@@ -97,6 +97,10 @@ async def test_missing_index_is_fail_closed(db: Database, env: SqlDecisions) -> 
         False,
         False,
     ]
+    async with db.session() as s:
+        rows = [dict(r) for r in (await s.execute(select(decision))).mappings()]
+    assert len(rows) == 2
+    assert all(r["payload"]["judge_failed"] for r in rows)
 
 
 async def test_judge_failure_denies_all_and_records(

@@ -32,7 +32,7 @@ from dxkuma_agent.memory.trigger import sanitize_query
 from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.memory.write import resolve_subject
 from dxkuma_agent.presence.typing import segment_delay_ms
-from dxkuma_agent.reflection.drift import Candidate, DriftGuard
+from dxkuma_agent.reflection.drift import DriftCandidate, DriftGuard
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.interactions import target_ok
 from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_split
@@ -139,6 +139,7 @@ class SdkRoundExecutor:
         tts: Any = None,
         audit: Any = None,
         side: Any = None,
+        judge: Any = None,
         cost: Any = None,
         decisions: Any = None,
         skills: Any = None,
@@ -184,7 +185,7 @@ class SdkRoundExecutor:
         self._economic_hook = economic_hook
         self._human_pending = human_pending
         self._drift = DriftGuard(
-            side,
+            judge or side,
             self._persona,
             decisions=decisions,
             audit=audit,
@@ -206,7 +207,7 @@ class SdkRoundExecutor:
         allowed = await self._drift.screen(
             chat_id,
             [
-                Candidate("knowledge", ",".join(k.trigger_keywords), k.content)
+                DriftCandidate("knowledge", ",".join(k.trigger_keywords), k.content)
                 for k in payload.knowledge
             ],
             known=known,
@@ -974,11 +975,11 @@ class SdkRoundExecutor:
                 payload = parse_payload(args, chat_id=round.chat_id, sent_ids=sent_ids)
             except ValueError as exc:
                 return fail(str(exc))
-            screened = bool(payload.knowledge)
-            if screened:
+            may_be_empty = bool(payload.knowledge)
+            if may_be_empty:
                 await self._screen_knowledge(round.chat_id, events, payload)
             try:
-                await tx.commit(payload, allow_empty=screened)
+                await tx.commit(payload, allow_empty=may_be_empty)
             except ValueError as exc:
                 return fail(str(exc))
             dirty = False

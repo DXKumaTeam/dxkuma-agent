@@ -52,7 +52,7 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   `DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS`，不做运行时探测。
 - 跨平台：同意按 user 不做清库，`last_pulled_at` 撤回也保留；线索来自画像中的平台名/`@handle`；
   24 小时间隔；起点要求 `dispatcher` 不忙，执行中私聊新消息可中断（`PREEMPTIBLE=0` 可关）；
-  每条产出整批过独立 judge，失败/冲突跳过并写 `drift_veto` 留痕；写 user scope confirmed 画像。
+  每条产出整批过独立 judge（来源带抓取摘要），失败/冲突跳过并写 `drift_veto` 留痕；写 user scope confirmed 画像。
 - 子智能体只带任务描述+原生读写/Bash 工具集、不带人设；结果截断 4000 字，经 callback 表由
   30 秒扫描器再入，忙 chat 顺延不丢；再入回合用全量上下文并把结果附在批次之后，由主模型按
   人设组织发送（子智能体不直接说话）。

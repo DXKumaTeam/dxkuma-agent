@@ -6,7 +6,7 @@ import asyncio
 import json
 
 from dxkuma_agent.memory.media import StickerRef
-from dxkuma_agent.reflection.drift import Candidate, DriftGuard
+from dxkuma_agent.reflection.drift import DriftCandidate, DriftGuard
 from dxkuma_agent.reflection.parse import strip_fence
 from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.storage.stickers import SqlStickers
@@ -41,7 +41,6 @@ class StickerLearner:
             decisions=decisions,
             audit=audit,
             cost=cost,
-            pool="multimodal",
         )
         self._sem = asyncio.Semaphore(max(1, concurrency))
         self._cap = cap
@@ -93,7 +92,7 @@ class StickerLearner:
             known = [str(r["meaning"]) for r in await self._store.all(chat_id)]
             allowed = await self._guard.screen(
                 chat_id,
-                [Candidate("sticker", ref.key, meaning)],
+                [DriftCandidate("sticker", ref.key, meaning)],
                 known=known,
                 provenance="对贴纸图片的多模态识别",
             )

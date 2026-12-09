@@ -10,7 +10,7 @@ from typing import Protocol
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.write import write_profile
-from dxkuma_agent.reflection.drift import Candidate, DriftGuard
+from dxkuma_agent.reflection.drift import DriftCandidate, DriftGuard
 from dxkuma_agent.reflection.parse import strip_fence
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.memory_read import FactRow
@@ -64,7 +64,6 @@ class Puller:
             decisions=decisions,
             audit=audit,
             cost=cost,
-            pool="delegate",
         )
         self._interval = interval_seconds
         self.preemptible = preemptible
@@ -133,7 +132,9 @@ class Puller:
                 f"请拉取其公开资料并输出 JSON。",
                 str(chat),
             )
-            facts = json.loads(strip_fence(raw)).get("facts") or []
+            data = json.loads(strip_fence(raw))
+            facts = data.get("facts") or []
+            summary = str(data.get("summary", "")).strip()
             if self._cost is not None and getattr(raw, "tokens", 0):
                 await self._cost.add(
                     "delegate",
@@ -145,10 +146,10 @@ class Puller:
             raise
         except Exception:
             return
-        await asyncio.shield(self._persist(chat, user_id, facts, hints))
+        await asyncio.shield(self._persist(chat, user_id, facts, hints, summary))
 
     async def _persist(
-        self, chat: ChatKey, user_id: str, facts: list, hints: str
+        self, chat: ChatKey, user_id: str, facts: list, hints: str, summary: str
     ) -> None:
         picked = []
         for fact in facts[:5]:
@@ -164,9 +165,11 @@ class Puller:
         ]
         allowed = await self._guard.screen(
             str(chat),
-            [Candidate("profile", key, value) for key, value in picked],
+            [DriftCandidate("profile", key, value) for key, value in picked],
             known=known,
-            provenance=f"其他平台公开资料（{hints}）",
+            provenance=(
+                f"其他平台公开资料；入口线索：{hints}；抓取摘要：{summary or '无'}"
+            ),
         )
         for (key, value), ok in zip(picked, allowed, strict=True):
             if not ok:

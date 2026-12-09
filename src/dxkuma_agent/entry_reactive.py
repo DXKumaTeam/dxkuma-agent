@@ -344,6 +344,7 @@ async def _start() -> None:
         delegator=delegator,
         stickers=_stickers,
         side=_side,
+        judge=side_reflector,
         tts=tts,
         audit=audit,
         cost=_cost,

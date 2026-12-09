@@ -63,6 +63,16 @@ def test_explain_drift_veto_and_reflection_error() -> None:
     assert "down" in error
 
 
+def test_drift_words_cover_all_kinds() -> None:
+    from dxkuma_agent.ops.explain import _DRIFT_WORDS
+
+    assert set(_DRIFT_WORDS) == {"profile", "skill", "knowledge", "sticker"}
+    sticker = explain(
+        {"kind": "drift_veto", "payload": {"lesson": "sticker", "name": "u1"}}
+    )
+    assert "贴纸" in sticker
+
+
 def test_explain_unknown_kind_falls_back() -> None:
     text = explain({"kind": "reaction_sent", "payload": {"emoji_id": "66"}})
     assert "reaction_sent" in text and "66" in text

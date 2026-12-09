@@ -85,7 +85,7 @@ flowchart TD
 - **Drive Tick**（ADR-0006）：调度作业；零 API 本地跳过→门控→light 回合；不与真人抢 lane；沉默折进决策快照。
 - **意图/自发目标**：time/context 双模式；私聊主动单一 recall 出口；自发目标由启发式候选、主模型轮内决定。
 - **反思**（ADR-0006）：离线、批量（同类弱反馈 chat 聚合、单请求）；有界步长、可撤、灰度；在线绝不做。
-- **漂移守护**（ADR-0021）：落库前独立 judge、静态人格基线、fail-closed、管辖 profile/skill/Knowledge；批内一次。
+- **漂移守护**（ADR-0021）：落库前独立 judge、静态人格基线＋安全基线＋已知事实＋来源、fail-closed、管辖 profile/skill/Knowledge/贴纸/跨平台资料、offset 豁免；批内一次、逐条结局；非 pass 留痕。
 - **深挖委托**（ADR-0020）：独立后台 SDK 作业、自进程、独立 `delegate` 池、全局 8/每 chat 1；隔离任务上下文；蒸馏经 Callback 重入；`cancel_delegate_task` 真中断；按触发源抢占。
 - **跨平台拉取**（ADR-0027）：per-user 同意、自发目标候选、委托作业执行、两段抢占、profile 产出。
 - **红线 3**：能动性以"衰减＋可抢占"为闸，不以目标必达为驱动。

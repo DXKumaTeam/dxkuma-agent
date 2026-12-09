@@ -71,13 +71,15 @@ class RoundTransaction:
         """工具期的画像纠正先入内存，随 write 阶段同一事务落库。"""
         self.profiles.append(fields)
 
-    async def commit(self, payload: CommitPayload) -> None:
+    async def commit(
+        self, payload: CommitPayload, *, allow_empty: bool = False
+    ) -> None:
         ids = {
             r.message_id
             for r in await self.sent_log.by_round(self.round.id)
             if r.message_id
         }
-        payload.validate(ids)
+        payload.validate(ids, allow_empty=allow_empty)
         self.round.committed = True
         self.payload = payload
         await self.audit.write(

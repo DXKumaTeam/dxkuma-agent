@@ -36,12 +36,14 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   fell_flat 同时施加 −0.05 快态 delta，landed 同时全量重置重连冷却。
 - hit-rate 纯函数消费 landed/fell_flat/annoyed；反思批量按 chat 聚合、单 chat 单次调用、
   最多 8 条教训；解析失败/模型失败保留 `reflected=false` 下轮重试并记 `reflection_error`。
-- 漂移守卫是独立第二次调用（不承接反思推理链）：逐候选判断，conflict 或判断异常都不落库；
-  非 pass 结局带理由写 `drift_veto` 快照；offset 候选额外夹回 `[floor, ceiling]`。
+- 漂移守卫是独立第二次调用（不承接反思推理链）：本批候选一次判断、逐条结局；提示词带安全基线、
+  已知事实与来源，判冲突与编造两项；conflict/fabricated/判断异常都不落库；非 pass 结局带理由
+  写 `drift_veto` 快照。offset 不送判，直接夹回 `[floor, ceiling]`。
 - 委托工具 `delegate_task`/`cancel_delegate_task` 在 `delegator` 可用时注册；同 chat 重复请求
   回"还在弄"，取消是 asyncio 真中断（未启动的任务也落 cancelled）；失败也会送回一条说明。
 - 贴纸：默认关闭；私聊任何人、群内监护人可开关；平台未声明 `sticker` 能力时拒绝开启且不写库。
-  按 `chat_id+sticker_ref` 精确去重；识别与 judge 各一次独立调用，冲突/异常都静默丢弃；
+  按 `chat_id+sticker_ref` 精确去重；识别与 judge 各一次独立调用，冲突/异常不落库并写
+  `drift_veto` 留痕；
   `search_stickers`/`send_sticker` 只在开关打开时注册。
 - 媒体：适配器把图片/语音/视频归一成 `MediaRef`（URL 或 base64）；逐 kind 路由——主模型支持的
   原生 content block，仅兜底模型支持的逐条走无工具旁路描述（计 multimodal 池），都不支持的用
@@ -50,7 +52,7 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   `DXKUMA_MULTIMODAL_MODEL_MEDIA_KINDS`，不做运行时探测。
 - 跨平台：同意按 user 不做清库，`last_pulled_at` 撤回也保留；线索来自画像中的平台名/`@handle`；
   24 小时间隔；起点要求 `dispatcher` 不忙，执行中私聊新消息可中断（`PREEMPTIBLE=0` 可关）；
-  每条产出过独立 judge，失败/冲突跳过；写 user scope confirmed 画像。
+  每条产出整批过独立 judge，失败/冲突跳过并写 `drift_veto` 留痕；写 user scope confirmed 画像。
 - 子智能体只带任务描述+原生读写/Bash 工具集、不带人设；结果截断 4000 字，经 callback 表由
   30 秒扫描器再入，忙 chat 顺延不丢；再入回合用全量上下文并把结果附在批次之后，由主模型按
   人设组织发送（子智能体不直接说话）。

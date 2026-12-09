@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -10,14 +9,10 @@ from dxkuma_agent.memory.embedding import Embedder
 from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.memory.write import write_chat_profile
 from dxkuma_agent.ops.audit import AuditSink
+from dxkuma_agent.reflection.drift import Candidate, DriftGuard
 from dxkuma_agent.reflection.offset import hit_rate
-from dxkuma_agent.reflection.parse import (
-    Lesson,
-    LessonError,
-    parse_lessons,
-    strip_fence,
-)
-from dxkuma_agent.reflection.prompt import batch_prompt, judge_prompt
+from dxkuma_agent.reflection.parse import Lesson, LessonError, parse_lessons
+from dxkuma_agent.reflection.prompt import batch_prompt
 from dxkuma_agent.reflection.skills import SkillWriter
 from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.drive import SqlDrive
@@ -83,6 +78,9 @@ class ReflectionLoop:
         self._cost = cost
         self._audit = audit
         self._cap = cap
+        self._guard = DriftGuard(
+            reflector, persona, decisions=decisions, audit=audit, cost=cost
+        )
 
     async def _audit_write(self, kind: str, **fields) -> None:
         if self._audit is not None:
@@ -94,23 +92,12 @@ class ReflectionLoop:
                 "reflection", amount=0.0, tokens=tokens, chat_id=chat_id
             )
 
-    async def _judge(self, lesson: Lesson) -> tuple[bool, str, bool, int]:
-        """返回 (放行, 理由, 判断调用是否失败, token 用量)。"""
-        if self._reflector is None:
-            return False, "未配置反思模型", True, 0
-        try:
-            raw = await self._reflector.judge(
-                judge_prompt(self._persona, lesson.kind, lesson.name, lesson.value)
-            )
-            data = json.loads(strip_fence(raw))
-            return (
-                not bool(data.get("conflict")),
-                str(data.get("reason", "")),
-                False,
-                getattr(raw, "tokens", 0),
-            )
-        except Exception:
-            return False, "判断失败", True, 0
+    async def _judge(
+        self, chat_id: str, lessons: list[Lesson], known: list[str]
+    ) -> list[bool]:
+        """lessons 已剔除不管辖的 offset；整批一次判断，逐条返回。"""
+        candidates = [Candidate(x.kind, x.name, x.value) for x in lessons]
+        return await self._guard.screen(chat_id, candidates, known=known)
 
     async def _commit(self, chat_id: str, lesson: Lesson, round_id: str) -> None:
         if lesson.kind == "profile":
@@ -199,29 +186,10 @@ class ReflectionLoop:
                     "reflection_error", chat_id=chat_id, error=type(exc).__name__
                 )
                 continue
+            judged = [x for x in lessons if x.kind != "offset"]
+            allowed = iter(await self._judge(chat_id, judged, profiles))
             for lesson in lessons:
-                ok, reason, failed, judge_tokens = await self._judge(lesson)
-                await self._charge(judge_tokens, chat_id)
-                if not ok:
-                    await self._decisions.write(
-                        chat_id,
-                        kind="drift_veto",
-                        payload={
-                            "lesson": lesson.kind,
-                            "name": lesson.name,
-                            "value": lesson.value,
-                            "reason": reason,
-                            "judge_failed": failed,
-                        },
-                    )
-                    await self._audit_write(
-                        "drift_veto",
-                        chat_id=chat_id,
-                        lesson=lesson.kind,
-                        name=lesson.name,
-                        reason=reason,
-                        judge_failed=failed,
-                    )
+                if lesson.kind != "offset" and not next(allowed):
                     continue
                 await self._commit(chat_id, lesson, rows[-1]["round_id"])
                 written += 1

@@ -140,9 +140,9 @@ class CommitPayload:
             )
         )
 
-    def validate(self, round_sent_ids: set[str]) -> None:
+    def validate(self, round_sent_ids: set[str], *, allow_empty: bool = False) -> None:
         """校验覆盖与字段；失败抛 ValueError 供工具回错。"""
-        if self.is_empty():
+        if self.is_empty() and not allow_empty:
             raise ValueError("commit 为空")
         covered = {s.message_id for s in self.sent}
         missing = round_sent_ids - covered

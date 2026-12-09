@@ -6,6 +6,7 @@ import asyncio
 import json
 
 from dxkuma_agent.memory.media import StickerRef
+from dxkuma_agent.reflection.drift import Candidate, DriftGuard
 from dxkuma_agent.reflection.parse import strip_fence
 from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.storage.stickers import SqlStickers
@@ -25,14 +26,23 @@ class StickerLearner:
         persona: str,
         *,
         cost=None,
+        decisions=None,
+        audit=None,
         concurrency: int = 2,
         per_minute: int = 20,
         cap: int = 0,
     ) -> None:
         self._store = store
         self._reflector = reflector
-        self._persona = persona
         self._cost = cost
+        self._guard = DriftGuard(
+            reflector,
+            persona,
+            decisions=decisions,
+            audit=audit,
+            cost=cost,
+            pool="multimodal",
+        )
         self._sem = asyncio.Semaphore(max(1, concurrency))
         self._cap = cap
         self._budget = RateBudget(per_minute)
@@ -80,19 +90,14 @@ class StickerLearner:
             meaning = str(json.loads(strip_fence(raw)).get("meaning", "")).strip()
             if not meaning:
                 return
-            judge_raw = await self._reflector.judge(
-                f"人设：{self._persona}\n候选贴纸含义：{meaning}\n"
-                '是否与人设冲突？只输出 {"conflict": bool, "reason": "..."}'
+            known = [str(r["meaning"]) for r in await self._store.all(chat_id)]
+            allowed = await self._guard.screen(
+                chat_id,
+                [Candidate("sticker", ref.key, meaning)],
+                known=known,
+                provenance="对贴纸图片的多模态识别",
             )
-            if self._cost is not None and getattr(judge_raw, "tokens", 0):
-                await self._cost.add(
-                    "multimodal",
-                    amount=0.0,
-                    tokens=getattr(judge_raw, "tokens", 0),
-                    chat_id=chat_id,
-                )
-            verdict = json.loads(strip_fence(judge_raw))
-            if verdict.get("conflict"):
+            if not allowed[0]:
                 return
             await self._store.learn(chat_id, ref.key, meaning)
         except Exception:

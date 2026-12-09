@@ -54,7 +54,11 @@ def test_explain_drift_veto_and_reflection_error() -> None:
             },
         }
     )
-    assert "少@" in text and "太机械" in text and "失败" in text
+    assert "技能" in text and "少@" in text and "太机械" in text and "失败" in text
+    knowledge = explain(
+        {"kind": "drift_veto", "payload": {"lesson": "knowledge", "name": "生日"}}
+    )
+    assert "知识" in knowledge and "生日" in knowledge
     error = explain({"kind": "reflection_error", "payload": {"error": "down"}})
     assert "down" in error
 

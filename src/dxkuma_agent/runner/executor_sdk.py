@@ -23,7 +23,7 @@ from claude_agent_sdk import (
 )
 
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
-from dxkuma_agent.memory.commit import Sensitivity
+from dxkuma_agent.memory.commit import CommitPayload, Sensitivity
 from dxkuma_agent.memory.commit_parse import parse_payload
 from dxkuma_agent.memory.embedding import embed_meter
 from dxkuma_agent.memory.media import route
@@ -32,6 +32,7 @@ from dxkuma_agent.memory.trigger import sanitize_query
 from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.memory.write import resolve_subject
 from dxkuma_agent.presence.typing import segment_delay_ms
+from dxkuma_agent.reflection.drift import Candidate, DriftGuard
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.interactions import target_ok
 from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_split
@@ -179,6 +180,38 @@ class SdkRoundExecutor:
         self._tool_registry = tool_registry
         self._mcp_servers = mcp_servers or {}
         self._economic_hook = economic_hook
+        self._drift = DriftGuard(
+            side,
+            self._persona,
+            decisions=decisions,
+            audit=audit,
+            cost=cost,
+        )
+
+    async def _screen_knowledge(
+        self,
+        chat_id: str,
+        events: list[InboundEvent],
+        payload: CommitPayload,
+    ) -> None:
+        """Knowledge 候选先过漂移守护，否决项从 payload 移除（ADR-0021）。"""
+        known = (
+            [str(r["canonical_meaning"]) for r in await self._memory.knowledge(chat_id)]
+            if self._memory is not None
+            else []
+        )
+        allowed = await self._drift.screen(
+            chat_id,
+            [
+                Candidate("knowledge", ",".join(k.trigger_keywords), k.content)
+                for k in payload.knowledge
+            ],
+            known=known,
+            provenance=render_batch(events)[:2000],
+        )
+        payload.knowledge = [
+            k for k, ok in zip(payload.knowledge, allowed, strict=True) if ok
+        ]
 
     async def execute(
         self,
@@ -696,7 +729,8 @@ class SdkRoundExecutor:
 
         @tool(
             "commit_memory",
-            "回合结束前必须调用。sent 必须覆盖本回合全部 message_id。",
+            "回合结束前必须调用。sent 必须覆盖本回合全部 message_id。"
+            "knowledge 只记用户说过或明确提供的内容，不要从你先前的回复里反向抽取。",
             {
                 "type": "object",
                 "properties": {
@@ -928,7 +962,13 @@ class SdkRoundExecutor:
             nonlocal dirty
             try:
                 payload = parse_payload(args, chat_id=round.chat_id, sent_ids=sent_ids)
-                await tx.commit(payload)
+            except ValueError as exc:
+                return fail(str(exc))
+            screened = bool(payload.knowledge)
+            if screened:
+                await self._screen_knowledge(round.chat_id, events, payload)
+            try:
+                await tx.commit(payload, allow_empty=screened)
             except ValueError as exc:
                 return fail(str(exc))
             dirty = False

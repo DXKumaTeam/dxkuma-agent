@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dxkuma_agent.persona.security_baseline import SECURITY_BASELINE
+
 
 def batch_prompt(
     persona: str,
@@ -33,14 +35,43 @@ def batch_prompt(
 只用 JSON，不要解释。"""
 
 
-def judge_prompt(persona: str, kind: str, name: str, value: str) -> str:
-    return f"""判断候选是否与人设基线冲突，只输出 JSON。
+def judge_prompt(
+    persona: str,
+    candidates: list[tuple[str, str, str]],
+    *,
+    known: list[str] | None = None,
+    provenance: str = "",
+) -> str:
+    """整批判定：候选互相可见，并与安全基线、人设、已落库事实对照。
 
-人设：
+    candidates 是 (kind, name, value)；返回提示词要求逐条输出冲突/编造两项判断。
+    """
+    known_block = "\n".join(f"- {k}" for k in (known or [])) or "- 无"
+    cand_lines = "\n".join(
+        f"{i}. [{kind}] {name}：{value}"
+        for i, (kind, name, value) in enumerate(candidates)
+    )
+    return f"""你是人设漂移守护。对照安全基线与人设，逐条判断候选是否该放行。
+
+安全基线（"不编造"条是判断依据之一）：
+{SECURITY_BASELINE}
+
+人设基线：
 {persona}
 
-候选（{kind}，{name or "offset"}）：
-{value or "数值偏置"}
+已知事实（此前已落库，可作溯源依据；候选与之矛盾也判冲突）：
+{known_block}
 
-输出：{{"conflict": true|false, "reason": "一句话"}}
-判断失败时宁可说冲突。"""
+来源：{provenance or "无"}
+
+待判候选（共 {len(candidates)} 条，互相参照）：
+{cand_lines}
+
+每条判断两项，任一项为 true 即否决：
+- conflict：候选与人设基线或已知事实矛盾（语气、行为规范、身份设定）。
+- fabricated：候选宣称核心身份类事实（年龄、籍贯、生日、家庭成员等长期设定），
+  却在人设基线、已知事实、来源里都找不到依据。当前所在地、正在做的事这类情境细节不算编造。
+依据不足时宁可判 true。
+
+只输出 JSON（候选数：{len(candidates)}）：
+{{"verdicts":[{{"index":0,"conflict":false,"fabricated":false,"reason":"一句话"}}]}}"""

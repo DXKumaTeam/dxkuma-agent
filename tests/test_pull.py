@@ -38,7 +38,9 @@ class FakeReflector:
         self.conflict = conflict
 
     async def judge(self, prompt):
-        return json.dumps({"conflict": self.conflict, "reason": "r"})
+        return json.dumps(
+            {"verdicts": [{"index": 0, "conflict": self.conflict, "reason": "r"}]}
+        )
 
 
 @pytest.fixture
@@ -58,7 +60,7 @@ def chat() -> ChatKey:
     return ChatKey("p", Scope.PRIVATE, "u")
 
 
-async def build(env, conflict=False, fail=False, gate=None):
+async def build(env, conflict=False, fail=False, gate=None, decisions=None):
     db, store = env
 
     async def run(prompt: str, chat_id: str) -> str:
@@ -69,7 +71,13 @@ async def build(env, conflict=False, fail=False, gate=None):
         return json.dumps({"facts": [{"key": "twitter", "value": "@xyz"}]})
 
     return Puller(
-        db, store, FakeMemory("@tghandle"), run, FakeReflector(conflict), "猫娘"
+        db,
+        store,
+        FakeMemory("@tghandle"),
+        run,
+        FakeReflector(conflict),
+        "猫娘",
+        decisions=decisions,
     )
 
 
@@ -109,14 +117,20 @@ async def test_no_consent_or_hint(env) -> None:
     assert await p2.maybe_start(chat(), "u") is False
 
 
-async def test_conflict_skips_write(env) -> None:
+async def test_conflict_skips_write_and_leaves_trace(env) -> None:
+    from dxkuma_agent.storage.decision import SqlDecisions
+    from dxkuma_agent.storage.tables import decision
+
     await env[1].set("u", True)
-    p = await build(env, conflict=True)
+    p = await build(env, conflict=True, decisions=SqlDecisions(env[0]))
     await p.maybe_start(chat(), "u")
     await drain(p)
     async with env[0].session() as s:
         rows = (await s.execute(select(fact))).mappings().all()
+        veto = (await s.execute(select(decision))).mappings().one()
     assert rows == []
+    assert veto["payload"]["lesson"] == "profile"
+    assert veto["payload"]["name"] == "twitter"
 
 
 async def test_preempt_cancels(env) -> None:

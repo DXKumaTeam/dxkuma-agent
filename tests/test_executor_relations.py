@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncGenerator
 from typing import Any, ClassVar
 
 import pytest
+from sqlalchemy import select
 
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.sent_log import InMemorySentLog
@@ -14,8 +16,10 @@ from dxkuma_agent.runner import executor_sdk
 from dxkuma_agent.runner.executor_sdk import ExecutorConfig, SdkRoundExecutor
 from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
+from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.memory_read import SqlMemory
+from dxkuma_agent.storage.tables import decision
 
 CHAT = ChatKey("test", Scope.PRIVATE, "c1")
 
@@ -182,3 +186,74 @@ async def test_tts_char_count_charges_economic_hook(
     await executor.execute(r, [e], tx, unlock=0.0)
     await captured["tools"]["send_voice"].handler({"text": "你好"})
     assert charged == [(str(CHAT), "tts", 2)]
+
+
+class FakeSide:
+    def __init__(self, conflict: bool = False):
+        self.conflict = conflict
+        self.prompts: list[str] = []
+
+    async def judge(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        return json.dumps(
+            {"verdicts": [{"index": 0, "conflict": self.conflict, "reason": "r"}]}
+        )
+
+
+async def _commit(
+    db: Database, monkeypatch: pytest.MonkeyPatch, side: FakeSide
+) -> tuple[dict[str, Any], RoundTransaction]:
+    captured: dict[str, Any] = {}
+    original = executor_sdk.create_sdk_mcp_server
+
+    def capture(name: str, tools: Any = None):
+        captured["tools"] = {t.name: t for t in tools or []}
+        return original(name, tools=tools)
+
+    monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
+    monkeypatch.setattr(executor_sdk, "create_sdk_mcp_server", capture)
+    FakeClient.seen.clear()
+    executor = SdkRoundExecutor(
+        lambda _t: FakeSender(),
+        config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=5, max_turns=2),
+        memory=SqlMemory(db, FakeVectors()),
+        side=side,
+        decisions=SqlDecisions(db),
+    )
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    e = InboundEvent(
+        message_id="m1",
+        chat=CHAT,
+        sender_id="u1",
+        sender_name="u",
+        text="我生日是3月1日",
+    )
+    await executor.execute(r, [e], tx, unlock=0.0)
+    result = await captured["tools"]["commit_memory"].handler(
+        {"knowledge": [{"trigger_keywords": ["生日"], "content": "生日是3月1日"}]}
+    )
+    return result, tx
+
+
+async def test_commit_knowledge_passes_judge(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    side = FakeSide()
+    result, tx = await _commit(db, monkeypatch, side)
+    assert not result.get("is_error")
+    assert tx.payload is not None and len(tx.payload.knowledge) == 1
+    assert "当前所在地" in side.prompts[0]
+    assert "我生日是3月1日" in side.prompts[0]
+
+
+async def test_commit_knowledge_veto_leaves_trace(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, tx = await _commit(db, monkeypatch, FakeSide(conflict=True))
+    assert not result.get("is_error")
+    assert tx.payload is not None and tx.payload.knowledge == []
+    async with db.session() as s:
+        row = (await s.execute(select(decision))).mappings().one()
+    assert row["payload"]["lesson"] == "knowledge"
+    assert row["payload"]["name"] == "生日"

@@ -105,6 +105,20 @@ speech_patterns[], sample_dialogue[≥3]}` + 标签/格式化器 + `lore[]`，AD
 [issue #179](https://code.srcz.one/ProjectKuma/arise/issues/179)——落地后"问题不成立"这句话
 会从过头的断言变成有结构性支撑的事实，本节记录的是落地前的现状缺口。**
 
+## 更新（2026-12-10，重建版落地）：基线上测试、判官接入、来源角色限定
+
+- `SECURITY_BASELINE` 从 `runner/context.py` 抽到本 ADR 原落点 `persona/security_baseline.py`；
+  `assemble_context()`（本仓 `build_system_prompt`）仍把它拼在最前。
+- 新增 `tests/test_security.py`：直接断言常量表达了"不编造"约束、带上年龄/生日与情境例外，
+  并断言拼装位置在 persona 之前、judge 提示词携带该基线（不是只断言"被注入过"）。
+- 漂移守护 judge 的提示词固定携带 `SECURITY_BASELINE`，并新增 `fabricated` 判断维度（见
+  [ADR-0021](0021-persona-drift-guard.md) 2026-12-10 更新）——2026-08-21 记录的"判官从未
+  导入该常量"缺口关闭。
+- 来源角色限定随底物改写：重建版没有 Delta 管线，Knowledge 由 `commit_memory` 工具从前台
+  对话抽取，工具描述明确"只记用户说过或明确提供的内容，不要从你先前的回复里反向抽取"；
+  judge 的来源块也只放本批入站消息（assistant 发言不进来源）。assistant 自说自话被反抽为
+  Knowledge 的路径由此在指令层收口。
+
 ## 底物差异（本仓）
 
 - 固定基线文本置于自定义系统提示最前、零部署定制；SDK 的 62 字前言仍在其前，接受。

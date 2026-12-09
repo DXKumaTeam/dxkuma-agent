@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import UTC, datetime
 from typing import cast
 
@@ -42,12 +43,21 @@ def test_parse_rejects_garbage() -> None:
 
 
 class FakeReflector:
-    def __init__(self, lessons, conflict=False, fail_judge=False, fail_analyze=False):
+    def __init__(
+        self,
+        lessons,
+        conflict=False,
+        fail_judge=False,
+        fail_analyze=False,
+        fabricated=(),
+    ):
         self.lessons = lessons
-        self.conflict = conflict
+        self.veto = 0 if conflict else None
+        self.fabricated = set(fabricated)
         self.fail_judge = fail_judge
         self.fail_analyze = fail_analyze
         self.prompts = []
+        self.judged = []
 
     async def analyze(self, prompt: str) -> str:
         self.prompts.append(prompt)
@@ -56,9 +66,22 @@ class FakeReflector:
         return json.dumps({"lessons": self.lessons})
 
     async def judge(self, prompt: str) -> str:
+        self.judged.append(prompt)
         if self.fail_judge:
             raise RuntimeError("down")
-        return json.dumps({"conflict": self.conflict, "reason": "r"})
+        found = re.search(r"候选数：(\d+)", prompt)
+        assert found is not None
+        count = int(found.group(1))
+        rows = [
+            {
+                "index": i,
+                "conflict": i == self.veto,
+                "fabricated": i in self.fabricated,
+                "reason": "r",
+            }
+            for i in range(count)
+        ]
+        return json.dumps({"verdicts": rows})
 
 
 @pytest.fixture
@@ -95,16 +118,14 @@ def build(
 
 
 async def test_event_flow_writes_and_marks(env) -> None:
-    loop, _ = build(
-        env,
-        FakeReflector(
-            [
-                {"kind": "profile", "key": "称呼", "value": "老猫"},
-                {"kind": "skill", "name": "少@", "content": "少用@"},
-                {"kind": "offset", "delta": 0.1},
-            ]
-        ),
+    fake = FakeReflector(
+        [
+            {"kind": "profile", "key": "称呼", "value": "老猫"},
+            {"kind": "skill", "name": "少@", "content": "少用@"},
+            {"kind": "offset", "delta": 0.1},
+        ]
     )
+    loop, _ = build(env, fake)
     assert await loop.run_once() == 3
     db, drive, offsets = env
     async with db.session() as s:
@@ -112,29 +133,73 @@ async def test_event_flow_writes_and_marks(env) -> None:
         assert (await s.execute(select(skill.c.name))).scalar_one() == "少@"
     assert await offsets.get("c") == pytest.approx(0.1)
     assert await drive.unreflected() == []
+    assert len(fake.judged) == 1 and "候选数：2" in fake.judged[0]
+    assert "offset" not in fake.judged[0]
 
 
-async def test_conflict_vetoes(env) -> None:
+async def test_conflict_vetoes_and_offset_still_lands(env) -> None:
     loop, _dec = build(
-        env, FakeReflector([{"kind": "offset", "delta": 0.1}], conflict=True)
+        env,
+        FakeReflector(
+            [
+                {"kind": "profile", "key": "称呼", "value": "老猫"},
+                {"kind": "offset", "delta": 0.1},
+            ],
+            conflict=True,
+        ),
     )
-    assert await loop.run_once() == 0
+    assert await loop.run_once() == 1
     db, _, offsets = env
     async with db.session() as s:
         rows = [dict(r) for r in (await s.execute(select(decision))).mappings()]
     assert rows[0]["kind"] == "drift_veto" and "conflict" not in rows[0]["payload"]
-    assert await offsets.get("c") == 0.0
+    assert await offsets.get("c") == pytest.approx(0.1)
+
+
+async def test_veto_does_not_spill_to_other_candidates(env) -> None:
+    loop, _dec = build(
+        env,
+        FakeReflector(
+            [
+                {"kind": "profile", "key": "称呼", "value": "老猫"},
+                {"kind": "profile", "key": "年龄", "value": "3岁"},
+            ],
+            fabricated={1},
+        ),
+    )
+    assert await loop.run_once() == 1
+    db, _, _ = env
+    async with db.session() as s:
+        rows = [dict(r) for r in (await s.execute(select(decision))).mappings()]
+    assert len(rows) == 1 and rows[0]["payload"]["name"] == "年龄"
+
+
+async def test_offset_alone_skips_judge(env) -> None:
+    fake = FakeReflector([{"kind": "offset", "delta": 0.1}])
+    loop, _ = build(env, fake)
+    assert await loop.run_once() == 1
+    assert fake.judged == []
+    _, _, offsets = env
+    assert await offsets.get("c") == pytest.approx(0.1)
 
 
 async def test_judge_failure_is_fail_closed(env) -> None:
     loop, _dec = build(
-        env, FakeReflector([{"kind": "offset", "delta": 0.1}], fail_judge=True)
+        env,
+        FakeReflector(
+            [
+                {"kind": "profile", "key": "称呼", "value": "老猫"},
+                {"kind": "offset", "delta": 0.1},
+            ],
+            fail_judge=True,
+        ),
     )
-    assert await loop.run_once() == 0
-    db, _, _ = env
+    assert await loop.run_once() == 1
+    db, _, offsets = env
     async with db.session() as s:
         row = (await s.execute(select(decision))).mappings().one()
     assert row["payload"]["judge_failed"] is True
+    assert await offsets.get("c") == pytest.approx(0.1)
 
 
 async def test_analyze_failure_keeps_attempts(env) -> None:
@@ -151,9 +216,8 @@ async def test_analyze_failure_keeps_attempts(env) -> None:
 
 async def test_veto_and_judge_failure_exported_to_audit(env) -> None:
     audit = MemoryAudit()
-    loop, _dec = build(
-        env, FakeReflector([{"kind": "offset", "delta": 0.1}], conflict=True), audit
-    )
+    lesson = [{"kind": "profile", "key": "称呼", "value": "老猫"}]
+    loop, _dec = build(env, FakeReflector(lesson, conflict=True), audit)
     await loop.run_once()
     assert audit.rows[0]["kind"] == "drift_veto"
     assert audit.rows[0]["judge_failed"] is False
@@ -162,9 +226,7 @@ async def test_veto_and_judge_failure_exported_to_audit(env) -> None:
     _db, drive, _ = env
     aid = await drive.add_attempt("c", "r2", now=datetime.now(UTC))
     await drive.mark(aid, "fell_flat")
-    loop, _dec = build(
-        env, FakeReflector([{"kind": "offset", "delta": 0.1}], fail_judge=True), audit
-    )
+    loop, _dec = build(env, FakeReflector(lesson, fail_judge=True), audit)
     await loop.run_once()
     assert audit.rows[0]["kind"] == "drift_veto"
     assert audit.rows[0]["judge_failed"] is True

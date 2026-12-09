@@ -4,6 +4,13 @@ from __future__ import annotations
 
 import json
 
+_DRIFT_WORDS = {
+    "profile": "画像",
+    "skill": "技能",
+    "knowledge": "知识",
+    "sticker": "贴纸",
+}
+
 
 def _injected(payload: dict) -> str:
     parts = []
@@ -32,8 +39,10 @@ def explain(row: dict) -> str:
         parts.append(_injected(payload))
         return "".join(parts)
     if kind == "drift_veto":
+        lesson = str(payload.get("lesson"))
+        what = _DRIFT_WORDS.get(lesson, lesson)
         text = (
-            f"反思候选被否决：{payload.get('lesson')}/{payload.get('name')}，"
+            f"漂移守护否决{what}候选：{payload.get('name')}，"
             f"理由：{payload.get('reason') or '无'}。"
         )
         if payload.get("judge_failed"):

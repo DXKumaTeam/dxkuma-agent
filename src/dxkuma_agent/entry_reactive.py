@@ -241,6 +241,8 @@ async def _start() -> None:
         side_reflector,
         load_persona(Path(SETTINGS.persona_path) if SETTINGS.persona_path else None),
         cost=_cost,
+        decisions=_decisions,
+        audit=_audit,
         concurrency=SETTINGS.sticker_learn_concurrency,
         per_minute=SETTINGS.sticker_learn_per_minute,
         cap=SETTINGS.cost_cap_multimodal,
@@ -262,6 +264,8 @@ async def _start() -> None:
         interval_seconds=SETTINGS.cross_pull_interval_seconds,
         preemptible=SETTINGS.cross_pull_preemptible,
         cost=_cost,
+        decisions=_decisions,
+        audit=_audit,
         cap=SETTINGS.cost_cap_delegate,
         busy=lambda chat_id: (
             _service is not None and _service._dispatcher.busy(chat_id)

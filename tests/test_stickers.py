@@ -27,7 +27,9 @@ class Fake:
         return await self.analyze(prompt)
 
     async def judge(self, prompt: str) -> str:
-        return json.dumps({"conflict": self.conflict, "reason": "r"})
+        return json.dumps(
+            {"verdicts": [{"index": 0, "conflict": self.conflict, "reason": "r"}]}
+        )
 
 
 class Costs:
@@ -95,12 +97,21 @@ async def test_learn_dedupes_and_skips_when_off(store: SqlStickers) -> None:
     assert len(await store.all("c")) == 1
 
 
-async def test_conflict_vetoes(store: SqlStickers) -> None:
+async def test_conflict_vetoes_and_leaves_trace(store: SqlStickers) -> None:
+    from sqlalchemy import select
+
+    from dxkuma_agent.storage.decision import SqlDecisions
+    from dxkuma_agent.storage.tables import decision
+
     await store.set_enabled("c", True)
-    learner = StickerLearner(store, Fake(conflict=True), "猫娘")
+    decisions = SqlDecisions(store._db)
+    learner = StickerLearner(store, Fake(conflict=True), "猫娘", decisions=decisions)
     learner.submit("c", [StickerRef("u1")])
     await drain(learner)
     assert await store.all("c") == []
+    async with store._db.session() as s:
+        row = (await s.execute(select(decision))).mappings().one()
+    assert row["payload"]["lesson"] == "sticker" and row["payload"]["name"] == "u1"
 
 
 def test_render_media_lines() -> None:

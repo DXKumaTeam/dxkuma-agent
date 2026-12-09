@@ -146,6 +146,30 @@ issue #41 落地本 ADR 时，独立否决闸接了两处：反思闭环（issue
 
 **决定：现在实现，给judge加溯源/编造检测判断维度 + 批后累积复审能力，追踪于 [issue #179](https://code.srcz.one/ProjectKuma/arise/issues/179)。**
 
+## 更新（2026-12-10，重建版落地）：#179 两处判断维度缺口关闭 + 五处调用点统一留痕
+
+重建版此前只把 judge 当"矛盾检测"用，且 `#116` 的留痕只落在反思闭环——贴纸与跨平台拉取
+判否即静默丢弃，offset 也被顺带送判（ADR 明示不管辖）。本次按本 ADR 既有决策补齐：
+
+- **judge 提示词换形**：`judge_prompt(persona, candidates, known, provenance)` 整批渲染候选，
+  固定拼入 `SECURITY_BASELINE`（ADR-0022 第五条"不编造"即判断依据之一）、此前已落库的
+  已知事实、候选来源。逐条输出 `conflict`（与人设/已知事实矛盾）与 `fabricated`（核心身份
+  类事实无溯源；情境细节豁免）两项，任一成立即否决，缺项/依据不足按否决。
+- **批后累积复审**：同一批候选一次 judge 调用、互相可见（就是 design 的"批内一次"），
+  不再逐条各发一次，条数不随候选数膨胀，同时能看见批内互矛盾与累积偏离；逐条结局互不牵连。
+  `known` 还让 judge 能对照已落库事实，跨批的累积矛盾也能看到。
+- **offset 恢复不管辖**：只在非 offset 候选存在时才调 judge，offset 直接夹回
+  `[floor, ceiling]` 后落库，不会再被 judge 顺带拦掉。
+- **统一入口 `DriftGuard.screen`**（`reflection/drift.py`）：判断 + 非 pass 留痕收在一起，
+  五处调用点（反思 profile/skill、commit 的 Knowledge、习得贴纸、跨平台拉取）全部改走它；
+  贴纸与跨平台拉取此前静默丢弃，现在同样写 `drift_veto` 决策快照与 audit。`/why` 的人话
+  渲染补了知识/贴纸词表。
+- **Knowledge 接闸方式随底物改写**：重建版没有旧包的 Delta 压缩管线，Knowledge 由前台
+  `commit_memory` 工具产出，因此在 `tx.commit` 前、同一回合内整批送判，判否项从 payload
+  移除；全部候选被否、payload 因此为空时仍允许 commit 成功（`allow_empty`），避免模型在
+  同回合反复重试同一批候选。判断调用计 `reflection` 池。
+- 判断仍是独立一次调用、fail-closed、判断失败整批丢弃并逐条记 `judge_failed`。
+
 ## 底物差异（本仓）
 
 - judge 在落库前、用新鲜上下文；静态人格基线、fail-closed、管辖 profile/skill/Knowledge 不变。

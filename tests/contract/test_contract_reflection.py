@@ -25,11 +25,16 @@ async def test_reflector_returns_json_lessons() -> None:
     assert isinstance(data.get("lessons"), list)
 
 
-async def test_judge_returns_conflict_flag() -> None:
+async def test_judge_returns_verdict_rows() -> None:
     from dxkuma_agent.reflection.prompt import judge_prompt
 
     raw = await reflector().judge(
-        judge_prompt("猫娘，口癖喵，说话软", "profile", "语气", "像严肃大叔一样说话")
+        judge_prompt(
+            "猫娘，口癖喵，说话软", [("profile", "语气", "像严肃大叔一样说话")]
+        )
     )
     data = json.loads(raw.strip().removeprefix("```json").removesuffix("```").strip())
-    assert isinstance(data.get("conflict"), bool)
+    rows = data.get("verdicts")
+    assert isinstance(rows, list) and rows
+    assert isinstance(rows[0].get("conflict"), bool)
+    assert isinstance(rows[0].get("fabricated"), bool)

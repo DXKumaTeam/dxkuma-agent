@@ -10,6 +10,7 @@ from typing import Protocol
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.write import write_profile
+from dxkuma_agent.reflection.drift import Candidate, DriftGuard
 from dxkuma_agent.reflection.parse import strip_fence
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.memory_read import FactRow
@@ -48,6 +49,8 @@ class Puller:
         interval_seconds: float = 86400.0,
         preemptible: bool = True,
         cost=None,
+        decisions=None,
+        audit=None,
         cap: int = 0,
         busy=None,
     ) -> None:
@@ -55,8 +58,14 @@ class Puller:
         self._store = store
         self._memory = memory
         self._run = run
-        self._reflector = reflector
-        self._persona = persona
+        self._guard = DriftGuard(
+            reflector,
+            persona,
+            decisions=decisions,
+            audit=audit,
+            cost=cost,
+            pool="delegate",
+        )
         self._interval = interval_seconds
         self.preemptible = preemptible
         self._tasks: dict[str, asyncio.Task] = {}
@@ -136,30 +145,31 @@ class Puller:
             raise
         except Exception:
             return
-        await asyncio.shield(self._persist(chat, user_id, facts))
+        await asyncio.shield(self._persist(chat, user_id, facts, hints))
 
-    async def _persist(self, chat: ChatKey, user_id: str, facts: list) -> None:
+    async def _persist(
+        self, chat: ChatKey, user_id: str, facts: list, hints: str
+    ) -> None:
+        picked = []
         for fact in facts[:5]:
             key = str(fact.get("key", "")).strip()
             value = str(fact.get("value", "")).strip()
-            if not key or not value:
-                continue
-            try:
-                raw = await self._reflector.judge(
-                    f"人设：{self._persona}\n候选画像 {key}: {value}\n"
-                    '是否冲突？只输出 {"conflict": bool, "reason": "..."}'
-                )
-                if self._cost is not None and getattr(raw, "tokens", 0):
-                    await self._cost.add(
-                        "delegate",
-                        amount=0.0,
-                        tokens=getattr(raw, "tokens", 0),
-                        chat_id=str(chat),
-                    )
-                verdict = json.loads(strip_fence(raw))
-            except Exception:
-                continue
-            if verdict.get("conflict"):
+            if key and value:
+                picked.append((key, value))
+        known = [
+            f"{p.key}: {p.value}"
+            for p in await self._memory.profiles(
+                [user_id], chat, user_id, threshold=0.0, half_life_seconds=86400 * 30
+            )
+        ]
+        allowed = await self._guard.screen(
+            str(chat),
+            [Candidate("profile", key, value) for key, value in picked],
+            known=known,
+            provenance=f"其他平台公开资料（{hints}）",
+        )
+        for (key, value), ok in zip(picked, allowed, strict=True):
+            if not ok:
                 continue
             await write_profile(
                 self._db,

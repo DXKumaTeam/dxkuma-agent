@@ -37,6 +37,7 @@ class FactEntry:
     value: str
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     resolved_subject: str | None = None
+    speaker_id: str | None = None
     confidence: float = 1.0
     sensitivity: Sensitivity = Sensitivity.NORMAL
     category: str | None = None

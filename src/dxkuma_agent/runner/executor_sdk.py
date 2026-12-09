@@ -794,6 +794,13 @@ class SdkRoundExecutor:
                                     "type": ["string", "null"],
                                     "description": "user_id 只为 null 时才用",
                                 },
+                                "speaker_id": {
+                                    "type": ["string", "null"],
+                                    "description": (
+                                        "说出这条事实的 user_id；谈第三方隐私"
+                                        "必须填说话人，否则信任加分记错人"
+                                    ),
+                                },
                                 "key": {"type": "string"},
                                 "value": {"type": "string"},
                                 "confidence": {"type": "number"},

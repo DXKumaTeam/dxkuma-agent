@@ -83,6 +83,7 @@ def parse_payload(
                 key=str(f.get("key", "")),
                 value=str(f.get("value", "")),
                 resolved_subject=f.get("resolved_subject") or fallback,
+                speaker_id=f.get("speaker_id"),
                 confidence=float(f.get("confidence", 1.0)),
                 importance=int(f.get("importance", 5)),
                 sensitivity=_sens(f.get("sensitivity")),

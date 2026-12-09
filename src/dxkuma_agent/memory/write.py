@@ -230,15 +230,14 @@ async def _merge_knowledge(s, chat_id: str, k: KnowledgeEntry, *, round_id: str)
     return 1
 
 
-async def _axes(s, user_id: str, *, sensitive: bool) -> None:
+async def _axes_row(s, user_id: str):
     ins = _insert(s, axes_t)
-    today = date.today()
     await s.execute(
         ins.values(
             persona=PERSONA, user_id=user_id, updated_at=datetime.now(UTC)
         ).on_conflict_do_nothing(index_elements=[axes_t.c.persona, axes_t.c.user_id])
     )
-    row = (
+    return (
         (
             await s.execute(
                 select(axes_t).where(
@@ -249,21 +248,33 @@ async def _axes(s, user_id: str, *, sensitive: bool) -> None:
         .mappings()
         .one()
     )
+
+
+async def _axes(s, user_id: str) -> None:
+    """familiarity 按自然日边际递减增长。"""
+    row = await _axes_row(s, user_id)
+    today = date.today()
     last = row["last_familiarity_date"]
     count = row["familiarity_day_count"] if last == today else 0
-    delta = 0.05 * (0.5**count)
-    values: dict = {
-        "familiarity": min(1.0, row["familiarity"] + delta),
-        "last_familiarity_date": today,
-        "familiarity_day_count": count + 1,
-        "updated_at": datetime.now(UTC),
-    }
-    if sensitive:
-        values["trust"] = min(1.0, row["trust"] + 0.02)
     await s.execute(
         axes_t.update()
         .where(axes_t.c.persona == PERSONA, axes_t.c.user_id == user_id)
-        .values(**values)
+        .values(
+            familiarity=min(1.0, row["familiarity"] + 0.05 * (0.5**count)),
+            last_familiarity_date=today,
+            familiarity_day_count=count + 1,
+            updated_at=datetime.now(UTC),
+        )
+    )
+
+
+async def _trust(s, user_id: str) -> None:
+    """信任加分记给做出披露的说话人，不记给被谈论者（ADR-0008 issue #181）。"""
+    row = await _axes_row(s, user_id)
+    await s.execute(
+        axes_t.update()
+        .where(axes_t.c.persona == PERSONA, axes_t.c.user_id == user_id)
+        .values(trust=min(1.0, row["trust"] + 0.02), updated_at=datetime.now(UTC))
     )
 
 
@@ -434,7 +445,8 @@ async def write_commit(
             report.facts += 1
             touched.add(user_id)
             if sens == Sensitivity.SENSITIVE.value:
-                await _axes(s, user_id, sensitive=True)
+                await _axes(s, user_id)
+                await _trust(s, _resolve(f.speaker_id) or user_id)
             if _norm(f.key).casefold() in ALIAS_KEYS:
                 if await _alias(
                     s,
@@ -525,7 +537,7 @@ async def write_commit(
                     round_id=round_id,
                 ):
                     report.aliases += 1
-            await _axes(s, user_id, sensitive=False)
+            await _axes(s, user_id)
 
         for act in payload.actions:
             await s.execute(
@@ -557,7 +569,7 @@ async def write_commit(
         for sp in payload.speaker_polarity:
             if not _resolve(sp.user_id):
                 continue
-            await _axes(s, sp.user_id, sensitive=False)
+            await _axes(s, sp.user_id)
             await s.execute(
                 axes_t.update()
                 .where(axes_t.c.persona == PERSONA, axes_t.c.user_id == sp.user_id)
@@ -567,7 +579,7 @@ async def write_commit(
         for sc in payload.speaker_conflict:
             if not _resolve(sc.user_id):
                 continue
-            await _axes(s, sc.user_id, sensitive=False)
+            await _axes(s, sc.user_id)
             await s.execute(
                 axes_t.update()
                 .where(axes_t.c.persona == PERSONA, axes_t.c.user_id == sc.user_id)

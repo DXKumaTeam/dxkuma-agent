@@ -150,6 +150,31 @@ async def test_familiarity_daily_bucket_and_trust(db: Database) -> None:
     assert row["trust"] == pytest.approx(0.02)
 
 
+async def test_trust_credits_speaker_not_subject(db: Database) -> None:
+    await write_commit(
+        db,
+        CommitPayload(
+            facts=[
+                FactEntry(
+                    user_id="u2",
+                    speaker_id="u1",
+                    key="病情",
+                    value="感冒",
+                    sensitivity=Sensitivity.SENSITIVE,
+                )
+            ]
+        ),
+        "test:group:g",
+    )
+    async with db.session() as s:
+        rows = {
+            r["user_id"]: dict(r) for r in (await s.execute(select(axes_t))).mappings()
+        }
+    assert rows["u1"]["trust"] == pytest.approx(0.02)
+    assert rows["u2"]["trust"] == 0.0
+    assert rows["u2"]["familiarity"] == pytest.approx(0.05)
+
+
 async def test_affinity_and_tension_clamped(db: Database) -> None:
     await write_commit(
         db,

@@ -5,6 +5,17 @@ from __future__ import annotations
 import json
 
 
+def _injected(payload: dict) -> str:
+    parts = []
+    intents = payload.get("intents") or []
+    recalled = payload.get("recalled_ids") or []
+    if intents:
+        parts.append(f"命中未决意图 {', '.join(map(str, intents))}。")
+    if recalled:
+        parts.append(f"注入记忆 {', '.join(map(str, recalled))}。")
+    return "".join(parts)
+
+
 def explain(row: dict) -> str:
     payload = row.get("payload") or {}
     kind = row.get("kind")
@@ -18,6 +29,7 @@ def explain(row: dict) -> str:
             parts.append(f"回应了：{', '.join(map(str, addressed))}。")
         if skipped:
             parts.append(f"跳过：{', '.join(map(str, skipped))}。")
+        parts.append(_injected(payload))
         return "".join(parts)
     if kind == "drift_veto":
         text = (
@@ -49,5 +61,7 @@ def explain(row: dict) -> str:
             f"情感态 valence={affect.get('valence')} energy={affect.get('energy')} "
             f"dominance={affect.get('dominance')}。"
         ),
+        f"预算余量 {payload.get('budget_remaining')}。",
+        _injected(payload),
     ]
-    return " ".join(lines)
+    return " ".join(x for x in lines if x)

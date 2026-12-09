@@ -38,9 +38,10 @@
   先撤销；作业到点以 `periodic/slow_interrupt` 再走统一门，记录 `trigger_path`，走不到
   `dispatcher` 忙时留待下轮。窗口/概率随 energy 缩短/升高。
 - 冷启动：`unlock < 0.25` 时快照挂声明性提示、召回不注入、`search_memory` 不注册；
-  `unlock < 0.4` 时关系/边不注入、`lookup_relation` 不注册。
-- 决策快照：门控结果（kind/path/affect/unlock/score/threshold/verdict）与回合结果
-  （addressed/skipped/sends）写 `decision`；敏感覆盖判定复用 `quote_message_id`，无 quote 退化整批。
+  `unlock < 0.4` 时关系/边不注入；`lookup_relation` 恒注册（ADR-0008，不受解锁门控）。
+- 决策快照：门控结果（kind/path/affect/unlock/score/threshold/verdict/预算余量）与回合结果
+  （addressed/skipped/sends/注入条目/命中意图）写 `decision`；敏感覆盖判定复用
+  `quote_message_id`，无 quote 退化整批。
 - 迁移 0003 为条件式加列/建表；0002 降级在重建 alias 唯一约束前去重旧跨 scope 同名行。
 
 ## 未完成

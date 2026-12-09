@@ -57,7 +57,9 @@ def render_batch(events: list[InboundEvent]) -> str:
     for e in events:
         text = e.text or "".join(_segment(s) for s in e.segments)
         quote = f"（引用 {e.reply_to}）" if e.reply_to else ""
-        lines.append(f"- {e.sender_name}({e.sender_id}){quote}: {text}")
+        lines.append(
+            f"- {e.sender_name}({e.sender_id})（id={e.message_id}）{quote}: {text}"
+        )
         for media in media_lines(e.segments):
             lines.append(f"  {media}")
     return "\n".join(lines)

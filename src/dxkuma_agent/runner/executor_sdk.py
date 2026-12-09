@@ -21,9 +21,10 @@ from claude_agent_sdk import (
     tool,
 )
 
-from dxkuma_agent.domain import ChatKey, InboundEvent
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.commit import Sensitivity
 from dxkuma_agent.memory.commit_parse import parse_payload
+from dxkuma_agent.memory.embedding import embed_meter
 from dxkuma_agent.memory.media import route
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.trigger import sanitize_query
@@ -42,6 +43,8 @@ from dxkuma_agent.storage.memory_read import SqlMemory
 from dxkuma_agent.tools.port import ToolRegistry, wrap_tool
 
 MCP_SERVER = "agent"
+# 主回合需要的原生工具（ADR-0035 的 cwd/沙盒只有带文件工具才有意义）。
+MAIN_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch"]
 logger = logging.getLogger(__name__)
 
 
@@ -51,6 +54,12 @@ def tool_context(trigger: TriggerKind) -> str:
     if trigger is TriggerKind.CALLBACK:
         return "background"
     return "reactive"
+
+
+class EconomicHook(Protocol):
+    """外部计费钩子（可选，存在与否即信号）；崩溃不回滚，同已发消息。"""
+
+    async def charge(self, chat_id: str, *, reason: str, amount: int) -> None: ...
 
 
 class ReplySender(Protocol):
@@ -97,13 +106,15 @@ class SdkRoundExecutor:
         search_pool: int = 20,
         search_chars: int = 200,
         db: Any = None,
+        chat_settings: Any = None,
         recall_unlock_threshold: float = 0.25,
-        relations_unlock_threshold: float = 0.4,
         delegator: Any = None,
         stickers: Any = None,
         tts: Any = None,
         speech: SpeechFormatter | None = None,
         tts_cap: int = 0,
+        embedding_cap: int = 0,
+        multimodal_cap: int = 0,
         audit: Any = None,
         media_kinds: set[str] | None = None,
         fallback_model: str | None = None,
@@ -127,12 +138,14 @@ class SdkRoundExecutor:
         tool_timeout_seconds: float = 30.0,
         workspace_root: str | None = None,
         tags: Any = None,
+        economic_hook: EconomicHook | None = None,
     ) -> None:
         self._sender_for = sender_for
         self._cc_bin = cc_bin
         self._model = model
         self._wall = wall_seconds
         self._max_turns = max_turns
+        self._persona_path = persona_path
         self._persona = load_persona(persona_path)
         self._sandbox: SandboxSettings | None = cast("SandboxSettings | None", sandbox)
         self._memory = memory
@@ -142,13 +155,15 @@ class SdkRoundExecutor:
         self._search_pool = search_pool
         self._search_chars = search_chars
         self._db = db
+        self._chat_settings = chat_settings
         self._recall_unlock = recall_unlock_threshold
-        self._relations_unlock = relations_unlock_threshold
         self._delegator = delegator
         self._stickers = stickers
         self._tts = tts
         self._speech = speech or SpeechFormatter()
         self._tts_cap = tts_cap
+        self._embedding_cap = embedding_cap
+        self._multimodal_cap = multimodal_cap
         self._audit = audit
         self._media_kinds = media_kinds or set()
         self._fallback_model = fallback_model
@@ -174,6 +189,7 @@ class SdkRoundExecutor:
         self._tool_timeout = tool_timeout_seconds
         self._workspace_root = workspace_root
         self._tags = tags
+        self._economic_hook = economic_hook
 
     async def execute(
         self,
@@ -725,6 +741,10 @@ class SdkRoundExecutor:
                                     "enum": ["normal", "sensitive"],
                                     "description": "不确定是否敏感时填 sensitive",
                                 },
+                                "category": {
+                                    "type": "string",
+                                    "description": "敏感类目（填了即敏感）",
+                                },
                                 "mood": {
                                     "type": "array",
                                     "items": {"type": "number"},
@@ -757,6 +777,10 @@ class SdkRoundExecutor:
                                     "type": "string",
                                     "enum": ["normal", "sensitive"],
                                 },
+                                "category": {
+                                    "type": "string",
+                                    "description": "敏感类目（填了即敏感）",
+                                },
                             },
                             "required": ["key", "value"],
                         },
@@ -779,6 +803,14 @@ class SdkRoundExecutor:
                                 "affinity": {"type": "number"},
                                 "tension": {"type": "number"},
                                 "knowing": {"type": "boolean"},
+                                "sensitivity": {
+                                    "type": "string",
+                                    "enum": ["normal", "sensitive"],
+                                },
+                                "category": {
+                                    "type": "string",
+                                    "description": "敏感类目（填了即敏感）",
+                                },
                                 "evidence": {"type": "string"},
                             },
                         },
@@ -801,6 +833,10 @@ class SdkRoundExecutor:
                                 "sensitivity": {
                                     "type": "string",
                                     "enum": ["normal", "sensitive"],
+                                },
+                                "category": {
+                                    "type": "string",
+                                    "description": "敏感类目（填了即敏感）",
                                 },
                                 "date": {
                                     "type": ["string", "null"],
@@ -921,33 +957,51 @@ class SdkRoundExecutor:
             query = sanitize_query(str(args.get("query", "")), self._search_chars)
             if not query:
                 return fail("query 不能为空")
-            try:
-                vector = (await self._embedder.embed([query]))[0]
-                hits = await self._memory.recall(
+            if await self._over("embedding", self._embedding_cap):
+                rows = await self._memory.search_text(
                     events[-1].chat,
                     events[-1].sender_id,
-                    vector,
-                    limit=self._search_pool,
+                    query,
                     pool=self._search_pool,
-                    weights=self._weights,
                 )
-            except Exception:
-                return fail("记忆检索暂时不可用")
-            return ok(
-                json.dumps(
+                hits = [
                     {
-                        "hits": [
-                            {
-                                "content": h.description,
-                                "time": h.occurred_at.isoformat(),
-                                "importance": h.importance,
-                            }
-                            for h in hits
-                        ]
-                    },
-                    ensure_ascii=False,
-                )
-            )
+                        "content": r["description"],
+                        "time": r["occurred_at"].isoformat(),
+                        "importance": 0,
+                    }
+                    for r in rows
+                ]
+            else:
+                try:
+                    with embed_meter() as meter:
+                        vector = (await self._embedder.embed([query]))[0]
+                    if meter[0] and self._cost is not None:
+                        await self._cost.add(
+                            "embedding",
+                            amount=0.0,
+                            tokens=meter[0],
+                            chat_id=str(events[-1].chat),
+                        )
+                    recalled = await self._memory.recall(
+                        events[-1].chat,
+                        events[-1].sender_id,
+                        vector,
+                        limit=self._search_pool,
+                        pool=self._search_pool,
+                        weights=self._weights,
+                    )
+                except Exception:
+                    return fail("记忆检索暂时不可用")
+                hits = [
+                    {
+                        "content": h.description,
+                        "time": h.occurred_at.isoformat(),
+                        "importance": h.importance,
+                    }
+                    for h in recalled
+                ]
+            return ok(json.dumps({"hits": hits}, ensure_ascii=False))
 
         @tool(
             "update_profile",
@@ -1005,11 +1059,14 @@ class SdkRoundExecutor:
             if user_id == events[-1].sender_id:
                 return fail("不能查聊天对象自己")
             edges = await self._memory.edges_for(user_id)
+            chat = events[-1].chat
+            actor = events[-1].sender_id
             visible = [
                 {"label": e["label"] or "认识", "knowing": e["knowing"]}
                 for e in edges
                 if e["sensitivity"] != "sensitive"
-                or e["source_ctx"] == str(events[-1].chat)
+                or e["source_ctx"] == str(chat)
+                or (chat.scope is Scope.PRIVATE and actor in (e["user_a"], e["user_b"]))
             ]
             return ok(json.dumps({"edges": visible}, ensure_ascii=False))
 
@@ -1166,6 +1223,13 @@ class SdkRoundExecutor:
                 await self._cost.add(
                     "tts", amount=0.0, tokens=chars, chat_id=str(events[0].chat)
                 )
+            if self._economic_hook is not None:
+                try:
+                    await self._economic_hook.charge(
+                        str(events[0].chat), reason="tts", amount=chars
+                    )
+                except Exception as exc:
+                    logger.warning("economic hook 失败：%s", exc)
             if self._audit is not None:
                 await self._audit.write(
                     "tts_sent",
@@ -1189,6 +1253,7 @@ class SdkRoundExecutor:
         allowed = [
             f"mcp__{MCP_SERVER}__reply",
             f"mcp__{MCP_SERVER}__commit_memory",
+            *MAIN_TOOLS,
         ]
         if react_send is not None:
             tools.append(react)
@@ -1216,7 +1281,8 @@ class SdkRoundExecutor:
         if self._drive is not None:
             tools.append(note_pending_intent)
             allowed.append(f"mcp__{MCP_SERVER}__note_pending_intent")
-        if self._memory is not None and unlock >= self._relations_unlock:
+        if self._memory is not None:
+            # ADR-0008：恒可见，不随渐进解锁门控。
             tools.append(lookup_relation)
             allowed.append(f"mcp__{MCP_SERVER}__lookup_relation")
         if self._db is not None:
@@ -1246,8 +1312,15 @@ class SdkRoundExecutor:
             allowed.append(f"mcp__{MCP_SERVER}__search_memory")
 
         if self._tool_registry is not None:
+            disabled = (
+                await self._chat_settings.disabled_tools(str(events[-1].chat))
+                if self._chat_settings is not None
+                else set()
+            )
             builtin = {cast("Any", fn).name for fn in tools}
             for defn in self._tool_registry.for_context(tool_context(round.trigger)):
+                if defn.name in disabled:
+                    continue
                 if defn.name in builtin:
                     logger.warning("外部工具名与内置冲突，跳过：%s", defn.name)
                     continue
@@ -1297,7 +1370,12 @@ class SdkRoundExecutor:
         stop_hook: HookCallback = stop
         media = [m for e in events for m in e.media]
         native, describe, placeholder = route(media, self._media_kinds, self._fallbacks)
+        if describe and await self._over("multimodal", self._multimodal_cap):
+            placeholder.extend(item for item, _ in describe)
+            describe = []
         model = self._model
+        if self._chat_settings is not None:
+            model = await self._chat_settings.model(str(events[-1].chat)) or model
 
         def blocks(prompt_text: str) -> list[dict[str, Any]]:
             items: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
@@ -1328,7 +1406,7 @@ class SdkRoundExecutor:
             cli_path=self._cc_bin,
             setting_sources=[],
             system_prompt=build_system_prompt(self._persona, failure_note=note),
-            tools=[],
+            tools=MAIN_TOOLS,
             allowed_tools=allowed,
             mcp_servers=cast("dict[str, Any]", servers),
             permission_mode="auto",
@@ -1414,6 +1492,12 @@ class SdkRoundExecutor:
         if dirty:
             await tx.degrade("no_commit")
 
+    def reload_persona(self) -> None:
+        self._persona = load_persona(self._persona_path)
+
+    async def _over(self, pool: str, cap: int) -> bool:
+        return cap > 0 and self._cost is not None and await self._cost.over(pool, cap)
+
     async def _skill_candidates(self, query: str) -> tuple[list[tuple[str, str]], bool]:
         """返回 (候选, 是否向量检索)。失败或无 query 退回字面。"""
         if not query:
@@ -1423,9 +1507,17 @@ class SdkRoundExecutor:
                 else [],
                 False,
             )
-        if self._embedder is not None and self._vectors is not None:
+        if (
+            self._embedder is not None
+            and self._vectors is not None
+            and self._skills is not None
+            and not await self._over("embedding", self._embedding_cap)
+        ):
             try:
-                vector = (await self._embedder.embed([query]))[0]
+                with embed_meter() as meter:
+                    vector = (await self._embedder.embed([query]))[0]
+                if meter[0] and self._cost is not None:
+                    await self._cost.add("embedding", amount=0.0, tokens=meter[0])
                 hits = await self._vectors.search(
                     self._skill_collection, vector, limit=self._skill_limit
                 )

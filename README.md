@@ -77,7 +77,8 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
 - 日期临近触发：`DXKUMA_KNOWLEDGE_DATE_WINDOW_DAYS`（默认 3，0 关闭）；Knowledge/lore
   的 `date` 落在 ±窗口内即注入触发块，不驱动情感态（ADR-0015）
 - 自检：`/diagnose`（仅监护人）只读展示健康探针（含技能索引缺失/陈旧、旧模型未重嵌行）；`/diagnose model` 探主模型三态；`/diagnose digest` 回看每日触发摘要（本地 `DXKUMA_HEALTH_DIGEST_HOUR` 后写一条，每天最多一次、无触发不写）；`DXKUMA_HEALTH` JSON 覆盖积压天数/阈值。
-- 成本：`/cost`（私聊）汇总六池与 prompt cache 读/写/命中率；缓存只观测不改熔断。
+- 运行时覆盖：`/setmodel <模型名|default>`（per-chat，成功时提醒多模态静态声明的局限）、`/settool <外部工具名> on|off`（per-chat，只管外部工具）、`/reloadprompt`（重读人格文件，下回合生效）；群内限群管/群主，私聊限监护人。
+- 成本：`/cost`（私聊）汇总七池与 prompt cache 读/写/命中率；缓存只观测不改熔断。
 - 多模态：底物只支持文本与图像，语音/视频恒走文本占位；`DXKUMA_MODEL_MEDIA_KINDS`
   （主模型原生 kind，实际只认 image）、`DXKUMA_MULTIMODAL_FALLBACKS`
   （JSON 有序 `[{model,kinds}]`，逐条描述兜底，同样仅 image）；旧 `DXKUMA_MULTIMODAL_MODEL` /

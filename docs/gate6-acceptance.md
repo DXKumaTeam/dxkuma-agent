@@ -36,6 +36,9 @@
   平台是否真的提供沙盒仍由 SDK 在回合内报错（Windows 即如此）。
 - 会话工作目录（ADR-0035）：每 chat 一个 `data/workspaces/<sha256>` 作为 cwd，沙盒写入边界
   跟随该目录；`/forget` 删除、30 天 prune，`DXKUMA_WORKSPACE_ISOLATION=0` 回退进程 cwd。
+- `/setmodel <模型名|default>`（per-chat 持久覆盖，成功提醒多模态静态声明）、`/settool
+  <外部工具名> on|off`（per-chat 禁用集，core 工具不受影响）、`/reloadprompt`（重读人格，
+  下回合生效）落地；群内限群管/群主、私聊限监护人，均写审计。
 - `/diagnose model` 另探主模型三态（`up`/`down`/`skipped`，15s 超时，写 `model_probe` 审计）。
 - `/audit` 只私聊、只读、按时间倒序；payload 截 120 字；可按 `chat=`/`kind=` 过滤，
   `export` 把同样过滤结果写成 JSONL 到本地目录；审计仍 30 天清理、绝不进模型上下文。
@@ -100,3 +103,16 @@
   未配模型 skipped、异常/超时 down、收到消息流 up；仅监护人。
 - 覆盖：`tests/test_model_probe.py`（skipped/down）、
   `tests/contract/test_contract_probe.py::test_main_model_up`。
+
+## 复核（2026-12-09，全仓审查修复）
+
+- 补齐 ADR-0010 issue #80 三条运行时管理命令：`/setmodel`、`/settool`、`/reloadprompt`；
+  新增 `chat_setting` 表（迁移 0023）持久化 per-chat 模型与外部工具禁用集，executor 按 chat
+  读取；`/settool` 只过滤 ToolRegistry 外部工具，builtin 与 core 工具不受影响。
+- 关系边补 `sensitivity`/`category` 落库与 schema（类目硬覆盖）；注入过滤 `knowing=false`；
+  `lookup_relation` 改为恒注册并与注入共用同一可见性 gate（含私聊知情者例外）。
+- 决策快照补预算余量、命中意图、召回/归档注入标识（proceed 行与 outcome 行都记），`/why`
+  相应渲染；主回合启用 builtin 工具，cwd/沙盒恢复有效（ADR-0035 边界）。
+- 覆盖：`tests/test_entry.py`（三条命令）、`tests/test_executor_relations.py`（恒注册/模型
+  覆盖/builtin/经济钩子）、`tests/test_service.py`（knowing/gate 注入、快照字段）、
+  `tests/test_write.py`（类目硬覆盖）、`tests/test_explain.py`（渲染）。

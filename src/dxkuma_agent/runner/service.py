@@ -8,7 +8,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -61,6 +61,13 @@ from dxkuma_agent.storage.schedule import SqlSchedule
 from dxkuma_agent.storage.slow_interrupt import SqlSlowInterrupt
 from dxkuma_agent.storage.status import SqlTyping
 from dxkuma_agent.storage.tables import event as event_t
+
+
+@dataclass(slots=True)
+class _Injected:
+    recalled: list[str] = field(default_factory=list)
+    archived: list[str] = field(default_factory=list)
+    intents: list[str] = field(default_factory=list)
 
 
 class RoundExecutor(Protocol):
@@ -220,10 +227,11 @@ class RoundService:
         *,
         unlock: float,
         affect: AffectState,
-    ) -> str:
+    ) -> tuple[str, _Injected]:
         memory = self._memory
         if memory is None:
-            return ""
+            return "", _Injected()
+        meta = _Injected()
         senders = list(dict.fromkeys(e.sender_id for e in batch.events))
         show_relations = unlock >= self._relations_unlock
         now = datetime.now(UTC)
@@ -252,11 +260,14 @@ class RoundService:
                 [
                     e
                     for e in await memory.edges(senders, limit=40)
-                    if e["sensitivity"] != "sensitive"
-                    or e["source_ctx"] == str(chat)
-                    or (
-                        chat.scope is Scope.PRIVATE
-                        and actor_id in (e["user_a"], e["user_b"])
+                    if e["knowing"]
+                    and (
+                        e["sensitivity"] != "sensitive"
+                        or e["source_ctx"] == str(chat)
+                        or (
+                            chat.scope is Scope.PRIVATE
+                            and actor_id in (e["user_a"], e["user_b"])
+                        )
                     )
                 ][:10]
                 if show_relations
@@ -288,11 +299,23 @@ class RoundService:
             limit=self._knowledge_limit,
             window_days=self._knowledge_date_window,
         )
-        if self._embedder and recall_unlocked(unlock, self._recall_unlock):
+        if (
+            self._embedder
+            and recall_unlocked(unlock, self._recall_unlock)
+            and not await self._embed_over()
+        ):
             try:
                 query = "\n".join(e.text or "" for e in batch.events[-3:])[:400]
                 if query.strip():
-                    vector = (await self._embedder.embed([query]))[0]
+                    with embed_meter() as meter:
+                        vector = (await self._embedder.embed([query]))[0]
+                    if meter[0] and self._cost is not None:
+                        await self._cost.add(
+                            "embedding",
+                            amount=0.0,
+                            tokens=meter[0],
+                            chat_id=str(chat),
+                        )
                     data.recalled = await memory.recall(
                         chat,
                         actor_id,
@@ -315,7 +338,9 @@ class RoundService:
                 await self._audit.write(
                     "recall_failed", chat_id=str(chat), error=type(exc).__name__
                 )
-        return render_snapshot(data, self._snapshot_chars)
+        meta.recalled = [r.id for r in data.recalled]
+        meta.archived = [a.id for a in data.archived]
+        return render_snapshot(data, self._snapshot_chars), meta
 
     async def _assemble_light(
         self,
@@ -487,10 +512,16 @@ class RoundService:
             energy_boost=boost,
         )
 
+    async def _embed_over(self) -> bool:
+        return self._cost is not None and await self._cost.over(
+            "embedding", self._caps.get("embedding", 0)
+        )
+
     async def _cost_allow(self, pool: str, chat: ChatKey, path: TriggerPath) -> bool:
         if self._cost is None:
             return True
-        if await self._cost.over(pool, self._caps.get(pool, 0)):
+        # reply 池超预算只标记、不停（ADR-0010 protected 态）。
+        if pool != "reply" and await self._cost.over(pool, self._caps.get(pool, 0)):
             await self._audit.write(
                 "cost_rejected", chat_id=str(chat), pool=pool, path=path.value
             )
@@ -585,7 +616,7 @@ class RoundService:
         *,
         unlock: float,
         affect: AffectState,
-    ) -> Verdict:
+    ) -> tuple[Verdict, str | None, float | None]:
         assert self._presence is not None
         fam = 0.0
         if self._memory and actor:
@@ -603,7 +634,7 @@ class RoundService:
             TriggerPath.SLOW_INTERRUPT,
             TriggerPath.ENVIRONMENT_SIGNAL,
         )
-        verdict, _ = await evaluate(
+        verdict, _, remaining = await evaluate(
             g,
             presence=self._presence,
             capacity=(
@@ -613,8 +644,9 @@ class RoundService:
             floor_scale=self._unlock_floor_scale,
             pool="interrupt" if interrupt else "default",
         )
+        decision_id: str | None = None
         if self._decisions:
-            await self._decisions.write(
+            decision_id = await self._decisions.write(
                 str(chat),
                 kind="silent" if verdict is not Verdict.PROCEED else "proceed",
                 trigger_path=path.value,
@@ -632,9 +664,10 @@ class RoundService:
                     "score": level1_score(g),
                     "threshold": round(threshold(g), 4),
                     "verdict": verdict.value,
+                    "budget_remaining": remaining,
                 },
             )
-        return verdict
+        return verdict, decision_id, remaining
 
     async def _run(
         self,
@@ -669,8 +702,10 @@ class RoundService:
                 affect, energy=min(1.0, max(-1.0, affect.energy + energy_boost))
             )
         pool = "proactive" if kind is GateKind.PERIODIC else "reply"
+        decision_id: str | None = None
+        budget_remaining: float | None = None
         if self._presence and kind is not None:
-            verdict = await self._gate(
+            verdict, decision_id, budget_remaining = await self._gate(
                 chat, actor, kind, path, unlock=unlock, affect=affect
             )
             if verdict is not Verdict.PROCEED:
@@ -686,7 +721,7 @@ class RoundService:
             if not await self._cost_allow(pool, chat, path):
                 return False
             if self._decisions:
-                await self._decisions.write(
+                decision_id = await self._decisions.write(
                     str(chat),
                     kind="proceed",
                     trigger_path=path.value,
@@ -732,13 +767,24 @@ class RoundService:
         await tx.ack()
         rnd.start(self._wall_seconds)
         note = await self._note_for(batch.chat_id) if self._note_for else None
-        preamble = (
-            await self._assemble_light(
+        if light:
+            preamble = await self._assemble_light(
                 chat, actor, unlock=unlock, affect=affect, intents=intents
             )
-            if light
-            else await self._assemble(batch, chat, actor, unlock=unlock, affect=affect)
-        )
+            injected = _Injected(intents=[str(i["id"]) for i in intents or []])
+        else:
+            preamble, injected = await self._assemble(
+                batch, chat, actor, unlock=unlock, affect=affect
+            )
+        if decision_id is not None and self._decisions is not None:
+            await self._decisions.merge_payload(
+                decision_id,
+                {
+                    "intents": injected.intents,
+                    "recalled_ids": injected.recalled,
+                    "archived_ids": injected.archived,
+                },
+            )
         if extra:
             preamble = preamble + "\n\n" + extra if preamble else extra
         pipeline.enter(Phase.SDK)
@@ -797,7 +843,12 @@ class RoundService:
                     await self._presence.add_unanswered(rnd.chat_id, r.message_id)
         pipeline.enter(Phase.COMMIT)
         written = False
-        if rnd.committed and tx.payload and self._db:
+        # 未接话的插句嘴/环境信号过后即焚（ADR-0032/ADR-0014）：不落事件也不归档。
+        ephemeral = (
+            round_trigger in {TriggerKind.SLOW_INTERRUPT, TriggerKind.ENVIRONMENT}
+            and not records
+        )
+        if rnd.committed and tx.payload and self._db and not ephemeral:
             try:
                 async with self._db.transaction() as s:
                     await write_commit(
@@ -878,6 +929,14 @@ class RoundService:
         pipeline.enter(Phase.ARCHIVE)
         if self._db and self._vectors and self._embedder:
             chat = batch.events[0].chat
+            embed_archive = not await self._embed_over()
+            if not embed_archive:
+                await self._audit.write(
+                    "cost_rejected",
+                    chat_id=rnd.chat_id,
+                    pool="embedding",
+                    path=path.value,
+                )
             entries = [
                 ArchiveEntry(
                     chat_id=str(chat),
@@ -908,7 +967,7 @@ class RoundService:
                         self._db,
                         entries,
                         vectors=self._vectors,
-                        embedder=self._embedder,
+                        embedder=self._embedder if embed_archive else None,
                         threshold=self._archive_threshold,
                         model=self._embed_model,
                     )
@@ -946,6 +1005,10 @@ class RoundService:
                     "addressed": sorted(addressed),
                     "skipped": sorted(skipped),
                     "sends": len(records),
+                    "intents": injected.intents,
+                    "recalled_ids": injected.recalled,
+                    "archived_ids": injected.archived,
+                    "budget_remaining": budget_remaining,
                 },
             )
         await self._maybe_schedule_linger(chat, actor, affect, records)

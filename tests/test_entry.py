@@ -490,3 +490,137 @@ async def test_handler_resets_drive_state(monkeypatch) -> None:
     finally:
         await db.dispose()
     assert any(r["chat_id"] == "onebot12:group:g1" for r in rows)
+
+
+async def test_setmodel_private_admin(monkeypatch) -> None:
+    import pytest
+    from nonebot.exception import FinishedException
+
+    import dxkuma_agent.entry_reactive as er
+    from dxkuma_agent.storage.chat_settings import SqlChatSettings
+    from dxkuma_agent.storage.engine import Database
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    settings = SqlChatSettings(db)
+    done = []
+
+    class Audit:
+        async def write(self, kind, **payload) -> None:
+            pass
+
+    async def finish(msg: str) -> None:
+        done.append(msg)
+        raise FinishedException
+
+    async def admin(_user: str) -> bool:
+        return True
+
+    monkeypatch.setattr(er, "_chat_settings", settings)
+    monkeypatch.setattr(er, "_audit", Audit())
+    monkeypatch.setattr(er, "_is_admin", admin)
+    monkeypatch.setattr(er.setmodel_cmd, "finish", finish)
+    raw = {
+        "message_id": "m1",
+        "user_id": "u1",
+        "message": [{"type": "text", "data": {"text": "/setmodel other-model"}}],
+    }
+    with pytest.raises(FinishedException):
+        await er._on_setmodel(FakeBot(), FakeEvent(raw))
+    assert await settings.model("onebot12:private:u1") == "other-model"
+    assert done and "DXKUMA_MODEL_MEDIA_KINDS" in done[0]
+    await db.dispose()
+
+
+async def test_settool_rejects_unknown_and_toggles(monkeypatch) -> None:
+    import pytest
+    from nonebot.exception import FinishedException
+
+    import dxkuma_agent.entry_reactive as er
+    from dxkuma_agent.storage.chat_settings import SqlChatSettings
+    from dxkuma_agent.storage.engine import Database
+    from dxkuma_agent.tools.port import ToolRegistry
+
+    async def handler(a: dict) -> dict:
+        return a
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    settings = SqlChatSettings(db)
+    registry = ToolRegistry()
+    registry.register(
+        name="weather",
+        description="wea",
+        parameters={"type": "object"},
+        handler=handler,
+    )
+    done = []
+
+    class Audit:
+        async def write(self, kind, **payload) -> None:
+            pass
+
+    async def finish(msg: str) -> None:
+        done.append(msg)
+        raise FinishedException
+
+    async def admin(_user: str) -> bool:
+        return True
+
+    monkeypatch.setattr(er, "_chat_settings", settings)
+    monkeypatch.setattr(er, "_tool_registry", registry)
+    monkeypatch.setattr(er, "_audit", Audit())
+    monkeypatch.setattr(er, "_is_admin", admin)
+    monkeypatch.setattr(er.settool_cmd, "finish", finish)
+
+    def raw(text: str) -> dict:
+        return {
+            "message_id": "m1",
+            "user_id": "u1",
+            "message": [{"type": "text", "data": {"text": text}}],
+        }
+
+    with pytest.raises(FinishedException):
+        await er._on_settool(FakeBot(), FakeEvent(raw("/settool nope off")))
+    assert done and "没有这个外部工具" in done[-1]
+
+    with pytest.raises(FinishedException):
+        await er._on_settool(FakeBot(), FakeEvent(raw("/settool weather off")))
+    assert await settings.disabled_tools("onebot12:private:u1") == {"weather"}
+    with pytest.raises(FinishedException):
+        await er._on_settool(FakeBot(), FakeEvent(raw("/settool weather on")))
+    assert await settings.disabled_tools("onebot12:private:u1") == set()
+    await db.dispose()
+
+
+async def test_reloadprompt_reloads(monkeypatch) -> None:
+    import pytest
+    from nonebot.exception import FinishedException
+
+    import dxkuma_agent.entry_reactive as er
+
+    calls = []
+
+    class Executor:
+        def reload_persona(self) -> None:
+            calls.append(1)
+
+    async def finish(msg: str) -> None:
+        calls.append(msg)
+        raise FinishedException
+
+    class Settings:
+        persona_path = "persona.md"
+
+    monkeypatch.setattr(er, "_executor", Executor())
+    monkeypatch.setattr(er, "SETTINGS", Settings())
+    monkeypatch.setattr(er.reloadprompt_cmd, "finish", finish)
+    raw = {
+        "message_id": "m1",
+        "user_id": "u1",
+        "message": [{"type": "text", "data": {"text": "/reloadprompt"}}],
+    }
+    with pytest.raises(FinishedException):
+        await er._on_reloadprompt(FakeBot(), FakeEvent(raw))
+    assert 1 in calls
+    assert "重载" in calls[-1]

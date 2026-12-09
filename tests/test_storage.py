@@ -90,6 +90,23 @@ async def test_round_store_roundtrip(db: Database) -> None:
     assert await jobs.take_note("g:1") is None
 
 
+async def test_recover_stale_without_age_window(db: Database) -> None:
+    from dxkuma_agent.ops.audit import MemoryAudit
+    from dxkuma_agent.runner.recovery import recover_stale
+    from dxkuma_agent.runner.state import Round, TriggerKind
+    from dxkuma_agent.storage.rounds import SqlRoundStore
+    from dxkuma_agent.storage.tables import round as round_t
+
+    r = Round(chat_id="g:1", trigger=TriggerKind.MESSAGE)
+    await SqlRoundStore(db).create(r)
+    assert await recover_stale(db, MemoryAudit(), minutes=0) == 1
+    async with db.session() as s:
+        state = (
+            await s.execute(select(round_t.c.state).where(round_t.c.id == r.id))
+        ).scalar_one()
+    assert state == "failed"
+
+
 async def test_recover_stale_file_db_no_self_lock(tmp_path) -> None:
     from datetime import UTC, datetime, timedelta
 

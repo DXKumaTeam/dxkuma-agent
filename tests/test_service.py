@@ -95,10 +95,17 @@ class FakeVectors:
     def __init__(self) -> None:
         self.rows: list[tuple[str, str, list[float], dict]] = []
 
+    async def ensure_collections(self) -> None: ...
+
     async def upsert(
         self, collection: str, id: str, vector: list[float], payload: dict
     ) -> None:
         self.rows.append((collection, id, vector, payload))
+
+    async def search(self, *a, **kw) -> list:
+        return []
+
+    async def delete(self, collection: str, id: str) -> None: ...
 
 
 def service(
@@ -108,6 +115,7 @@ def service(
     embedder=None,
     vectors=None,
     db=None,
+    memory=None,
     presence=None,
     affect=None,
     read_delay_base: float = 0.0,
@@ -122,6 +130,7 @@ def service(
     status=None,
     cost=None,
     cap_reply: int = 0,
+    cap_proactive: int = 0,
     cap_embedding: int = 0,
 ) -> tuple[RoundService, MemoryAudit]:
     audit = MemoryAudit()
@@ -138,6 +147,7 @@ def service(
             embedder=embedder,
             vectors=vectors,
             db=db,
+            memory=memory,
             presence=presence,
             affect=affect,
             schedule=schedule,
@@ -157,6 +167,7 @@ def service(
                 slow_window=slow_window,
                 slow_max_per_window=slow_max_per_window,
                 cap_reply=cap_reply,
+                cap_proactive=cap_proactive,
                 cap_embedding=cap_embedding,
             ),
         ),
@@ -173,7 +184,7 @@ async def test_committed_round_archives() -> None:
     assert kinds[-1] == "round_archived"
 
 
-async def test_cost_cap_rejects_and_audits() -> None:
+async def test_cost_cap_does_not_stop_reply() -> None:
     from dxkuma_agent.storage.cost import SqlCost
 
     db = Database("sqlite+aiosqlite://")
@@ -184,11 +195,121 @@ async def test_cost_cap_rejects_and_audits() -> None:
         svc, audit = service(Committer(), cost=cost, cap_reply=1)
         await svc.submit(event())
         await svc._dispatcher.join()
-        assert [r["kind"] for r in audit.rows] == ["cost_rejected"]
-        assert audit.rows[0]["pool"] == "reply"
-        assert await cost.used("reply") == 1
+        kinds = [r["kind"] for r in audit.rows]
+        assert "cost_rejected" not in kinds
+        assert kinds[-1] == "round_archived"
+        assert await cost.used("reply") == 2
     finally:
         await db.dispose()
+
+
+async def test_cost_cap_stops_proactive() -> None:
+    from dxkuma_agent.gating.pipeline import TriggerPath
+    from dxkuma_agent.storage.cost import SqlCost
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    cost = SqlCost(db)
+    await cost.add("proactive")
+    try:
+        svc, audit = service(Committer(), cost=cost, cap_proactive=1)
+        ok = await svc._cost_allow("proactive", event().chat, TriggerPath.REACTIVE)
+        assert not ok
+        assert [r["kind"] for r in audit.rows] == ["cost_rejected"]
+        assert audit.rows[0]["pool"] == "proactive"
+    finally:
+        await db.dispose()
+
+
+async def test_unreplied_slow_interrupt_not_persisted() -> None:
+    from dxkuma_agent.gating.pipeline import TriggerKind as GateKind
+    from dxkuma_agent.gating.pipeline import TriggerPath
+    from dxkuma_agent.runner.dispatcher import Batch
+    from dxkuma_agent.runner.state import TriggerKind
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    class Silent:
+        async def execute(self, round, events, tx, *args, **kwargs) -> None:
+            await tx.commit(CommitPayload())
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres = SqlPresence(db)
+    try:
+        await pres.bump_unlock("test:private:c1", events=30)
+        svc, _ = service(Silent(), db=db, presence=pres)
+        ev = event()
+        await svc._run(
+            Batch(str(ev.chat), [ev]),
+            ev.chat,
+            ev.sender_id,
+            GateKind.EVENT,
+            TriggerPath.SLOW_INTERRUPT,
+            round_trigger=TriggerKind.SLOW_INTERRUPT,
+            skip_delay=True,
+        )
+        async with db.session() as s:
+            assert (await s.execute(select(event_t))).all() == []
+    finally:
+        await db.dispose()
+
+
+async def test_replied_slow_interrupt_persisted() -> None:
+    from dxkuma_agent.gating.pipeline import TriggerKind as GateKind
+    from dxkuma_agent.gating.pipeline import TriggerPath
+    from dxkuma_agent.runner.dispatcher import Batch
+    from dxkuma_agent.runner.state import TriggerKind
+    from dxkuma_agent.storage.presence import SqlPresence
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    pres = SqlPresence(db)
+    try:
+        await pres.bump_unlock("test:private:c1", events=30)
+        svc, _ = service(Committer(), db=db, presence=pres)
+        ev = event()
+        await svc._run(
+            Batch(str(ev.chat), [ev]),
+            ev.chat,
+            ev.sender_id,
+            GateKind.EVENT,
+            TriggerPath.SLOW_INTERRUPT,
+            round_trigger=TriggerKind.SLOW_INTERRUPT,
+            skip_delay=True,
+        )
+        async with db.session() as s:
+            assert len((await s.execute(select(event_t))).all()) == 1
+    finally:
+        await db.dispose()
+
+
+async def test_embedding_cap_archives_without_vectors() -> None:
+    from dxkuma_agent.storage.cost import SqlCost
+    from dxkuma_agent.storage.tables import archive as archive_t
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    cost = SqlCost(db)
+    await cost.add("embedding", tokens=999)
+    emb, vec = FakeEmbedder(), FakeVectors()
+    svc, audit = service(
+        Committer(),
+        embedder=emb,
+        vectors=vec,
+        db=db,
+        cost=cost,
+        cap_embedding=1,
+    )
+    try:
+        await svc.submit(event())
+        await svc._dispatcher.join()
+        async with db.session() as s:
+            rows = (await s.execute(select(archive_t.c.embedded))).all()
+    finally:
+        await db.dispose()
+    assert rows and all(not r[0] for r in rows)
+    assert vec.rows == [] and emb.calls == []
+    assert any(r["kind"] == "cost_rejected" for r in audit.rows)
 
 
 async def test_round_tokens_charged() -> None:
@@ -496,6 +617,11 @@ async def test_decision_snapshot_gate_payload() -> None:
         await db.dispose()
     proceed = [r for r in rows if r["payload"].get("verdict") == "proceed"]
     assert proceed and proceed[0]["trigger_path"] == "reactive"
+    assert isinstance(proceed[0]["payload"]["budget_remaining"], (int, float))
+    assert "intents" in proceed[0]["payload"]
+    assert "recalled_ids" in proceed[0]["payload"]
+    outcome = [r for r in rows if r["kind"] == "outcome"]
+    assert outcome and "recalled_ids" in outcome[0]["payload"]
 
 
 async def test_proceed_snapshot_survives_executor_crash() -> None:
@@ -621,7 +747,7 @@ async def test_gate_applies_reflection_offset() -> None:
         svc, _ = service(Committer(), db=db, presence=pres, offsets=offsets)
         await pres.bump_unlock("test:private:c1", events=30)
         await offsets.set("test:private:c1", 0.3)
-        verdict = await svc._gate(
+        verdict, _, _ = await svc._gate(
             event().chat,
             "u1",
             TriggerKind.PERIODIC,
@@ -778,3 +904,70 @@ async def test_environment_tick_uses_environment_gate() -> None:
     finally:
         await db.dispose()
     assert [str(t) for t in seen] == ["environment"]
+
+
+async def test_assemble_edges_respect_knowing_and_gate() -> None:
+    from dxkuma_agent.memory.affect import AffectState
+    from dxkuma_agent.runner.dispatcher import Batch
+    from dxkuma_agent.storage.memory_read import SqlMemory
+    from dxkuma_agent.storage.tables import relation as relation_t
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    async with db.session() as s:
+        await s.execute(
+            relation_t.insert(),
+            [
+                {
+                    "id": "r1",
+                    "user_a": "u1",
+                    "user_b": "u2",
+                    "label": "同事",
+                    "knowing": True,
+                    "sensitivity": "normal",
+                    "source_ctx": "x",
+                },
+                {
+                    "id": "r2",
+                    "user_a": "u1",
+                    "user_b": "u3",
+                    "label": "网传",
+                    "knowing": False,
+                    "sensitivity": "normal",
+                    "source_ctx": "x",
+                },
+                {
+                    "id": "r3",
+                    "user_a": "u1",
+                    "user_b": "u4",
+                    "label": "别处秘密",
+                    "knowing": True,
+                    "sensitivity": "sensitive",
+                    "source_ctx": "别处",
+                },
+                {
+                    "id": "r4",
+                    "user_a": "u1",
+                    "user_b": "u5",
+                    "label": "本地秘密",
+                    "knowing": True,
+                    "sensitivity": "sensitive",
+                    "source_ctx": "test:group:g1",
+                },
+            ],
+        )
+    try:
+        svc, _ = service(Committer(), db=db, memory=SqlMemory(db, FakeVectors()))
+        chat = ChatKey("test", Scope.GROUP, "g1")
+        e = InboundEvent(
+            message_id="m1", chat=chat, sender_id="u1", sender_name="u", text="hi"
+        )
+        text, _ = await svc._assemble(
+            Batch(str(chat), [e]), chat, "u1", unlock=1.0, affect=AffectState()
+        )
+    finally:
+        await db.dispose()
+    assert "同事" in text
+    assert "本地秘密" in text
+    assert "网传" not in text
+    assert "别处秘密" not in text

@@ -184,6 +184,21 @@ async def test_skill_candidates_fall_back_to_literal(env) -> None:
     assert [r[0] for r in rows] == ["少@"]
 
 
+async def test_skill_candidates_literal_when_embedding_over(env) -> None:
+    from dxkuma_agent.storage.cost import SqlCost
+
+    db, skills, store = env
+    w = writer(skills, store, FakeEmbedder())
+    await w.write("少@", "重要才@全体")
+    cost = SqlCost(db)
+    await cost.add("embedding", tokens=10)
+    ex = executor(skills, store, FakeEmbedder())
+    ex._cost, ex._embedding_cap = cost, 1
+    rows, used = await ex._skill_candidates("重要才")
+    assert used is False
+    assert [r[0] for r in rows] == ["少@"]
+
+
 async def test_skill_candidates_empty_query_lists_all(env) -> None:
     _db, skills, store = env
     w = writer(skills, store, FakeEmbedder())

@@ -175,7 +175,7 @@ issue #41 离线反思闭环需要给产出的教训带"证据指针"，但**没
   能被 per-chat 关掉就等于给了一条把机器人变哑的路。开关存"被关掉的名字集合"而不是"启用集合"——
   后者会让本仓新注册的工具对所有既有 chat 静默不可见。前台对话与深挖子智能体共用同一份过滤：
   委托路径是 外部工具消耗最重的一条，漏掉它的话命令就承诺了它没兑现的事。
-- **`/setmodel` 切换成功时必须提醒 `DXKUMA_LLM_MULTIMODAL_KINDS` 不会跟着变**：那是绑在主模型身份上的
+- **`/setmodel` 切换成功时必须提醒 `DXKUMA_MODEL_MEDIA_KINDS` 不会跟着变**：那是绑在主模型身份上的
   静态声明，而 [ADR-0028](0028-native-multimodal-routing.md) 明令拒绝运行时探测模型多模态能力——
   core 既不会自动改也不许去问。不提醒的话，换到不支持图片的模型后原生 image_url 内容块照旧拼进
   请求，换到支持图片的模型后仍走 `[图片]` 占位，两个方向都是静默失真。
@@ -468,7 +468,7 @@ reply事实上永远不会真正被限，与"最后才限"矛盾。**处置：�
 
 ## 底物差异（本仓）
 
-- 成本按回合类型记账（result 的 usage），六池与熔断保留；`/cost` 保留。
+- 成本按回合类型记账（result 的 usage），七池与熔断保留；`/cost` 保留。
 - `/why` 只解释进程侧（闸门得分、注入条目、工具调用、thinking 摘要）；`/why_query` 保留。
 - `forget` 清短期记忆记录；长期走遗忘曲线。
 - 管理命令改由 alconna 解析；监护审批删除，prompt 级权限交 `permission_prompts=none` 一律拒绝。
@@ -478,3 +478,15 @@ reply事实上永远不会真正被限，与"最后才限"矛盾。**处置：�
 - 模块：`ops/{cost,why,forget,admin}.py`
 - 测试：`tests/ops/*`
 - 迁移门：6
+
+## 更新（2026-12-09，重建版收口）：第七池 `tts` 与 EconomicHook
+
+ADR-0011 2026-12-09 TTS 落地节已把 `char_count` 定为 `tts` 成本池，但本文件与 design.md
+的池计数仍停在六池，本次对齐：**七池 `reply/proactive/reflection/multimodal/embedding/
+delegate/tts`**，`tts` 的预算/熔断口径同其余池（合成前查上限，命中写 `cost_rejected`；
+合成即计、送达失败不回滚）。
+
+本仓没有公共 `Ports` 枚举，ADR-0013 定义的 `EconomicHook` 以**内部可选 Protocol** 恢复：
+`SdkRoundExecutor(economic_hook=...)`，TTS 合成成功后以 `charge(chat_id, reason="tts",
+amount=char_count)` 透传；未配置即 None。hook 抛异常只告警、不影响发送（计费失败不回滚
+已发生的合成，同 ADR-0013 层③精神）。

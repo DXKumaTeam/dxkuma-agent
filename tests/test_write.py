@@ -226,3 +226,84 @@ async def test_alias_idempotent_and_intent(db: Database) -> None:
     async with db.session() as s:
         assert len((await s.execute(select(alias_t))).all()) == 1
         assert len((await s.execute(select(intent_t))).all()) == 2
+
+
+async def test_relation_category_forces_sensitive(db: Database) -> None:
+    await write_commit(
+        db,
+        CommitPayload(
+            relations=[
+                RelationEntry(user_a_id="a", user_b_id="b", category="感情"),
+                RelationEntry(
+                    user_a_id="a",
+                    user_b_id="c",
+                    sensitivity=Sensitivity.SENSITIVE,
+                    knowing=False,
+                ),
+            ]
+        ),
+        "c",
+    )
+    async with db.session() as s:
+        rows = (await s.execute(select(relation_t))).mappings().all()
+    by_b = {r["user_b"]: r for r in rows}
+    assert by_b["b"]["sensitivity"] == "sensitive"
+    assert by_b["b"]["sensitive_category"] == "感情"
+    assert by_b["c"]["sensitivity"] == "sensitive"
+    assert by_b["c"]["knowing"] is False
+
+
+async def test_fact_category_forces_sensitive(db: Database) -> None:
+    await write_commit(
+        db,
+        CommitPayload(
+            facts=[FactEntry(user_id="a", key="血型", value="O", category="医疗")]
+        ),
+        "c",
+    )
+    async with db.session() as s:
+        row = (await s.execute(select(fact_t))).mappings().one()
+    assert row["sensitivity"] == "sensitive"
+    assert row["sensitive_category"] == "医疗"
+
+
+async def test_event_category_forces_sensitive(db: Database) -> None:
+    await write_commit(
+        db,
+        CommitPayload(
+            events=[
+                EventEntry(
+                    participants=["a"],
+                    description="住院",
+                    occurred_at=datetime.now(UTC),
+                    category="医疗",
+                )
+            ]
+        ),
+        "c",
+    )
+    async with db.session() as s:
+        row = (await s.execute(select(event_t))).mappings().one()
+    assert row["sensitivity"] == "sensitive"
+    assert row["sensitive_category"] == "医疗"
+
+
+async def test_knowledge_category_forces_sensitive(db: Database) -> None:
+    await write_commit(
+        db,
+        CommitPayload(
+            knowledge=[
+                KnowledgeEntry(
+                    chat_id="c",
+                    trigger_keywords=["体检"],
+                    content="每年三月体检",
+                    category="医疗",
+                )
+            ]
+        ),
+        "c",
+    )
+    async with db.session() as s:
+        row = (await s.execute(select(knowledge_t))).mappings().one()
+    assert row["sensitivity"] == "sensitive"
+    assert row["sensitive_category"] == "医疗"

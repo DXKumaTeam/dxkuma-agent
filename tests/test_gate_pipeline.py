@@ -49,12 +49,13 @@ def test_threshold_affect() -> None:
 
 
 async def test_event_passes_and_consumes(pres) -> None:
-    v, floor = await evaluate(g(), presence=pres, capacity=3, refill=1)
+    v, floor, rem = await evaluate(g(), presence=pres, capacity=3, refill=1)
     assert (v, floor) == (Verdict.PROCEED, None)
+    assert rem == pytest.approx(2.0)
 
 
 async def test_periodic_low_score_silent(pres) -> None:
-    v, _ = await evaluate(
+    v, _, _ = await evaluate(
         g(TriggerKind.PERIODIC, fam=0.0, affect=AffectState(-1, -1, -1)),
         presence=pres,
         capacity=3,
@@ -66,7 +67,7 @@ async def test_periodic_low_score_silent(pres) -> None:
 async def test_empty_budget_silent(pres) -> None:
     for _ in range(3):
         await evaluate(g(), presence=pres, capacity=3, refill=0)
-    v, _ = await evaluate(g(), presence=pres, capacity=3, refill=0)
+    v, _, _ = await evaluate(g(), presence=pres, capacity=3, refill=0)
     assert v is Verdict.SILENT_BUDGET
 
 
@@ -74,9 +75,9 @@ async def test_cold_floor_event(pres) -> None:
     for _ in range(3):
         await pres.consume_budget("c", capacity=3, rate=0)
     await pres.consume_budget("c", capacity=3, rate=0)
-    v, floor = await evaluate(g(level=0.1), presence=pres, capacity=3, refill=0)
+    v, floor, _ = await evaluate(g(level=0.1), presence=pres, capacity=3, refill=0)
     assert (v, floor) == (Verdict.PROCEED, 0.0)
-    v2, _ = await evaluate(
+    v2, _, _ = await evaluate(
         g(TriggerKind.PERIODIC, fam=1.0, level=0.1),
         presence=pres,
         capacity=3,
@@ -88,7 +89,7 @@ async def test_cold_floor_event(pres) -> None:
 async def test_slow_interrupt_uses_separate_pool(pres) -> None:
     for _ in range(3):
         await pres.consume_budget("c", capacity=3, rate=0)
-    v, _ = await evaluate(
+    v, _, _ = await evaluate(
         g(path=TriggerPath.SLOW_INTERRUPT),
         presence=pres,
         capacity=3,
@@ -96,7 +97,7 @@ async def test_slow_interrupt_uses_separate_pool(pres) -> None:
         pool="default",
     )
     assert v is Verdict.SILENT_BUDGET
-    v2, _ = await evaluate(
+    v2, _, _ = await evaluate(
         g(path=TriggerPath.SLOW_INTERRUPT),
         presence=pres,
         capacity=2,

@@ -62,6 +62,7 @@ def test_render_batch_ordered_and_annotated() -> None:
     assert out.index("先") < out.index("引用")
     assert "@bot[图片][语音][文件 a.txt]" in out
     assert "引用 m0" in out
+    assert "（id=m1）" in out and "（id=m2）" in out
 
 
 def test_parse_payload_defaults_and_sent_content() -> None:

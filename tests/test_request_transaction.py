@@ -12,6 +12,7 @@ from dxkuma_agent.ops.audit import MemoryAudit
 from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.tables import affect_fast as affect_t
 from dxkuma_agent.storage.tables import event as event_t
 from dxkuma_agent.storage.tables import fact as fact_t
 
@@ -41,6 +42,7 @@ def payload() -> CommitPayload:
                 resolved_subject="u1",
             )
         ],
+        interaction_polarity=0.5,
     )
 
 
@@ -64,6 +66,7 @@ async def test_profile_failure_rolls_back_commit(db: Database) -> None:
             )
     assert await count(db, event_t) == 0
     assert await count(db, fact_t) == 0
+    assert await count(db, affect_t) == 0
 
 
 async def test_commit_and_profile_share_one_commit(db: Database) -> None:
@@ -84,6 +87,7 @@ async def test_commit_and_profile_share_one_commit(db: Database) -> None:
         ).scalar_one()
     assert fact == "阿甲"
     assert await count(db, event_t) == 1
+    assert await count(db, affect_t) == 1
 
 
 async def test_profile_defaults_to_own_transaction(db: Database) -> None:

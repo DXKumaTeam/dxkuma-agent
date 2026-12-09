@@ -71,6 +71,7 @@ def parse_payload(
                 quotes=[str(q) for q in e.get("quotes", [])],
                 importance=int(e.get("importance", 5)),
                 sensitivity=_sens(e.get("sensitivity")),
+                category=e.get("category"),
                 mood=_mood(e.get("mood")),
                 source_chat_id=chat_id,
             )
@@ -85,6 +86,7 @@ def parse_payload(
                 confidence=float(f.get("confidence", 1.0)),
                 importance=int(f.get("importance", 5)),
                 sensitivity=_sens(f.get("sensitivity")),
+                category=f.get("category"),
             )
         )
     for r in data.get("relations", []):
@@ -100,6 +102,8 @@ def parse_payload(
                 affinity=r.get("affinity"),
                 tension=r.get("tension"),
                 knowing=bool(r.get("knowing", True)),
+                sensitivity=_sens(r.get("sensitivity")),
+                category=r.get("category"),
                 evidence=str(r.get("evidence", "")),
             )
         )
@@ -111,6 +115,7 @@ def parse_payload(
                 content=str(k.get("content", "")),
                 importance=int(k.get("importance", 5)),
                 sensitivity=_sens(k.get("sensitivity")),
+                category=k.get("category"),
                 date=_date(k.get("date")),
             )
         )

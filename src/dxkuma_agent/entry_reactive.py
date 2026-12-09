@@ -59,6 +59,7 @@ from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.ambient import SqlAmbient
 from dxkuma_agent.storage.audit import SqlAudit
 from dxkuma_agent.storage.callbacks import SqlCallbacks
+from dxkuma_agent.storage.chat_settings import SqlChatSettings
 from dxkuma_agent.storage.cleanup import cleanup, forget_chat
 from dxkuma_agent.storage.cost import SqlCost
 from dxkuma_agent.storage.decision import SqlDecisions
@@ -118,6 +119,9 @@ _audit: SqlAudit | None = None
 _bot_streak: dict[str, int] = {}
 _ambient: SqlAmbient | None = None
 _affect: SqlAffect | None = None
+_chat_settings: SqlChatSettings | None = None
+_tool_registry: ToolRegistry | None = None
+_executor: SdkRoundExecutor | None = None
 
 
 def _lore_date(value: Any) -> date | None:
@@ -138,6 +142,7 @@ async def _start() -> None:
     global _skills
     global _guardians, _side
     global _trial
+    global _chat_settings, _tool_registry, _executor
     global _puller, _cost, _memory, _weights, _audit, _ambient, _affect
     global _delegator
     global _slow
@@ -210,6 +215,7 @@ async def _start() -> None:
     _guardians = SqlGuardians(_db)
     await _guardians.seed(SETTINGS.admin_ids.split(","))
     _trial = SqlTrialWhitelist(_db)
+    _chat_settings = SqlChatSettings(_db)
     jobs = SqlIngestJobs(_db)
     memory = SqlMemory(
         _db,
@@ -292,8 +298,8 @@ async def _start() -> None:
         else None
     )
     _delegator = delegator
-    tool_registry = ToolRegistry()
-    load_modules(SETTINGS.tool_modules, tool_registry)
+    _tool_registry = ToolRegistry()
+    load_modules(SETTINGS.tool_modules, _tool_registry)
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
         cc_bin=SETTINGS.cc_bin,
@@ -311,8 +317,8 @@ async def _start() -> None:
         search_pool=SETTINGS.search_memory_pool,
         search_chars=SETTINGS.search_memory_chars,
         db=_db,
+        chat_settings=_chat_settings,
         recall_unlock_threshold=SETTINGS.recall_unlock_threshold,
-        relations_unlock_threshold=SETTINGS.relations_unlock_threshold,
         delegator=delegator,
         stickers=_stickers,
         media_kinds={
@@ -330,6 +336,8 @@ async def _start() -> None:
         tts=tts,
         speech=speech,
         tts_cap=SETTINGS.cost_cap_tts,
+        embedding_cap=SETTINGS.cost_cap_embedding,
+        multimodal_cap=SETTINGS.cost_cap_multimodal,
         audit=audit,
         cost=_cost,
         decisions=_decisions,
@@ -343,11 +351,12 @@ async def _start() -> None:
         skill_list_limit=SETTINGS.skill_list_limit,
         skill_full_text_max_chars=SETTINGS.skill_full_text_max_chars,
         skill_collection=SETTINGS.skill_collection,
-        tool_registry=tool_registry,
+        tool_registry=_tool_registry,
         mcp_servers=SETTINGS.mcp_servers,
         tool_timeout_seconds=SETTINGS.tool_timeout_seconds,
     )
     _weights = weights
+    _executor = executor
     _service = RoundService(
         executor,
         SqlSentLog(_db),
@@ -431,7 +440,8 @@ async def _start() -> None:
             ],
         ),
     )
-    await recover_stale(_db, audit)
+    # 启动时本进程尚不持有任何回合，10 分钟内的悬挂回合也要收。
+    await recover_stale(_db, audit, minutes=0)
     await recover_delegates(_db, audit)
     _cleanup_task = asyncio.create_task(_cleanup_loop())
     _escalation_task = asyncio.create_task(_escalation_loop())
@@ -742,6 +752,9 @@ trial_cmd = on_command("trial", priority=5)
 revoke_cmd = on_command("revoke", priority=5)
 slow_cmd = on_command("setslowinterrupt", priority=5)
 diagnose_cmd = on_command("diagnose", priority=5)
+setmodel_cmd = on_command("setmodel", priority=5)
+settool_cmd = on_command("settool", priority=5)
+reloadprompt_cmd = on_command("reloadprompt", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -967,6 +980,87 @@ async def _on_setsticker(bot: Bot, event: Event) -> None:
             "开始学习本会话里的贴纸（采集的是他人发的内容，识别结果留在本会话）。"
         )
     await setsticker_cmd.finish("已停止学习贴纸。")
+
+
+@setmodel_cmd.handle()
+async def _on_setmodel(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is Scope.GROUP:
+        allowed = await _is_group_admin(bot, inbound.chat.native_id, inbound.sender_id)
+    else:
+        allowed = await _is_admin(inbound.sender_id)
+    if not allowed:
+        await setmodel_cmd.finish("只有管理员能切模型。")
+    if _chat_settings is None or _audit is None:
+        await setmodel_cmd.finish("还没准备好。")
+    parts = (inbound.text or "").strip().split(maxsplit=1)
+    name = parts[1].strip() if len(parts) > 1 else ""
+    if not name:
+        await setmodel_cmd.finish("用法：/setmodel <模型名>（default 恢复默认）")
+    if name.casefold() in {"default", "off"}:
+        await _chat_settings.set_model(str(inbound.chat), None)
+        await _audit.write("model_reset", chat_id=str(inbound.chat))
+        await setmodel_cmd.finish("已恢复默认模型。")
+    await _chat_settings.set_model(str(inbound.chat), name)
+    await _audit.write(
+        "model_set", chat_id=str(inbound.chat), model=name, by=inbound.sender_id
+    )
+    await setmodel_cmd.finish(
+        f"本会话已切到 {name}。注意 DXKUMA_MODEL_MEDIA_KINDS 不会跟着变："
+        "多模态能力是绑在主模型身份上的静态声明，需要手动改。"
+    )
+
+
+@settool_cmd.handle()
+async def _on_settool(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is Scope.GROUP:
+        allowed = await _is_group_admin(bot, inbound.chat.native_id, inbound.sender_id)
+    else:
+        allowed = await _is_admin(inbound.sender_id)
+    if not allowed:
+        await settool_cmd.finish("只有管理员能开关工具。")
+    if _chat_settings is None or _tool_registry is None or _audit is None:
+        await settool_cmd.finish("还没准备好。")
+    parts = (inbound.text or "").strip().split(maxsplit=2)
+    name = parts[1].strip() if len(parts) > 1 else ""
+    value = parts[2].strip().lower() if len(parts) > 2 else ""
+    if not name or value not in {"on", "off"}:
+        await settool_cmd.finish("用法：/settool <工具名> on|off")
+    if name not in _tool_registry.names():
+        await settool_cmd.finish(f"没有这个外部工具：{name}")
+    await _chat_settings.set_tool(str(inbound.chat), name, enabled=value == "on")
+    await _audit.write(
+        "tool_toggled",
+        chat_id=str(inbound.chat),
+        tool=name,
+        enabled=value == "on",
+        by=inbound.sender_id,
+    )
+    await settool_cmd.finish(f"已{'开启' if value == 'on' else '关闭'}工具 {name}。")
+
+
+@reloadprompt_cmd.handle()
+async def _on_reloadprompt(bot: Bot, event: Event) -> None:
+    inbound = normalize(to_onebot12(event))
+    if inbound is None:
+        return
+    if inbound.chat.scope is not Scope.PRIVATE and not await _is_admin(
+        inbound.sender_id
+    ):
+        await reloadprompt_cmd.finish("只有监护人能重载人格。")
+    if _executor is None:
+        await reloadprompt_cmd.finish("还没准备好。")
+    if not SETTINGS.persona_path:
+        await reloadprompt_cmd.finish("没配人格文件。")
+    _executor.reload_persona()
+    if _audit is not None:
+        await _audit.write("persona_reloaded", by=inbound.sender_id)
+    await reloadprompt_cmd.finish("人格提示已重载，下一回合生效。")
 
 
 @diagnose_cmd.handle()

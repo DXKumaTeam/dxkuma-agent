@@ -50,6 +50,9 @@ class ToolRegistry:
     def for_context(self, context: str) -> list[ToolDef]:
         return [t for t in self._tools.values() if context in t.contexts]
 
+    def names(self) -> set[str]:
+        return set(self._tools)
+
 
 def wrap_tool(defn: ToolDef, *, timeout_seconds: float) -> Any:
     """套上超时与异常兜底；返回 SDK 工具函数。"""

@@ -88,10 +88,10 @@ async def evaluate(
     floor_scale: float = 0.3,
     cost: float = 1.0,
     pool: str = "default",
-) -> tuple[Verdict, float | None]:
+) -> tuple[Verdict, float | None, float | None]:
     score = level1_score(g)
     if score < threshold(g):
-        return Verdict.SILENT_LEVEL1, None
+        return Verdict.SILENT_LEVEL1, None, None
     scaled = scale(g.unlock_level, floor=floor_scale)
     cap = max(1.0, capacity * scaled)
     rate = refill * scaled
@@ -100,5 +100,10 @@ async def evaluate(
     )
     if not ok and is_cold_start(g.unlock_level) and g.trigger_kind is TriggerKind.EVENT:
         await presence.drain_budget(g.chat_id, pool=pool)
-        return Verdict.PROCEED, 0.0
-    return (Verdict.PROCEED, None) if ok else (Verdict.SILENT_BUDGET, None)
+        return Verdict.PROCEED, 0.0, 0.0
+    remaining = await presence.budget_tokens(g.chat_id, pool=pool)
+    return (
+        (Verdict.PROCEED, None, remaining)
+        if ok
+        else (Verdict.SILENT_BUDGET, None, remaining)
+    )

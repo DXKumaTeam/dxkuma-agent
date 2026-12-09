@@ -31,6 +31,8 @@ commit 事务落库（事件/画像/关系/知识/别名/intent/action、回指 
 - Knowledge/lore 条目可选 `date`（ISO 日期）；命中窗口 `±DXKUMA_KNOWLEDGE_DATE_WINDOW_DAYS`
   （默认 3，0 关闭）内无需关键词也注入触发块；与关键词命中同条目去重，不驱动情感态。
 - 别名来源：sender_name（chat scope；私聊另写 user scope）与“称呼/名字/昵称”类画像。
+- 关系边带 `knowing` 与 sensitivity/category（类目硬覆盖），注入只取 `knowing=true` 且过
+  知情-gate；`lookup_relation` 手查同 gate，但 `knowing=false` 边也返回供判断。
 - `search_memory` 尾截断 200 字、pool 20，返回 content/time/importance；异常不抛穿。
 - archive 一条一点、无 sensitive/source_ctx 字段；连续写失败 3 次后熔断并留 PG 原文。
 - 请求事务（ADR-0013 ①层）：`commit_memory` 负载与工具期 `update_profile` 队列共用同一 DB 事务，

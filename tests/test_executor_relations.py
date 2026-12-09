@@ -1,0 +1,199 @@
+"""lookup_relation 恒注册（ADR-0008），不随渐进解锁门控。"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from typing import Any, ClassVar
+
+import pytest
+
+from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+from dxkuma_agent.memory.sent_log import InMemorySentLog
+from dxkuma_agent.ops.audit import MemoryAudit
+from dxkuma_agent.runner import executor_sdk
+from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
+from dxkuma_agent.runner.state import Round, TriggerKind
+from dxkuma_agent.runner.transaction import RoundTransaction
+from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.memory_read import SqlMemory
+
+CHAT = ChatKey("test", Scope.PRIVATE, "c1")
+
+
+class FakeVectors:
+    async def ensure_collections(self) -> None: ...
+
+    async def upsert(self, *a: Any, **kw: Any) -> None: ...
+
+    async def search(self, *a: Any, **kw: Any) -> list:
+        return []
+
+    async def delete(self, *a: Any, **kw: Any) -> None: ...
+
+
+class FakeSender:
+    async def send(self, *a: Any, **kw: Any) -> str:
+        return "m1"
+
+    async def typing(self, *a: Any, **kw: Any) -> None: ...
+
+
+class FakeClient:
+    seen: ClassVar[list[Any]] = []
+
+    def __init__(self, options: Any) -> None:
+        FakeClient.seen.append(options)
+
+    async def __aenter__(self) -> FakeClient:
+        return self
+
+    async def __aexit__(self, *exc: Any) -> bool:
+        return False
+
+    async def query(self, prompt: Any) -> None: ...
+
+    async def receive_response(self) -> AsyncGenerator[Any]:
+        for _ in ():
+            yield None
+
+    async def interrupt(self) -> None: ...
+
+
+@pytest.fixture
+async def db() -> AsyncGenerator[Database]:
+    database = Database("sqlite+aiosqlite://")
+    await database.create_all()
+    yield database
+    await database.dispose()
+
+
+async def _run(executor: SdkRoundExecutor) -> None:
+    FakeClient.seen.clear()
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    e = InboundEvent(
+        message_id="m1", chat=CHAT, sender_id="u1", sender_name="u", text="hi"
+    )
+    await executor.execute(r, [e], tx, unlock=0.0)
+
+
+def _executor(db: Database, memory: SqlMemory | None) -> SdkRoundExecutor:
+    return SdkRoundExecutor(
+        lambda _t: FakeSender(),
+        cc_bin="claude",
+        model=None,
+        wall_seconds=5,
+        max_turns=2,
+        memory=memory,
+    )
+
+
+async def test_lookup_relation_registered_before_unlock(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
+    await _run(_executor(db, SqlMemory(db, FakeVectors())))
+    allowed = FakeClient.seen[0].allowed_tools
+    assert "mcp__agent__lookup_relation" in allowed
+    assert "mcp__agent__search_memory" not in allowed
+    assert "Bash" in allowed
+
+
+async def test_main_round_has_builtin_tools(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
+    await _run(_executor(db, None))
+    options = FakeClient.seen[0]
+    assert "Bash" in options.tools
+    assert "Write" in options.allowed_tools
+
+
+async def test_lookup_relation_needs_memory(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
+    await _run(_executor(db, None))
+    assert "mcp__agent__lookup_relation" not in FakeClient.seen[0].allowed_tools
+
+
+class Settings:
+    async def disabled_tools(self, chat: str) -> set[str]:
+        return {"weather"}
+
+    async def model(self, chat: str) -> str:
+        return "other-model"
+
+
+async def test_chat_settings_override_model(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
+    executor = SdkRoundExecutor(
+        lambda _t: FakeSender(),
+        cc_bin="claude",
+        model="base-model",
+        wall_seconds=5,
+        max_turns=2,
+        chat_settings=Settings(),
+    )
+    await _run(executor)
+    assert FakeClient.seen[0].model == "other-model"
+
+
+class VoiceSender(FakeSender):
+    async def send_voice(self, chat: ChatKey, audio: bytes, *, ext: str = "mp3") -> str:
+        return "v1"
+
+
+class FakeTts:
+    ext = "silk"
+
+    async def synthesize(self, text: str, voice_id: str | None = None):
+        return b"x", len(text)
+
+    def voices(self) -> list[tuple[str, str]]:
+        return [("alloy", "中性")]
+
+
+async def test_tts_char_count_charges_economic_hook(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dxkuma_agent.memory.sent_log import InMemorySentLog
+    from dxkuma_agent.ops.audit import MemoryAudit
+    from dxkuma_agent.runner.state import Round, TriggerKind
+    from dxkuma_agent.runner.transaction import RoundTransaction
+
+    charged = []
+    captured: dict[str, Any] = {}
+
+    class Hook:
+        async def charge(self, chat_id: str, *, reason: str, amount: int) -> None:
+            charged.append((chat_id, reason, amount))
+
+    original = executor_sdk.create_sdk_mcp_server
+
+    def capture(name: str, tools: Any = None):
+        captured["tools"] = {t.name: t for t in tools or []}
+        return original(name, tools=tools)
+
+    monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
+    monkeypatch.setattr(executor_sdk, "create_sdk_mcp_server", capture)
+    FakeClient.seen.clear()
+    executor = SdkRoundExecutor(
+        lambda _t: VoiceSender(),
+        cc_bin="claude",
+        model=None,
+        wall_seconds=5,
+        max_turns=2,
+        tts=FakeTts(),
+        economic_hook=Hook(),
+    )
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    e = InboundEvent(
+        message_id="m1", chat=CHAT, sender_id="u1", sender_name="u", text="hi"
+    )
+    await executor.execute(r, [e], tx, unlock=0.0)
+    await captured["tools"]["send_voice"].handler({"text": "你好"})
+    assert charged == [(str(CHAT), "tts", 2)]

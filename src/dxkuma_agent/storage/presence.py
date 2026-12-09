@@ -146,6 +146,15 @@ class SqlPresence:
                 await s.execute(budget_t.insert().values(chat_id=chat_id, **values))
         return ok
 
+    async def budget_tokens(
+        self, chat_id: str, *, pool: str = "default"
+    ) -> float | None:
+        tokens_col, _ = self._budget_cols(pool)
+        async with self._db.session() as s:
+            return (
+                await s.execute(select(tokens_col).where(budget_t.c.chat_id == chat_id))
+            ).scalar_one_or_none()
+
     async def drain_budget(self, chat_id: str, *, pool: str = "default") -> None:
         tokens_col, updated_col = self._budget_cols(pool)
         async with self._db.session() as s:

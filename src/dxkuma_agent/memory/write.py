@@ -192,7 +192,7 @@ async def _merge_knowledge(s, chat_id: str, k: KnowledgeEntry, *, round_id: str)
         overlap = len(want & {_norm(x) for x in row.trigger_keywords or []})
         if overlap and (best is None or overlap > best[0]):
             best = (overlap, row.id)
-    sensitive = _sensitive(k.sensitivity, None)
+    sensitive = _sensitive(k.sensitivity, k.category)
     if best is None:
         await s.execute(
             knowledge_t.insert().values(
@@ -202,6 +202,7 @@ async def _merge_knowledge(s, chat_id: str, k: KnowledgeEntry, *, round_id: str)
                 canonical_meaning=k.content,
                 importance=k.importance,
                 sensitivity=sensitive,
+                sensitive_category=k.category,
                 source_ctx=chat_id,
                 round_id=round_id,
                 date=k.date,
@@ -223,6 +224,7 @@ async def _merge_knowledge(s, chat_id: str, k: KnowledgeEntry, *, round_id: str)
                 if Sensitivity.SENSITIVE.value in (row.sensitivity, sensitive)
                 else Sensitivity.NORMAL.value
             ),
+            sensitive_category=k.category or row.sensitive_category,
             date=k.date or row.date,
             round_id=round_id,
         )
@@ -289,7 +291,7 @@ async def write_commit(
             resolved = _resolve(e.resolved_subject)
             if resolved and resolved not in participants:
                 participants.append(resolved)
-            sens = _sensitive(e.sensitivity, None)
+            sens = _sensitive(e.sensitivity, e.category)
             occurs = e.occurred_at
             if occurs.tzinfo is None:
                 occurs = occurs.replace(tzinfo=UTC)
@@ -302,6 +304,7 @@ async def write_commit(
                     quotes=e.quotes,
                     importance=e.importance,
                     sensitivity=sens,
+                    sensitive_category=e.category,
                     source_ctx=chat_id,
                     mood=list(e.mood) if e.mood else None,
                     occurred_at=occurs,
@@ -323,7 +326,7 @@ async def write_commit(
             if not user_id:
                 report.dropped += 1
                 continue
-            sens = _sensitive(f.sensitivity, None, f.key)
+            sens = _sensitive(f.sensitivity, f.category, f.key)
             old = (
                 await s.execute(
                     select(fact_t)
@@ -349,6 +352,7 @@ async def write_commit(
                 importance=f.importance,
                 status="tentative",
                 sensitivity=sens,
+                sensitive_category=f.category,
                 source_ctx=chat_id,
                 round_id=round_id,
                 promotion_count=1,
@@ -367,6 +371,7 @@ async def write_commit(
                         "confidence": f.confidence,
                         "importance": f.importance,
                         "sensitivity": sens,
+                        "sensitive_category": f.category,
                         "source_ctx": chat_id,
                         "round_id": round_id,
                         "updated_at": datetime.now(UTC),
@@ -451,7 +456,7 @@ async def write_commit(
                 report.dropped += 1
                 continue
             a, b = sorted((a, b))
-            sens = _sensitive(Sensitivity.NORMAL, None)
+            sens = _sensitive(r.sensitivity, r.category)
             values = {
                 "familiarity": r.familiarity,
                 "trust": r.trust,
@@ -459,6 +464,7 @@ async def write_commit(
                 "tension": r.tension,
                 "knowing": r.knowing,
                 "sensitivity": sens,
+                "sensitive_category": r.category,
                 "source_ctx": chat_id,
                 "round_id": round_id,
             }
@@ -574,15 +580,16 @@ async def write_commit(
                     ),
                 )
             )
-    if payload.interaction_polarity:
-        from dxkuma_agent.storage.affect import SqlAffect
+        if payload.interaction_polarity:
+            from dxkuma_agent.storage.affect import SqlAffect
 
-        await SqlAffect(db).apply_polarity(
-            chat_id,
-            polarity=payload.interaction_polarity,
-            speaker_id=senders[-1][0] if senders else None,
-            label="delta",
-        )
+            await SqlAffect(db).apply_polarity(
+                chat_id,
+                polarity=payload.interaction_polarity,
+                speaker_id=senders[-1][0] if senders else None,
+                label="delta",
+                session=s,
+            )
     return report
 
 

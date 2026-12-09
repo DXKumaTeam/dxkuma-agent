@@ -15,11 +15,13 @@ def test_explain_silent_verdict() -> None:
                 "unlock_level": 0.6,
                 "familiarity": 0.0,
                 "affect": {"valence": 0.0, "energy": 0.0, "dominance": 0.0},
+                "budget_remaining": 1.5,
             },
         }
     )
     assert "drive_tick" in text and "silent_level1" in text
     assert "阈值 0.5" in text
+    assert "预算余量 1.5" in text
 
 
 def test_explain_outcome_coverage() -> None:
@@ -27,10 +29,17 @@ def test_explain_outcome_coverage() -> None:
         {
             "kind": "outcome",
             "trigger_path": "reactive",
-            "payload": {"sends": 1, "addressed": ["m1"], "skipped": ["m2"]},
+            "payload": {
+                "sends": 1,
+                "addressed": ["m1"],
+                "skipped": ["m2"],
+                "intents": ["i1"],
+                "recalled_ids": ["e1"],
+            },
         }
     )
     assert "发出 1 条" in text and "m1" in text and "跳过" in text and "m2" in text
+    assert "i1" in text and "e1" in text
 
 
 def test_explain_drift_veto_and_reflection_error() -> None:

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.affect import (
@@ -26,6 +29,17 @@ def _aware(value: datetime | None) -> datetime | None:
     if value is not None and value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value
+
+
+@asynccontextmanager
+async def _scope(
+    db: Database, session: AsyncSession | None
+) -> AsyncGenerator[AsyncSession]:
+    if session is not None:
+        yield session
+        return
+    async with db.session() as own:
+        yield own
 
 
 class SqlAffect:
@@ -138,10 +152,11 @@ class SqlAffect:
         rates: FastRates | None = None,
         slow_rate: float = 0.02,
         now: datetime | None = None,
+        session: AsyncSession | None = None,
     ) -> AffectState:
         now = now or datetime.now(UTC)
         rates = rates or FastRates()
-        async with self._db.session() as s:
+        async with _scope(self._db, session) as s:
             fast, last_label, last_time = await self._fast(s, chat_id)
             repeat = is_repeat(
                 label,

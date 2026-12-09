@@ -25,6 +25,7 @@ class EventEntry:
     quotes: list[str] = field(default_factory=list)
     importance: int = 5
     sensitivity: Sensitivity = Sensitivity.NORMAL
+    category: str | None = None
     mood: tuple[float, float] | None = None
     source_chat_id: str = ""
 
@@ -38,6 +39,7 @@ class FactEntry:
     resolved_subject: str | None = None
     confidence: float = 1.0
     sensitivity: Sensitivity = Sensitivity.NORMAL
+    category: str | None = None
     importance: int = 5
 
 
@@ -54,6 +56,8 @@ class RelationEntry:
     affinity: float | None = None
     tension: float | None = None
     knowing: bool = True
+    sensitivity: Sensitivity = Sensitivity.NORMAL
+    category: str | None = None
     evidence: str = ""
 
 
@@ -72,6 +76,7 @@ class KnowledgeEntry:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     importance: int = 5
     sensitivity: Sensitivity = Sensitivity.NORMAL
+    category: str | None = None
     date: dt.date | None = None
 
 

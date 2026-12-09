@@ -41,5 +41,10 @@ async def test_beat_warms_then_cools(env) -> None:
 async def test_apply_ambient_moves_fast(env) -> None:
     affect = SqlAffect(env)
     await affect.apply_ambient("p:group:g", delta=0.02)
-    state = await affect.effective_fast("p:group:g", start_hour=12, end_hour=13)
+    state = await affect.effective_fast(
+        "p:group:g",
+        now=datetime(2026, 1, 1, 15, tzinfo=UTC),
+        start_hour=12,
+        end_hour=13,
+    )
     assert state.valence == pytest.approx(0.0) and state.energy > 0

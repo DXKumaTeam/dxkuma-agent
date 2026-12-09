@@ -537,3 +537,12 @@ unanswered = Table(
     Column("answered_at", DateTime(timezone=True)),
     _created(),
 )
+
+chat_setting = Table(
+    "chat_setting",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("key", String(32), primary_key=True),
+    Column("value", Text, nullable=False, default=""),
+    _updated(),
+)

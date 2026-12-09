@@ -24,11 +24,12 @@ class SqlDecisions:
         trigger_path: str | None = None,
         round_id: str | None = None,
         payload: dict[str, Any] | None = None,
-    ) -> None:
+    ) -> str:
+        decision_id = uuid.uuid4().hex
         async with self._db.session() as s:
             await s.execute(
                 decision_t.insert().values(
-                    id=uuid.uuid4().hex,
+                    id=decision_id,
                     chat_id=chat_id,
                     round_id=round_id,
                     kind=kind,
@@ -49,6 +50,22 @@ class SqlDecisions:
                         decision_t.c.id.not_in(keep),
                     )
                 )
+        return decision_id
+
+    async def merge_payload(self, decision_id: str, patch: dict[str, Any]) -> None:
+        async with self._db.session() as s:
+            current = (
+                await s.execute(
+                    select(decision_t.c.payload).where(decision_t.c.id == decision_id)
+                )
+            ).scalar_one_or_none()
+            if current is None:
+                return
+            await s.execute(
+                decision_t.update()
+                .where(decision_t.c.id == decision_id)
+                .values(payload={**current, **patch})
+            )
 
     async def latest(self, chat_id: str) -> dict | None:
         async with self._db.session() as s:

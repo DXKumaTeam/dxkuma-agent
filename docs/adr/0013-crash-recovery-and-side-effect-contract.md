@@ -147,3 +147,10 @@ Design-Verify阶段已确认的多处session/事务边界实现陷阱的更根�
 - 模块：`runner/transaction.py`
 - 测试：`tests/runner/test_crash_recovery.py`
 - 迁移门：1
+
+## 底物差异（重建版，2026-12-09）
+
+本仓没有公共 `Ports` 枚举，`EconomicHook` 以 `runner/executor_sdk.py` 的内部可选
+`Protocol` 恢复（`economic_hook=` 构造参数，存在与否即信号）；TTS 合成成功后调用
+`charge(chat_id, reason="tts", amount=char_count)`，异常只告警不影响发送，不做补偿/回滚
+（层③精神）。池归属见 [ADR-0010](0010-operations.md) 2026-12-09 节。

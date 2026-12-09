@@ -29,6 +29,8 @@
 - 委托、跨平台拉取、reply/proactive、reflection、multimodal（贴纸识别与媒体描述）、embedding
   在各自池到上限时跳过或拒绝，均写 `cost_rejected` 审计（delegate 另有 `delegate_over_budget`）。
 - token 用量取自 SDK `ResultMessage.usage`（input/output/cache 合计）；embedding 无 usage 时只计次。
+- prompt cache 遥测：usage 拆分 input/cache 读/cache 写，成本行分列落库；每轮写 `cache_usage`
+  审计（含命中率），`/cost` 当日附读/写/未缓存与命中率。缓存只观测，不参与六池熔断判定。
 - 成本行带 `chat_id`，进 30 天清理与 `/forget` 短表。
 - 默认沙盒声明 `network.allow=[api.anthropic.com]` + `strictAllowlist=true`；校验是纯函数，
   平台是否真的提供沙盒仍由 SDK 在回合内报错（Windows 即如此）。
@@ -60,3 +62,12 @@
 - 当前证据：单测 264 passed、集成 7 passed、契约 15 passed（1 skip、1 xfail）；
   `ruff check`、`ruff format --check`、`ty check .` 全绿。
 - 仍开放：reef 实测、Linux 沙盒实测、embedding usage、真实 QQ。
+
+## 复核（2026-12-09，prompt cache 遥测）
+
+- 落地 ADR-0010 2026-07-08 更新节：`sdk_text.usage_split` 归一化
+  input/output/cache_read/cache_creation，`RunText` 与 `Round` 携带缓存字段；成本表迁移 0021
+  增三列，`/cost` 显示命中率，每轮写 `cache_usage` 审计。
+- 计量口径：`tokens` 仍为四项合计供熔断权重使用，缓存仅新增列与展示，不改判定。
+- 覆盖：`tests/test_sdk_text.py`（拆分/汇总）、`tests/test_cost.py`（缓存汇总/渲染）、
+  `tests/test_service.py::test_round_tokens_charged`（入账与审计）。

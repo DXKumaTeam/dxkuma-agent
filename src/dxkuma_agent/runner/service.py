@@ -750,8 +750,29 @@ class RoundService:
             await tx.degrade("wall_clock")
         except Exception as exc:
             await tx.degrade(f"executor:{type(exc).__name__}")
-        if rnd.tokens and self._cost is not None:
-            await self._cost.add(pool, amount=0.0, tokens=rnd.tokens, chat_id=str(chat))
+        if rnd.tokens or rnd.cache_read or rnd.cache_creation:
+            if self._cost is not None:
+                await self._cost.add(
+                    pool,
+                    amount=0.0,
+                    tokens=rnd.tokens,
+                    input_tokens=rnd.input_tokens,
+                    cache_read=rnd.cache_read,
+                    cache_creation=rnd.cache_creation,
+                    chat_id=str(chat),
+                )
+            prompt_tokens = rnd.input_tokens + rnd.cache_read + rnd.cache_creation
+            await self._audit.write(
+                "cache_usage",
+                chat_id=rnd.chat_id,
+                pool=pool,
+                input_tokens=rnd.input_tokens,
+                cache_read=rnd.cache_read,
+                cache_creation=rnd.cache_creation,
+                hit_ratio=(
+                    round(rnd.cache_read / prompt_tokens, 4) if prompt_tokens else 0.0
+                ),
+            )
         records = await self._sent_log.by_round(rnd.id)
         batch_ids = {e.message_id for e in batch.events}
         quoted = {

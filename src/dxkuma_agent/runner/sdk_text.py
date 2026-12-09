@@ -1,8 +1,9 @@
-"""收集 SDK 响应里的文本块与 token 用量。"""
+"""收集 SDK 响应里的文本块与 token 用量（含缓存读写拆分）。"""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any
 
 USAGE_KEYS = (
@@ -13,34 +14,76 @@ USAGE_KEYS = (
 )
 
 
+@dataclass(slots=True)
+class Usage:
+    input: int = 0
+    output: int = 0
+    cache_creation: int = 0
+    cache_read: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.input + self.output + self.cache_creation + self.cache_read
+
+    def add(self, other: Usage) -> None:
+        self.input += other.input
+        self.output += other.output
+        self.cache_creation += other.cache_creation
+        self.cache_read += other.cache_read
+
+
 class RunText(str):
     """携带本次调用 token 用量的文本，仍是 str。"""
 
     tokens: int
+    cache_read: int
+    cache_creation: int
 
-    def __new__(cls, text: str, tokens: int = 0) -> RunText:
+    def __new__(
+        cls,
+        text: str,
+        tokens: int = 0,
+        *,
+        cache_read: int = 0,
+        cache_creation: int = 0,
+    ) -> RunText:
         obj = super().__new__(cls, text)
         obj.tokens = tokens
+        obj.cache_read = cache_read
+        obj.cache_creation = cache_creation
         return obj
 
 
-def usage_tokens(message: Any) -> int:
+def _int(value: Any) -> int:
+    return int(value) if isinstance(value, (int, float)) else 0
+
+
+def usage_split(message: Any) -> Usage:
     usage = getattr(message, "usage", None) or {}
-    total = 0
-    for key in USAGE_KEYS:
-        value = usage.get(key)
-        if isinstance(value, (int, float)):
-            total += int(value)
-    return total
+    return Usage(
+        input=_int(usage.get("input_tokens")),
+        output=_int(usage.get("output_tokens")),
+        cache_creation=_int(usage.get("cache_creation_input_tokens")),
+        cache_read=_int(usage.get("cache_read_input_tokens")),
+    )
+
+
+def usage_tokens(message: Any) -> int:
+    return usage_split(message).total
 
 
 async def collect_text(messages: AsyncIterator[Any]) -> RunText:
     parts: list[str] = []
-    tokens = 0
+    usage = Usage()
     async for message in messages:
-        tokens += usage_tokens(message)
+        usage.add(usage_split(message))
         for block in getattr(message, "content", None) or []:
             text = getattr(block, "text", None)
             if text:
                 parts.append(text)
-    return RunText("".join(parts), tokens)
+    return RunText(
+        "".join(parts),
+        usage.total,
+        cache_read=usage.cache_read,
+        cache_creation=usage.cache_creation,
+    )

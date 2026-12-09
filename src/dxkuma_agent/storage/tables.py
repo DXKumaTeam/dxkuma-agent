@@ -359,6 +359,9 @@ cost = Table(
     Column("pool", String(16), nullable=False, index=True),
     Column("amount", Float, nullable=False),
     Column("tokens", Integer, nullable=False, server_default="0"),
+    Column("input_tokens", Integer, nullable=False, server_default="0"),
+    Column("cache_read_tokens", Integer, nullable=False, server_default="0"),
+    Column("cache_creation_tokens", Integer, nullable=False, server_default="0"),
     _chat(),
     _created(),
 )

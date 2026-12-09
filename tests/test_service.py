@@ -1,5 +1,6 @@
 from datetime import datetime
 
+import pytest
 from sqlalchemy import select
 
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
@@ -193,17 +194,23 @@ async def test_round_tokens_charged() -> None:
     class TokenCommitter(Committer):
         async def execute(self, round, *args, **kwargs) -> None:
             round.tokens = 321
+            round.input_tokens = 100
+            round.cache_read = 200
+            round.cache_creation = 21
             await super().execute(round, *args, **kwargs)
 
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
     cost = SqlCost(db)
     try:
-        svc, _ = service(TokenCommitter(), cost=cost)
+        svc, audit = service(TokenCommitter(), cost=cost)
         await svc.submit(event())
         await svc._dispatcher.join()
         assert await cost.used_tokens("reply") == 321
         assert await cost.used("reply") == 1
+        assert await cost.cache_summary() == (100, 200, 21)
+        event_row = next(r for r in audit.rows if r["kind"] == "cache_usage")
+        assert event_row["hit_ratio"] == pytest.approx(200 / 321, abs=1e-4)
     finally:
         await db.dispose()
 

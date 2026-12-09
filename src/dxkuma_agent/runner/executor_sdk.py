@@ -31,7 +31,7 @@ from dxkuma_agent.memory.write import write_profile
 from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.interactions import target_ok
-from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_tokens
+from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_split
 from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
@@ -1307,7 +1307,11 @@ class SdkRoundExecutor:
                     break
                 except StopAsyncIteration:
                     break
-                round.tokens += usage_tokens(message)
+                used = usage_split(message)
+                round.tokens += used.total
+                round.input_tokens += used.input
+                round.cache_read += used.cache_read
+                round.cache_creation += used.cache_creation
         if timed_out:
             await tx.degrade("wall_clock")
         if dirty:

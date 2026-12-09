@@ -30,6 +30,9 @@ class SqlCost:
         *,
         amount: float = 1.0,
         tokens: int = 0,
+        input_tokens: int = 0,
+        cache_read: int = 0,
+        cache_creation: int = 0,
         chat_id: str = "",
     ) -> None:
         async with self._db.session() as s:
@@ -39,6 +42,9 @@ class SqlCost:
                     pool=pool,
                     amount=amount,
                     tokens=max(0, tokens),
+                    input_tokens=max(0, input_tokens),
+                    cache_read_tokens=max(0, cache_read),
+                    cache_creation_tokens=max(0, cache_creation),
                     chat_id=chat_id,
                 )
             )
@@ -79,6 +85,21 @@ class SqlCost:
 
     async def token_summary(self, *, days: float = 1.0) -> dict[str, int]:
         return {pool: await self.used_tokens(pool, days=days) for pool in POOLS}
+
+    async def cache_summary(self, *, days: float = 1.0) -> tuple[int, int, int]:
+        """近窗口 (未缓存输入, cache 读, cache 写) tokens。"""
+        since = datetime.now(UTC) - timedelta(days=days)
+        async with self._db.session() as s:
+            row = (
+                await s.execute(
+                    select(
+                        func.coalesce(func.sum(cost_t.c.input_tokens), 0),
+                        func.coalesce(func.sum(cost_t.c.cache_read_tokens), 0),
+                        func.coalesce(func.sum(cost_t.c.cache_creation_tokens), 0),
+                    ).where(cost_t.c.created_at >= since)
+                )
+            ).one()
+        return int(row[0]), int(row[1]), int(row[2])
 
     async def over(self, pool: str, cap: int) -> bool:
         return cap > 0 and await self.weighted(pool) >= cap

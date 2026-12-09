@@ -19,6 +19,7 @@ def render(
     caps: dict[str, int],
     month: dict[str, float] | None = None,
     tokens: dict[str, int] | None = None,
+    cache: tuple[int, int, int] | None = None,
 ) -> str:
     tokens = tokens or {}
     lines = ["今日各池用量（次 / tokens）："]
@@ -28,6 +29,14 @@ def render(
         suffix = f" / 上限 {cap}" if cap > 0 else "（无上限）"
         lines.append(
             f"- {LABELS[pool]}：{used} / {int(tokens.get(pool, 0))} tokens{suffix}"
+        )
+    if cache is not None:
+        uncached, read, creation = cache
+        prompt = uncached + read + creation
+        ratio = read / prompt if prompt else 0.0
+        lines.append(
+            f"今日 prompt cache：读 {read} / 写 {creation} / 未缓存 {uncached}，"
+            f"命中率 {ratio:.1%}"
         )
     if month is not None:
         lines.append("近 30 天各池用量（次）：")

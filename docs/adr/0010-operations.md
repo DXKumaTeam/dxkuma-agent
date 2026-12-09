@@ -80,6 +80,20 @@ embedding 画像都不同，硬塞进任一池会让该池预算含义变模糊�
   命中率，验证"冻结快照+可变尾部"（[ADR-0009](0009-memory-engineering.md)）这一设计的"省钱"假设在
   生产中是否真的成立，作为经济 hook port 的附加可观测指标，不影响六池预算/熔断的判定逻辑本身。
 
+## 更新（2026-12-09，本仓实现）：Prompt Cache 命中率遥测落地
+
+2026-07-08 更新节的遥测项实现，归一化形状适配本仓底物（主回合走 Claude Agent SDK、
+旁路走 any-llm）：
+
+- **归一化**：`sdk_text.usage_split` 把 SDK usage 拆成 `input/output/cache_read/
+  cache_creation`；`RunText` 与 `Round` 均携带缓存读写，汇总仍保留四项合计
+  `tokens` 供六池权重使用。旁路 any-llm 的 usage 仍只取 total（provider 形状不一）。
+- **落库**：`cost` 表新增 `input_tokens`/`cache_read_tokens`/`cache_creation_tokens`
+  （迁移 0021）；每轮另写 `cache_usage` 审计（input/读/写/命中率）。`/cost` 当日汇总
+  显示读/写/未缓存与命中率，滚动窗口口径同其余成本项。
+- **不参与判定**：命中率只是观测，不改六池预算/熔断本身（维持原决策）。
+- `savings_ratio` 以命中率（cache_read / prompt token）表达，未引入价目表估算金额。
+
 ## 更新（2026-07-10 第三方项目对照 grill 第二轮）：按 provider 并发节流为实现细节
 
 对旧实现 `agent_impl_old` 缺口再审计时发现其对每个 provider/模型客户端设了并发信号量节流

@@ -90,6 +90,9 @@ class Round:
     counter: BrakeCounter = field(default_factory=BrakeCounter)
     sends: int = 0
     tokens: int = 0
+    input_tokens: int = 0
+    cache_read: int = 0
+    cache_creation: int = 0
     committed: bool = False
     braked: bool = False
     degraded: bool = False

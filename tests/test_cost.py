@@ -50,3 +50,16 @@ def test_render() -> None:
     )
     assert "委托：3 / 1200 tokens / 上限 5" in text
     assert "回复：0 / 0 tokens（无上限）" in text
+
+
+def test_render_cache() -> None:
+    text = render({p: 0 for p in POOLS}, {}, cache=(100, 300, 100))
+    assert "读 300 / 写 100 / 未缓存 100" in text
+    assert "命中率 60.0%" in text
+    assert "命中率 0.0%" in render({p: 0 for p in POOLS}, {}, cache=(0, 0, 0))
+
+
+async def test_cache_summary(cost: SqlCost) -> None:
+    await cost.add("reply", amount=0, tokens=500, input_tokens=400, cache_read=80)
+    await cost.add("reply", amount=0, tokens=300, cache_creation=20)
+    assert await cost.cache_summary() == (400, 80, 20)

@@ -975,6 +975,7 @@ async def _on_cost(bot: Bot, event: Event) -> None:
             caps,
             month=await _cost.summary(days=30),
             tokens=await _cost.token_summary(),
+            cache=await _cost.cache_summary(),
         )
     )
 

@@ -18,6 +18,24 @@ def completion(content: str, tokens: int = 7) -> Any:
     return Fake()
 
 
+async def test_embed_reports_usage(monkeypatch) -> None:
+    from dxkuma_agent.memory.embedding import embed_meter
+
+    async def fake(**kwargs: Any) -> Any:
+        return SimpleNamespace(
+            data=[SimpleNamespace(embedding=[1.0])],
+            usage=SimpleNamespace(prompt_tokens=9),
+        )
+
+    monkeypatch.setattr(side_llm, "aembedding", fake)
+    emb = side_llm.AnyLlmEmbedder(
+        provider="openai", model="m", api_base=None, api_key="k"
+    )
+    with embed_meter() as meter:
+        await emb.embed(["a", "b"])
+    assert meter[0] == 9
+
+
 async def test_analyze_image_builds_blocks(monkeypatch) -> None:
     fake = completion("一张图")
     monkeypatch.setattr(side_llm, "acompletion", fake)

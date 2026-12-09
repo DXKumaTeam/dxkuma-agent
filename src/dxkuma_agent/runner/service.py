@@ -25,7 +25,7 @@ from dxkuma_agent.gating.pipeline import (
     TriggerKind as GateKind,
 )
 from dxkuma_agent.memory.affect import AffectState
-from dxkuma_agent.memory.embedding import Embedder
+from dxkuma_agent.memory.embedding import Embedder, embed_meter
 from dxkuma_agent.memory.ingest import embed_commit
 from dxkuma_agent.memory.sent_log import SentLog
 from dxkuma_agent.memory.snapshot import SnapshotData, render_snapshot
@@ -839,14 +839,22 @@ class RoundService:
             if embed_ok:
                 try:
                     async with asyncio.timeout(self._embed_seconds):
-                        n = await embed_commit(
-                            tx.payload,
-                            round_id=rnd.id,
+                        with embed_meter() as meter:
+                            n = await embed_commit(
+                                tx.payload,
+                                round_id=rnd.id,
+                                chat_id=rnd.chat_id,
+                                vectors=self._vectors,
+                                embedder=self._embedder,
+                                collection=self._embedding_collection,
+                                batch_limit=self._embed_batch_limit,
+                            )
+                    if meter[0] and self._cost is not None:
+                        await self._cost.add(
+                            "embedding",
+                            amount=0.0,
+                            tokens=meter[0],
                             chat_id=rnd.chat_id,
-                            vectors=self._vectors,
-                            embedder=self._embedder,
-                            collection=self._embedding_collection,
-                            batch_limit=self._embed_batch_limit,
                         )
                     if n and self._db:
                         async with self._db.session() as s:
@@ -889,13 +897,21 @@ class RoundService:
                 for i, s in enumerate(tx.payload.sent if tx.payload else [])
             ]
             try:
-                await write_archive(
-                    self._db,
-                    entries,
-                    vectors=self._vectors,
-                    embedder=self._embedder,
-                    threshold=self._archive_threshold,
-                )
+                with embed_meter() as meter:
+                    await write_archive(
+                        self._db,
+                        entries,
+                        vectors=self._vectors,
+                        embedder=self._embedder,
+                        threshold=self._archive_threshold,
+                    )
+                if meter[0] and self._cost is not None:
+                    await self._cost.add(
+                        "embedding",
+                        amount=0.0,
+                        tokens=meter[0],
+                        chat_id=rnd.chat_id,
+                    )
             except Exception as exc:
                 await tx.degrade(f"archive:{type(exc).__name__}")
         if self._drive and kind is GateKind.PERIODIC and records:

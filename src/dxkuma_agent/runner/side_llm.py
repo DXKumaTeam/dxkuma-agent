@@ -7,6 +7,7 @@ from typing import Any, cast
 from any_llm import acompletion, aembedding
 from any_llm.types.completion import ChatCompletion
 
+from dxkuma_agent.memory.embedding import report_tokens
 from dxkuma_agent.runner.sdk_text import RunText
 
 SIDE_SYSTEM = "你是离线批处理器，只按用户要求输出。"
@@ -123,4 +124,8 @@ class AnyLlmEmbedder:
             api_key=self._api_key,
             inputs=texts,
         )
+        usage = getattr(response, "usage", None)
+        tokens = getattr(usage, "prompt_tokens", 0) or getattr(usage, "total_tokens", 0)
+        if isinstance(tokens, int):
+            report_tokens(tokens)
         return [list(item.embedding) for item in response.data]

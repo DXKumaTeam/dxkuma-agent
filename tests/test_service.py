@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.commit import CommitPayload, EventEntry, SentEntry
+from dxkuma_agent.memory.embedding import report_tokens
 from dxkuma_agent.memory.sent_log import InMemorySentLog
 from dxkuma_agent.ops.audit import MemoryAudit
 from dxkuma_agent.runner.round_config import RoundConfig
@@ -85,6 +86,8 @@ class FakeEmbedder:
         if self.fail:
             raise RuntimeError("down")
         self.calls.append(texts)
+        for t in texts:
+            report_tokens(len(t))
         return [[float(len(t))] * self.dim for t in texts]
 
 
@@ -225,24 +228,28 @@ async def test_wall_clock_degrades() -> None:
 
 
 async def test_commit_embeds_then_archives() -> None:
+    from dxkuma_agent.storage.cost import SqlCost
+
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
+    cost = SqlCost(db)
     emb, vec = FakeEmbedder(), FakeVectors()
-    svc, audit = service(Committer(), embedder=emb, vectors=vec, db=db)
+    svc, audit = service(Committer(), embedder=emb, vectors=vec, db=db, cost=cost)
     try:
         await svc.submit(event())
         await svc._dispatcher.join()
         async with db.session() as s:
             embedded = (await s.execute(select(event_t.c.embedded))).scalar_one()
+        assert embedded is True
+        assert await cost.used_tokens("embedding") > 0
+        assert emb.calls[0] == ["hey"]
+        episodic = [r for r in vec.rows if r[0] == "episodic"]
+        assert episodic and episodic[0][1].endswith(":event:0")
+        assert episodic[0][3]["kind"] == "event"
+        assert any(r[0] == "checkpoint" for r in vec.rows)
+        assert audit.rows[-1]["kind"] == "round_archived"
     finally:
         await db.dispose()
-    assert embedded is True
-    assert emb.calls[0] == ["hey"]
-    episodic = [r for r in vec.rows if r[0] == "episodic"]
-    assert episodic and episodic[0][1].endswith(":event:0")
-    assert episodic[0][3]["kind"] == "event"
-    assert any(r[0] == "checkpoint" for r in vec.rows)
-    assert audit.rows[-1]["kind"] == "round_archived"
 
 
 async def test_embed_failure_degrades_but_archives() -> None:

@@ -52,7 +52,9 @@
 
 - reef 本地环境无二进制，双跑脚本本次实际只跑了 claude；CI job 也未有真实 reef 可执行文件验证。
 - 沙盒只在配置层 fail-closed，未在 Linux 目标机实测；Windows 无能力位，已知会在回合内报错。
-- embedding 无 token usage 上报，只按调用计次；turn 超时时已拿到的 usage 仍会入账。
+- embedding token usage 由 `AnyLlmEmbedder` 读取 `usage.prompt_tokens` 上报，经
+  contextvar 计量后按实际 token 记 `embedding` 池；缺 usage 时仍按调用计次。
+- turn 超时时已拿到的 usage 仍会入账。
 - 门 5 委托的 token 用量、reflection 冷却/灰度等其余开放项见门 5 文档。
 - 真实 QQ 冒烟。
 
@@ -71,3 +73,11 @@
 - 计量口径：`tokens` 仍为四项合计供熔断权重使用，缓存仅新增列与展示，不改判定。
 - 覆盖：`tests/test_sdk_text.py`（拆分/汇总）、`tests/test_cost.py`（缓存汇总/渲染）、
   `tests/test_service.py::test_round_tokens_charged`（入账与审计）。
+
+## 复核（2026-12-09，embedding usage）
+
+- `memory/embedding.embed_meter`（contextvar）收集 token，`AnyLlmEmbedder` 从
+  `usage.prompt_tokens` 上报；service 在 commit/archive 嵌入后按量记 `embedding` 池，
+  不再只计次。fake embedder 不报 usage 时行为不变。
+- 覆盖：`tests/test_side_llm.py::test_embed_reports_usage`、
+  `tests/test_service.py::test_commit_embeds_then_archives`。

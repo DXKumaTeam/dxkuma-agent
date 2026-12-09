@@ -6,10 +6,10 @@ import nonebot
 nonebot.init(driver="~none")
 
 from dxkuma_agent.config import SETTINGS  # noqa: E402
+from dxkuma_agent.entry_commands import _on_revoke  # noqa: E402
 from dxkuma_agent.entry_reactive import (  # noqa: E402
     _on_message,
     _on_notice,
-    _on_revoke,
     to_onebot12,
 )
 
@@ -328,6 +328,7 @@ async def test_setslowinterrupt_requires_group_admin(monkeypatch) -> None:
     import pytest
     from nonebot.exception import FinishedException
 
+    import dxkuma_agent.entry_commands as ec
     import dxkuma_agent.entry_reactive as er
 
     done = []
@@ -348,12 +349,12 @@ async def test_setslowinterrupt_requires_group_admin(monkeypatch) -> None:
         done.append(msg)
         raise FinishedException
 
-    monkeypatch.setattr(er.slow_cmd, "finish", finish)
+    monkeypatch.setattr(ec.slow_cmd, "finish", finish)
     monkeypatch.setattr("dxkuma_agent.entry_reactive._slow", Slow())
     raw = event()
     raw["message"] = [{"type": "text", "data": {"text": "/setslowinterrupt on"}}]
     with pytest.raises(FinishedException):
-        await er._on_setslowinterrupt(Bot(), FakeEvent(raw))
+        await ec._on_setslowinterrupt(Bot(), FakeEvent(raw))
     assert done and "管理员" in done[0]
     assert er._slow is not None
     assert cast(Any, er._slow).writes == []
@@ -361,7 +362,7 @@ async def test_setslowinterrupt_requires_group_admin(monkeypatch) -> None:
     bot = Bot()
     bot.role = "admin"
     with pytest.raises(FinishedException):
-        await er._on_setslowinterrupt(bot, FakeEvent(raw))
+        await ec._on_setslowinterrupt(bot, FakeEvent(raw))
     assert cast(Any, er._slow).writes == [("onebot12:group:g1", True)]
 
 
@@ -369,6 +370,7 @@ async def test_diagnose_reports_health(monkeypatch) -> None:
     import pytest
     from nonebot.exception import FinishedException
 
+    import dxkuma_agent.entry_commands as ec
     import dxkuma_agent.entry_reactive as er
     from dxkuma_agent.storage.engine import Database
 
@@ -391,14 +393,14 @@ async def test_diagnose_reports_health(monkeypatch) -> None:
     monkeypatch.setattr(er, "_db", db)
     monkeypatch.setattr(er, "_audit", Audit())
     monkeypatch.setattr(er, "_is_admin", admin)
-    monkeypatch.setattr(er.diagnose_cmd, "finish", finish)
+    monkeypatch.setattr(ec.diagnose_cmd, "finish", finish)
     raw = {
         "message_id": "m9",
         "user_id": "u1",
         "message": [{"type": "text", "data": {"text": "/diagnose"}}],
     }
     with pytest.raises(FinishedException):
-        await er._on_diagnose(FakeBot(), FakeEvent(raw))
+        await ec._on_diagnose(FakeBot(), FakeEvent(raw))
     assert done and "健康检查" in done[0]
     assert audited == []
     await db.dispose()
@@ -440,14 +442,14 @@ async def test_revoke_latest_message(monkeypatch) -> None:
             calls.append((action, params))
 
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
-    import dxkuma_agent.entry_reactive as er
+    import dxkuma_agent.entry_commands as ec
 
     done = []
 
     async def finish(msg: str) -> None:
         done.append(msg)
 
-    monkeypatch.setattr(er.revoke_cmd, "finish", finish)
+    monkeypatch.setattr(ec.revoke_cmd, "finish", finish)
     raw = {
         "message_id": "rev1",
         "user_id": "u1",
@@ -496,6 +498,7 @@ async def test_setmodel_private_admin(monkeypatch) -> None:
     import pytest
     from nonebot.exception import FinishedException
 
+    import dxkuma_agent.entry_commands as ec
     import dxkuma_agent.entry_reactive as er
     from dxkuma_agent.storage.chat_settings import SqlChatSettings
     from dxkuma_agent.storage.engine import Database
@@ -519,14 +522,14 @@ async def test_setmodel_private_admin(monkeypatch) -> None:
     monkeypatch.setattr(er, "_chat_settings", settings)
     monkeypatch.setattr(er, "_audit", Audit())
     monkeypatch.setattr(er, "_is_admin", admin)
-    monkeypatch.setattr(er.setmodel_cmd, "finish", finish)
+    monkeypatch.setattr(ec.setmodel_cmd, "finish", finish)
     raw = {
         "message_id": "m1",
         "user_id": "u1",
         "message": [{"type": "text", "data": {"text": "/setmodel other-model"}}],
     }
     with pytest.raises(FinishedException):
-        await er._on_setmodel(FakeBot(), FakeEvent(raw))
+        await ec._on_setmodel(FakeBot(), FakeEvent(raw))
     assert await settings.model("onebot12:private:u1") == "other-model"
     assert done and "DXKUMA_MODEL_MEDIA_KINDS" in done[0]
     await db.dispose()
@@ -536,6 +539,7 @@ async def test_settool_rejects_unknown_and_toggles(monkeypatch) -> None:
     import pytest
     from nonebot.exception import FinishedException
 
+    import dxkuma_agent.entry_commands as ec
     import dxkuma_agent.entry_reactive as er
     from dxkuma_agent.storage.chat_settings import SqlChatSettings
     from dxkuma_agent.storage.engine import Database
@@ -571,7 +575,7 @@ async def test_settool_rejects_unknown_and_toggles(monkeypatch) -> None:
     monkeypatch.setattr(er, "_tool_registry", registry)
     monkeypatch.setattr(er, "_audit", Audit())
     monkeypatch.setattr(er, "_is_admin", admin)
-    monkeypatch.setattr(er.settool_cmd, "finish", finish)
+    monkeypatch.setattr(ec.settool_cmd, "finish", finish)
 
     def raw(text: str) -> dict:
         return {
@@ -581,14 +585,14 @@ async def test_settool_rejects_unknown_and_toggles(monkeypatch) -> None:
         }
 
     with pytest.raises(FinishedException):
-        await er._on_settool(FakeBot(), FakeEvent(raw("/settool nope off")))
+        await ec._on_settool(FakeBot(), FakeEvent(raw("/settool nope off")))
     assert done and "没有这个外部工具" in done[-1]
 
     with pytest.raises(FinishedException):
-        await er._on_settool(FakeBot(), FakeEvent(raw("/settool weather off")))
+        await ec._on_settool(FakeBot(), FakeEvent(raw("/settool weather off")))
     assert await settings.disabled_tools("onebot12:private:u1") == {"weather"}
     with pytest.raises(FinishedException):
-        await er._on_settool(FakeBot(), FakeEvent(raw("/settool weather on")))
+        await ec._on_settool(FakeBot(), FakeEvent(raw("/settool weather on")))
     assert await settings.disabled_tools("onebot12:private:u1") == set()
     await db.dispose()
 
@@ -597,6 +601,7 @@ async def test_reloadprompt_reloads(monkeypatch) -> None:
     import pytest
     from nonebot.exception import FinishedException
 
+    import dxkuma_agent.entry_commands as ec
     import dxkuma_agent.entry_reactive as er
 
     calls = []
@@ -614,13 +619,13 @@ async def test_reloadprompt_reloads(monkeypatch) -> None:
 
     monkeypatch.setattr(er, "_executor", Executor())
     monkeypatch.setattr(er, "SETTINGS", Settings())
-    monkeypatch.setattr(er.reloadprompt_cmd, "finish", finish)
+    monkeypatch.setattr(ec.reloadprompt_cmd, "finish", finish)
     raw = {
         "message_id": "m1",
         "user_id": "u1",
         "message": [{"type": "text", "data": {"text": "/reloadprompt"}}],
     }
     with pytest.raises(FinishedException):
-        await er._on_reloadprompt(FakeBot(), FakeEvent(raw))
+        await ec._on_reloadprompt(FakeBot(), FakeEvent(raw))
     assert 1 in calls
     assert "重载" in calls[-1]

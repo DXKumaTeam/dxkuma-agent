@@ -5,13 +5,13 @@ from dxkuma_agent.runner.pipeline import Phase, Pipeline
 
 def test_fixed_order() -> None:
     p = Pipeline()
-    for phase in [Phase.ASSEMBLE, Phase.SDK, Phase.TOOLS, Phase.SENDS]:
+    for phase in [Phase.ASSEMBLE, Phase.SDK, Phase.COMMIT]:
         p.enter(phase)
-    assert p.phase is Phase.SENDS
+    assert p.phase is Phase.COMMIT
 
 
 def test_no_rollback() -> None:
     p = Pipeline()
     p.enter(Phase.COMMIT)
     with pytest.raises(ValueError, match="回退"):
-        p.enter(Phase.TOOLS)
+        p.enter(Phase.SDK)

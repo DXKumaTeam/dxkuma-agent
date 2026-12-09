@@ -11,7 +11,7 @@ from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.sent_log import InMemorySentLog
 from dxkuma_agent.ops.audit import MemoryAudit
 from dxkuma_agent.runner import executor_sdk
-from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
+from dxkuma_agent.runner.executor_sdk import ExecutorConfig, SdkRoundExecutor
 from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.engine import Database
@@ -59,14 +59,6 @@ class FakeClient:
     async def interrupt(self) -> None: ...
 
 
-@pytest.fixture
-async def db() -> AsyncGenerator[Database]:
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
-
-
 async def _run(executor: SdkRoundExecutor) -> None:
     FakeClient.seen.clear()
     r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
@@ -80,10 +72,7 @@ async def _run(executor: SdkRoundExecutor) -> None:
 def _executor(db: Database, memory: SqlMemory | None) -> SdkRoundExecutor:
     return SdkRoundExecutor(
         lambda _t: FakeSender(),
-        cc_bin="claude",
-        model=None,
-        wall_seconds=5,
-        max_turns=2,
+        config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=5, max_turns=2),
         memory=memory,
     )
 
@@ -131,10 +120,9 @@ async def test_chat_settings_override_model(
     monkeypatch.setattr(executor_sdk, "ClaudeSDKClient", FakeClient)
     executor = SdkRoundExecutor(
         lambda _t: FakeSender(),
-        cc_bin="claude",
-        model="base-model",
-        wall_seconds=5,
-        max_turns=2,
+        config=ExecutorConfig(
+            cc_bin="claude", model="base-model", wall_seconds=5, max_turns=2
+        ),
         chat_settings=Settings(),
     )
     await _run(executor)
@@ -182,10 +170,7 @@ async def test_tts_char_count_charges_economic_hook(
     FakeClient.seen.clear()
     executor = SdkRoundExecutor(
         lambda _t: VoiceSender(),
-        cc_bin="claude",
-        model=None,
-        wall_seconds=5,
-        max_turns=2,
+        config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=5, max_turns=2),
         tts=FakeTts(),
         economic_hook=Hook(),
     )

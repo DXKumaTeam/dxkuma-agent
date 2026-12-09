@@ -9,14 +9,13 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from nonebot import get_driver, on_command, on_message, on_notice
+from nonebot import get_driver, on_message, on_notice
 from nonebot.adapters import Event
 from nonebot.adapters.onebot.v11 import Bot
-from nonebot.internal.matcher import Matcher
 
 from dxkuma_agent.adapters.interactions import REGISTRY as INTERACTIONS
 from dxkuma_agent.adapters.interactions import to_interaction
-from dxkuma_agent.adapters.onebot11 import CAPABILITIES, TAGS, OneBot11Sender
+from dxkuma_agent.adapters.onebot11 import TAGS, OneBot11Sender
 from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
 from dxkuma_agent.config import SETTINGS
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
@@ -25,23 +24,14 @@ from dxkuma_agent.memory.media import sticker_refs
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.sweep import sweep_embeddings
 from dxkuma_agent.memory.vectors import QdrantStore, SqliteVecStore
-from dxkuma_agent.ops.audit_view import render as render_audit
-from dxkuma_agent.ops.audit_view import render_jsonl
-from dxkuma_agent.ops.cost import render as render_cost
-from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.ops.health import collect as collect_health
-from dxkuma_agent.ops.health import render as render_health
 from dxkuma_agent.ops.health_digest import digest as build_health_digest
-from dxkuma_agent.ops.health_digest import render as render_health_digest
-from dxkuma_agent.ops.model_probe import probe as probe_model
-from dxkuma_agent.ops.why_query import render as render_why_query
-from dxkuma_agent.ops.why_query import render_offline
 from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
 from dxkuma_agent.runner.callback_scan import scan as scan_callbacks
 from dxkuma_agent.runner.context import load_persona
 from dxkuma_agent.runner.delegator import Delegator, sdk_runner
-from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
+from dxkuma_agent.runner.executor_sdk import ExecutorConfig, SdkRoundExecutor
 from dxkuma_agent.runner.puller import PULL_PROMPT, Puller
 from dxkuma_agent.runner.recovery import recover_delegates, recover_stale
 from dxkuma_agent.runner.reflection import ReflectionLoop
@@ -54,13 +44,13 @@ from dxkuma_agent.runner.speech import SpeechFormatter
 from dxkuma_agent.runner.sticker_learner import StickerLearner
 from dxkuma_agent.runner.tts import AnyLlmTts
 from dxkuma_agent.runner.workspace import prune as prune_workspaces
-from dxkuma_agent.runner.workspace import remove as remove_workspace
 from dxkuma_agent.storage.affect import SqlAffect
 from dxkuma_agent.storage.ambient import SqlAmbient
 from dxkuma_agent.storage.audit import SqlAudit
 from dxkuma_agent.storage.callbacks import SqlCallbacks
 from dxkuma_agent.storage.chat_settings import SqlChatSettings
-from dxkuma_agent.storage.cleanup import cleanup, forget_chat
+from dxkuma_agent.storage.cleanup import cleanup
+from dxkuma_agent.storage.cleanup import forget_chat as forget_chat
 from dxkuma_agent.storage.cost import SqlCost
 from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.delegate import SqlDelegate
@@ -302,58 +292,62 @@ async def _start() -> None:
     load_modules(SETTINGS.tool_modules, _tool_registry)
     executor = SdkRoundExecutor(
         lambda bot: OneBot11Sender(bot),
-        cc_bin=SETTINGS.cc_bin,
-        model=SETTINGS.model,
-        wall_seconds=SETTINGS.round_wall_seconds,
-        max_turns=SETTINGS.max_turns_safety,
-        persona_path=Path(SETTINGS.persona_path) if SETTINGS.persona_path else None,
-        sandbox=SETTINGS.sandbox,
-        workspace_root=workspace_root,
-        tags=TAGS,
+        config=ExecutorConfig(
+            cc_bin=SETTINGS.cc_bin,
+            model=SETTINGS.model,
+            wall_seconds=SETTINGS.round_wall_seconds,
+            max_turns=SETTINGS.max_turns_safety,
+            persona_path=(
+                Path(SETTINGS.persona_path) if SETTINGS.persona_path else None
+            ),
+            sandbox=SETTINGS.sandbox,
+            workspace_root=workspace_root,
+            tags=TAGS,
+            recall_weights=weights,
+            search_pool=SETTINGS.search_memory_pool,
+            search_chars=SETTINGS.search_memory_chars,
+            recall_unlock_threshold=SETTINGS.recall_unlock_threshold,
+            media_kinds={
+                k.strip() for k in SETTINGS.model_media_kinds.split(",") if k.strip()
+            },
+            fallback_chain=[
+                (
+                    str(item.get("model", "")),
+                    {str(k) for k in item.get("kinds", [])},
+                )
+                for item in SETTINGS.multimodal_fallbacks
+                if item.get("model")
+            ],
+            speech=speech,
+            tts_cap=SETTINGS.cost_cap_tts,
+            embedding_cap=SETTINGS.cost_cap_embedding,
+            multimodal_cap=SETTINGS.cost_cap_multimodal,
+            recall_window_seconds=SETTINGS.recall_window_seconds,
+            self_recall_per_minute=SETTINGS.self_recall_per_minute,
+            edit_per_minute=SETTINGS.edit_per_minute,
+            edit_max_per_message=SETTINGS.edit_max_per_message,
+            skill_list_limit=SETTINGS.skill_list_limit,
+            skill_full_text_max_chars=SETTINGS.skill_full_text_max_chars,
+            skill_collection=SETTINGS.skill_collection,
+            tool_timeout_seconds=SETTINGS.tool_timeout_seconds,
+        ),
         memory=memory,
         embedder=_embedder,
         vectors=_vectors,
-        recall_weights=weights,
-        search_pool=SETTINGS.search_memory_pool,
-        search_chars=SETTINGS.search_memory_chars,
         db=_db,
         chat_settings=_chat_settings,
-        recall_unlock_threshold=SETTINGS.recall_unlock_threshold,
         delegator=delegator,
         stickers=_stickers,
-        media_kinds={
-            k.strip() for k in SETTINGS.model_media_kinds.split(",") if k.strip()
-        },
-        fallback_chain=[
-            (
-                str(item.get("model", "")),
-                {str(k) for k in item.get("kinds", [])},
-            )
-            for item in SETTINGS.multimodal_fallbacks
-            if item.get("model")
-        ],
         side=_side,
         tts=tts,
-        speech=speech,
-        tts_cap=SETTINGS.cost_cap_tts,
-        embedding_cap=SETTINGS.cost_cap_embedding,
-        multimodal_cap=SETTINGS.cost_cap_multimodal,
         audit=audit,
         cost=_cost,
         decisions=_decisions,
-        recall_window_seconds=SETTINGS.recall_window_seconds,
-        self_recall_per_minute=SETTINGS.self_recall_per_minute,
-        edit_per_minute=SETTINGS.edit_per_minute,
-        edit_max_per_message=SETTINGS.edit_max_per_message,
         skills=_skills,
         callbacks=_callbacks,
         drive=_drive,
-        skill_list_limit=SETTINGS.skill_list_limit,
-        skill_full_text_max_chars=SETTINGS.skill_full_text_max_chars,
-        skill_collection=SETTINGS.skill_collection,
         tool_registry=_tool_registry,
         mcp_servers=SETTINGS.mcp_servers,
-        tool_timeout_seconds=SETTINGS.tool_timeout_seconds,
     )
     _weights = weights
     _executor = executor
@@ -738,23 +732,6 @@ async def _stop() -> None:
 
 matcher = on_message(priority=10)
 notice = on_notice(priority=10)
-trial_message_gate = on_message(priority=1, block=False)
-trial_notice_gate = on_notice(priority=1, block=False)
-forget_cmd = on_command("forget", priority=5)
-why_cmd = on_command("why", priority=5)
-setsticker_cmd = on_command("setsticker", priority=5)
-consent_cmd = on_command("consent", priority=5)
-cost_cmd = on_command("cost", priority=5)
-why_query_cmd = on_command("why_query", priority=5)
-audit_cmd = on_command("audit", priority=5)
-admin_cmd = on_command("admin", priority=5)
-trial_cmd = on_command("trial", priority=5)
-revoke_cmd = on_command("revoke", priority=5)
-slow_cmd = on_command("setslowinterrupt", priority=5)
-diagnose_cmd = on_command("diagnose", priority=5)
-setmodel_cmd = on_command("setmodel", priority=5)
-settool_cmd = on_command("settool", priority=5)
-reloadprompt_cmd = on_command("reloadprompt", priority=5)
 
 
 def to_onebot12(event: Event) -> dict[str, Any]:
@@ -784,62 +761,6 @@ async def _is_group_admin(bot: Bot, group_id: str, user_id: str) -> bool:
     except Exception:
         return False
     return str((info or {}).get("role", "")) in {"admin", "owner"}
-
-
-def _event_chat(event: Event) -> ChatKey | None:
-    raw = event.model_dump()
-    actor = str(raw.get("user_id") or "")
-    if not actor:
-        return None
-    group_id = raw.get("group_id")
-    scope = Scope.GROUP if group_id else Scope.PRIVATE
-    return ChatKey("onebot12", scope, str(group_id or actor))
-
-
-async def _trial_allows(chat: ChatKey, sender_id: str) -> bool:
-    """测试模式关闭时全放行；开启时只放行管理员私聊与白名单会话。"""
-    if not SETTINGS.trial_mode:
-        return True
-    if chat.scope is Scope.PRIVATE and await _is_admin(sender_id):
-        return True
-    if _trial is None:
-        return False
-    return await _trial.exists(str(chat))
-
-
-def _parse_trial_target(tokens: list[str]) -> str | None:
-    if len(tokens) == 1 and tokens[0].count(":") >= 2:
-        try:
-            chat = ChatKey.parse(tokens[0])
-        except ValueError:
-            return None
-        return str(chat) if chat.native_id.isdigit() else None
-    if len(tokens) == 2 and tokens[0] in {"group", "private"}:
-        scope, native_id = tokens
-        if native_id.isdigit() and len(native_id) <= 32:
-            return f"onebot12:{scope}:{native_id}"
-    return None
-
-
-@trial_message_gate.handle()
-async def _gate_trial_message(bot: Bot, event: Event, matcher: Matcher) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None or await _trial_allows(inbound.chat, inbound.sender_id):
-        return
-    matcher.stop_propagation()
-    await matcher.finish()
-
-
-@trial_notice_gate.handle()
-async def _gate_trial_notice(bot: Bot, event: Event, matcher: Matcher) -> None:
-    chat = _event_chat(event)
-    if chat is None:
-        return
-    actor = str(event.model_dump().get("user_id") or "")
-    if await _trial_allows(chat, actor):
-        return
-    matcher.stop_propagation()
-    await matcher.finish()
 
 
 async def _ambient_beat(chat_id: str) -> None:
@@ -875,469 +796,6 @@ def _ensure_gate(self_id: str) -> MinimalGate:
     if _gate is None or _gate.self_id != self_id:
         _gate = MinimalGate(self_id)
     return _gate
-
-
-@forget_cmd.handle()
-async def _on_forget(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE:
-        await forget_cmd.finish("私聊里发 /forget 才有效。")
-    if _db is None or _vectors is None:
-        await forget_cmd.finish("还没准备好。")
-    await forget_chat(_db, _vectors, str(inbound.chat))
-    if SETTINGS.workspace_isolation:
-        remove_workspace(SETTINGS.workspace_root, inbound.chat)
-    await forget_cmd.finish(
-        "清掉了本会话的短期上下文；画像和长期记忆只是降权，不物理删除。"
-    )
-
-
-@why_cmd.handle()
-async def _on_why(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE:
-        await why_cmd.finish("私聊里发 /why 才有效。")
-    if _decisions is None:
-        await why_cmd.finish("还没准备好。")
-    row = await _decisions.latest(str(inbound.chat))
-    if row is None:
-        await why_cmd.finish("本会话还没有决策记录。")
-    await why_cmd.finish(explain(row))
-
-
-@revoke_cmd.handle()
-async def _on_revoke(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE and not await _is_admin(
-        inbound.sender_id
-    ):
-        await revoke_cmd.finish("群里只有监护人能撤回。")
-    if _service is None:
-        await revoke_cmd.finish("还没准备好。")
-    message_id = inbound.reply_to or await _service.sent_log.latest_message(
-        str(inbound.chat)
-    )
-    if not message_id:
-        await revoke_cmd.finish("没有可撤回的消息。")
-    try:
-        await bot.call_api("delete_msg", message_id=message_id)
-    except Exception:
-        await revoke_cmd.finish("撤回失败（可能超时或平台不支持）。")
-    await revoke_cmd.finish("已撤回。")
-
-
-@slow_cmd.handle()
-async def _on_setslowinterrupt(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.GROUP:
-        await slow_cmd.finish("在群里发 /setslowinterrupt on|off。")
-    if not await _is_group_admin(bot, inbound.chat.native_id, inbound.sender_id):
-        await slow_cmd.finish("只有群管理员/群主能开关插句嘴。")
-    if _slow is None:
-        await slow_cmd.finish("还没准备好。")
-    arg = event.get_plaintext().strip().split(maxsplit=1)
-    value = arg[1].strip().lower() if len(arg) > 1 else ""
-    if value not in {"on", "off"}:
-        await slow_cmd.finish("用法：/setslowinterrupt on|off")
-    await _slow.set_enabled(str(inbound.chat), value == "on")
-    if value == "on":
-        await slow_cmd.finish(
-            "已开启：被 @/回复后 "
-            f"{int(SETTINGS.slow_interrupt_window_seconds)} 秒窗口内，"
-            "会读群里的非 @ 消息并判断要不要插句嘴；未被接话的内容不留存。"
-        )
-    await slow_cmd.finish("已关闭。")
-
-
-@setsticker_cmd.handle()
-async def _on_setsticker(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE and not await _is_admin(
-        inbound.sender_id
-    ):
-        await setsticker_cmd.finish("群里只有监护人能开关贴纸学习。")
-    if _stickers is None:
-        await setsticker_cmd.finish("还没准备好。")
-    arg = event.get_plaintext().strip().split(maxsplit=1)
-    value = arg[1].strip().lower() if len(arg) > 1 else ""
-    if value not in {"on", "off"}:
-        await setsticker_cmd.finish("用法：/setsticker on|off")
-    if value == "on" and not CAPABILITIES.sticker:
-        await setsticker_cmd.finish("当前平台没声明贴纸能力，先不开。")
-    await _stickers.set_enabled(str(inbound.chat), value == "on")
-    if value == "on":
-        await setsticker_cmd.finish(
-            "开始学习本会话里的贴纸（采集的是他人发的内容，识别结果留在本会话）。"
-        )
-    await setsticker_cmd.finish("已停止学习贴纸。")
-
-
-@setmodel_cmd.handle()
-async def _on_setmodel(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is Scope.GROUP:
-        allowed = await _is_group_admin(bot, inbound.chat.native_id, inbound.sender_id)
-    else:
-        allowed = await _is_admin(inbound.sender_id)
-    if not allowed:
-        await setmodel_cmd.finish("只有管理员能切模型。")
-    if _chat_settings is None or _audit is None:
-        await setmodel_cmd.finish("还没准备好。")
-    parts = (inbound.text or "").strip().split(maxsplit=1)
-    name = parts[1].strip() if len(parts) > 1 else ""
-    if not name:
-        await setmodel_cmd.finish("用法：/setmodel <模型名>（default 恢复默认）")
-    if name.casefold() in {"default", "off"}:
-        await _chat_settings.set_model(str(inbound.chat), None)
-        await _audit.write("model_reset", chat_id=str(inbound.chat))
-        await setmodel_cmd.finish("已恢复默认模型。")
-    await _chat_settings.set_model(str(inbound.chat), name)
-    await _audit.write(
-        "model_set", chat_id=str(inbound.chat), model=name, by=inbound.sender_id
-    )
-    await setmodel_cmd.finish(
-        f"本会话已切到 {name}。注意 DXKUMA_MODEL_MEDIA_KINDS 不会跟着变："
-        "多模态能力是绑在主模型身份上的静态声明，需要手动改。"
-    )
-
-
-@settool_cmd.handle()
-async def _on_settool(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is Scope.GROUP:
-        allowed = await _is_group_admin(bot, inbound.chat.native_id, inbound.sender_id)
-    else:
-        allowed = await _is_admin(inbound.sender_id)
-    if not allowed:
-        await settool_cmd.finish("只有管理员能开关工具。")
-    if _chat_settings is None or _tool_registry is None or _audit is None:
-        await settool_cmd.finish("还没准备好。")
-    parts = (inbound.text or "").strip().split(maxsplit=2)
-    name = parts[1].strip() if len(parts) > 1 else ""
-    value = parts[2].strip().lower() if len(parts) > 2 else ""
-    if not name or value not in {"on", "off"}:
-        await settool_cmd.finish("用法：/settool <工具名> on|off")
-    if name not in _tool_registry.names():
-        await settool_cmd.finish(f"没有这个外部工具：{name}")
-    await _chat_settings.set_tool(str(inbound.chat), name, enabled=value == "on")
-    await _audit.write(
-        "tool_toggled",
-        chat_id=str(inbound.chat),
-        tool=name,
-        enabled=value == "on",
-        by=inbound.sender_id,
-    )
-    await settool_cmd.finish(f"已{'开启' if value == 'on' else '关闭'}工具 {name}。")
-
-
-@reloadprompt_cmd.handle()
-async def _on_reloadprompt(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE and not await _is_admin(
-        inbound.sender_id
-    ):
-        await reloadprompt_cmd.finish("只有监护人能重载人格。")
-    if _executor is None:
-        await reloadprompt_cmd.finish("还没准备好。")
-    if not SETTINGS.persona_path:
-        await reloadprompt_cmd.finish("没配人格文件。")
-    _executor.reload_persona()
-    if _audit is not None:
-        await _audit.write("persona_reloaded", by=inbound.sender_id)
-    await reloadprompt_cmd.finish("人格提示已重载，下一回合生效。")
-
-
-@diagnose_cmd.handle()
-async def _on_diagnose(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if not await _is_admin(inbound.sender_id):
-        await diagnose_cmd.finish("只有监护人能看健康检查。")
-    if _db is None:
-        await diagnose_cmd.finish("还没准备好。")
-    parts = (inbound.text or "").strip().split(maxsplit=1)
-    sub = parts[1].strip().lower() if len(parts) > 1 else ""
-    if sub == "digest":
-        rows = await _audit.recent(7, kind="health_digest") if _audit else []
-        await diagnose_cmd.finish(render_health_digest(rows))
-    if sub == "model":
-        state, ms = await probe_model(
-            cc_bin=SETTINGS.cc_bin, model=SETTINGS.model, sandbox=SETTINGS.sandbox
-        )
-        if _audit is not None:
-            await _audit.write("model_probe", state=state, ms=ms)
-        await diagnose_cmd.finish(f"主模型：{state}（{ms} ms）")
-    try:
-        signals = await collect_health(
-            _db,
-            SETTINGS.health,
-            skills=_skills,
-            vectors=_vectors,
-            skill_collection=SETTINGS.skill_collection,
-            embedding_model=SETTINGS.embedding_model,
-        )
-    except Exception as exc:
-        await diagnose_cmd.finish(f"健康检查失败：{type(exc).__name__}（详情见日志）")
-    if _audit is not None:
-        for sig in signals:
-            if sig.triggered:
-                await _audit.write("health_signal", name=sig.name, value=sig.value)
-    await diagnose_cmd.finish(render_health(signals))
-
-
-@consent_cmd.handle()
-async def _on_consent(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE:
-        await consent_cmd.finish("私聊里发 /consent on|off 才有效。")
-    arg = event.get_plaintext().strip().split(maxsplit=1)
-    value = arg[1].strip().lower() if len(arg) > 1 else ""
-    if value not in {"on", "off"}:
-        await consent_cmd.finish("用法：/consent on|off")
-    from dxkuma_agent.storage.pull import SqlPull
-
-    if _db is None:
-        await consent_cmd.finish("还没准备好。")
-    await SqlPull(_db).set(inbound.sender_id, value == "on")
-    if value == "on":
-        await consent_cmd.finish(
-            "同意后我会偶尔拉取你其他平台的公开资料写进画像；发 /consent off 随时撤回。"
-        )
-    await consent_cmd.finish("已撤回跨平台拉取同意（已写入的画像保留）。")
-
-
-@cost_cmd.handle()
-async def _on_cost(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE:
-        await cost_cmd.finish("私聊里发 /cost 才有效。")
-    if _cost is None:
-        await cost_cmd.finish("还没准备好。")
-    caps = {
-        "reply": SETTINGS.cost_cap_reply,
-        "proactive": SETTINGS.cost_cap_proactive,
-        "reflection": SETTINGS.cost_cap_reflection,
-        "multimodal": SETTINGS.cost_cap_multimodal,
-        "embedding": SETTINGS.cost_cap_embedding,
-        "delegate": SETTINGS.cost_cap_delegate,
-        "tts": SETTINGS.cost_cap_tts,
-    }
-    await cost_cmd.finish(
-        render_cost(
-            await _cost.summary(),
-            caps,
-            month=await _cost.summary(days=30),
-            tokens=await _cost.token_summary(),
-            cache=await _cost.cache_summary(),
-        )
-    )
-
-
-@why_query_cmd.handle()
-async def _on_why_query(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE:
-        await why_query_cmd.finish("私聊里发 /why_query 才有效。")
-    if _memory is None or _weights is None or _service is None:
-        await why_query_cmd.finish("检索还没准备好。")
-    tail = event.get_plaintext().strip()
-    tail = tail.split(maxsplit=1)[1] if len(tail.split(maxsplit=1)) > 1 else ""
-    if not tail:
-        await why_query_cmd.finish("用法：/why_query <query> [@valence,energy]")
-    query, _, mood_raw = tail.partition(" @")
-    if _embedder is None:
-        rows = await _memory.search_text(
-            inbound.chat,
-            inbound.sender_id,
-            query,
-            pool=SETTINGS.recall_candidate_pool,
-        )
-        await why_query_cmd.finish(render_offline(rows))
-    mood = None
-    if mood_raw:
-        try:
-            v, e = [float(x) for x in mood_raw.split(",")]
-            mood = (v, e)
-        except ValueError:
-            mood = None
-    if mood is None and _db is not None:
-        state = await SqlAffect(_db).effective_fast(
-            str(inbound.chat),
-            start_hour=SETTINGS.circadian_start_hour,
-            end_hour=SETTINGS.circadian_end_hour,
-            amount=SETTINGS.circadian_amount,
-        )
-        mood = (state.valence, state.energy)
-    try:
-        vector = (await _embedder.embed([query[:200]]))[0]
-    except Exception:
-        rows = await _memory.search_text(
-            inbound.chat,
-            inbound.sender_id,
-            query,
-            pool=SETTINGS.recall_candidate_pool,
-        )
-        await why_query_cmd.finish(render_offline(rows))
-    rows = await _memory.explain_recall(
-        inbound.chat,
-        inbound.sender_id,
-        vector,
-        pool=SETTINGS.recall_candidate_pool,
-        weights=_weights,
-        current_mood=mood,
-    )
-    await why_query_cmd.finish(render_why_query(rows))
-
-
-@audit_cmd.handle()
-async def _on_audit(bot: Bot, event: Event) -> None:
-    from datetime import UTC, datetime
-
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE:
-        await audit_cmd.finish("私聊里发 /audit 才有效。")
-    if not await _is_admin(inbound.sender_id):
-        await audit_cmd.finish("只有监护人能看审计。")
-    if _audit is None:
-        await audit_cmd.finish("还没准备好。")
-    tokens = event.get_plaintext().strip().split()[1:]
-    export = bool(tokens and tokens[0] == "export")
-    if export:
-        tokens = tokens[1:]
-    limit, chat_id, kind = 50, None, None
-    for token in tokens:
-        if token.startswith("chat="):
-            chat_id = token[5:].strip() or None
-        elif token.startswith("kind="):
-            value = token[5:].strip()
-            if (
-                value
-                and len(value) <= 32
-                and all(c.isalnum() or c == "_" for c in value)
-            ):
-                kind = value
-        else:
-            try:
-                limit = int(token)
-            except ValueError:
-                pass
-    limit = max(1, min(200, limit))
-    rows = await _audit.recent(limit, chat_id=chat_id, kind=kind)
-    if export:
-        folder = Path(SETTINGS.audit_export_dir)
-        name = datetime.now(UTC).strftime("audit-%Y%m%d-%H%M%S.jsonl")
-        payload = render_jsonl(rows)
-
-        def _write() -> Path:
-            folder.mkdir(parents=True, exist_ok=True)
-            path = folder / name
-            path.write_text(payload, encoding="utf-8")
-            return path
-
-        path = await asyncio.to_thread(_write)
-        await audit_cmd.finish(f"已导出 {len(rows)} 条到 {path}")
-    await audit_cmd.finish(render_audit(rows))
-
-
-@admin_cmd.handle()
-async def _on_admin(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE:
-        await admin_cmd.finish("私聊里发 /admin 才有效。")
-    if _guardians is None or _audit is None:
-        await admin_cmd.finish("还没准备好。")
-    if not await _is_admin(inbound.sender_id):
-        await admin_cmd.finish("只有监护人能改名单。")
-    args = event.get_plaintext().strip().split(maxsplit=2)
-    sub = args[1].lower() if len(args) > 1 else "list"
-    if sub == "list":
-        ids = await _guardians.all()
-        await admin_cmd.finish(
-            "监护人：" + ", ".join(ids)
-            if ids
-            else "名单为空：当前任何人可管理，先 add 一个锁定。"
-        )
-    if sub not in {"add", "remove"} or len(args) < 3:
-        await admin_cmd.finish("用法：/admin [list|add <qq>|remove <qq>]")
-    user_id = args[2].strip()
-    if not user_id.isdigit() or len(user_id) > 32:
-        await admin_cmd.finish("user_id 应为数字 QQ。")
-    if sub == "add":
-        await _guardians.add(user_id)
-        await _audit.write("guardian_added", user_id=user_id, by=inbound.sender_id)
-        await admin_cmd.finish(f"已加入监护人：{user_id}")
-    removed = await _guardians.remove(user_id)
-    await _audit.write("guardian_removed", user_id=user_id, by=inbound.sender_id)
-    await admin_cmd.finish("已移除。" if removed else "本来就不在名单里。")
-
-
-@trial_cmd.handle()
-async def _on_trial(bot: Bot, event: Event) -> None:
-    inbound = normalize(to_onebot12(event))
-    if inbound is None:
-        return
-    if inbound.chat.scope is not Scope.PRIVATE:
-        await trial_cmd.finish("私聊里发 /trial 才有效。")
-    if _trial is None or _audit is None:
-        await trial_cmd.finish("还没准备好。")
-    if not await _is_admin(inbound.sender_id):
-        await trial_cmd.finish("只有监护人能改白名单。")
-    parts = event.get_plaintext().strip().split()
-    sub = parts[1].lower() if len(parts) > 1 else "list"
-    if sub == "list":
-        items = await _trial.all()
-        lines = [
-            f"测试模式：{'开' if SETTINGS.trial_mode else '关'}（DXKUMA_TRIAL_MODE）。"
-            f"白名单 {len(items)} 个。"
-        ]
-        lines.extend(items[:50])
-        if not SETTINGS.trial_mode:
-            lines.append("当前未启用；名单先保留。")
-        lines.append(
-            "用法：/trial [list|add group <群号>|add private <qq>|"
-            "add <platform:scope:id>|remove ...]"
-        )
-        await trial_cmd.finish("\n".join(lines))
-    target = _parse_trial_target(parts[2:])
-    if sub not in {"add", "remove"} or target is None:
-        await trial_cmd.finish(
-            "用法：/trial add group <群号> | add private <qq> | "
-            "add <platform:scope:id> | remove <同上>"
-        )
-    if sub == "add":
-        await _trial.add(target)
-        await _audit.write("trial_added", chat_id=target, by=inbound.sender_id)
-        await trial_cmd.finish(f"已加入测试白名单：{target}")
-    removed = await _trial.remove(target)
-    await _audit.write("trial_removed", chat_id=target, by=inbound.sender_id)
-    await trial_cmd.finish("已移除。" if removed else "本来就不在名单里。")
 
 
 @notice.handle()
@@ -1468,3 +926,7 @@ async def _on_message(bot: Bot, event: Event) -> None:
         await _service.presence.touch(str(inbound.chat))
         await _service.presence.clear_unanswered(str(inbound.chat))
     await _service.submit(inbound)
+
+
+# 命令/门 matcher 在独立模块注册；放末尾避免与共享助手循环导入。
+import dxkuma_agent.entry_commands  # noqa: E402, F401

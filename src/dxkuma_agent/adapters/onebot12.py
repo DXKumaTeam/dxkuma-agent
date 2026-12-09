@@ -12,29 +12,9 @@ from dxkuma_agent.domain import (
     MediaRef,
     Scope,
 )
+from dxkuma_agent.segments import text_of
 
 PLATFORM = "onebot12"
-
-# 入站渲染表：未登记的段丢弃（ADR-0030）。
-SEGMENT_TEXT: dict[str, str] = {
-    "text": "",
-    "mention": "@{name}",
-    "face": "[表情]",
-    "image": "[图片]",
-    "voice": "[语音]",
-    "file": "[文件]",
-}
-
-
-def _segment_text(seg: dict[str, Any]) -> str:
-    kind = seg.get("type", "")
-    if kind not in SEGMENT_TEXT:
-        return ""
-    data = seg.get("data") or {}
-    if kind == "text":
-        return str(data.get("text", ""))
-    return SEGMENT_TEXT[kind].format(name=data.get("name", data.get("id", "")))
-
 
 MEDIA_KINDS = {
     "image": ("image", "image/png"),
@@ -97,7 +77,7 @@ def normalize(raw: dict[str, Any]) -> InboundEvent | None:
         chat=ChatKey(PLATFORM, scope, str(native)),
         sender_id=str(sender_id),
         sender_name=str((raw.get("sender") or {}).get("nickname", "")),
-        text="".join(_segment_text(seg) for seg in segments),
+        text="".join(text_of(seg) for seg in segments),
         segments=list(segments),
         media=_media(segments),
         reply_to=reply_to,

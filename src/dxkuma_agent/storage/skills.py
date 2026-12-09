@@ -9,6 +9,7 @@ from sqlalchemy import or_, select
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import skill as skill_t
+from dxkuma_agent.storage.upsert import upsert
 
 
 class SqlSkills:
@@ -73,19 +74,17 @@ class SqlSkills:
                 await s.execute(select(skill_t.c.id).where(skill_t.c.name == name))
             ).first()
             if row:
-                await s.execute(
-                    skill_t.update()
-                    .where(skill_t.c.id == row[0])
-                    .values(content=content)
-                )
+                await upsert(s, skill_t, {"name": name}, {"content": content})
                 return str(row[0])
             skill_id = uuid.uuid4().hex
-            await s.execute(
-                skill_t.insert().values(
-                    id=skill_id,
-                    name=name,
-                    content=content,
-                    persona_version=datetime.now(UTC).isoformat(),
-                )
+            await upsert(
+                s,
+                skill_t,
+                {"name": name},
+                {
+                    "id": skill_id,
+                    "content": content,
+                    "persona_version": datetime.now(UTC).isoformat(),
+                },
             )
             return skill_id

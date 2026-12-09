@@ -10,8 +10,6 @@ class Phase(StrEnum):
     DELAY = "delay"
     ASSEMBLE = "assemble"
     SDK = "sdk"
-    TOOLS = "tools"
-    SENDS = "sends"
     COMMIT = "commit"
     EMBED = "embed"
     ARCHIVE = "archive"
@@ -34,6 +32,3 @@ class Pipeline:
             raise ValueError(f"阶段回退：{phase}")
         self._pos = want
         return phase
-
-    def done(self) -> bool:
-        return self._pos == len(ORDER) - 1

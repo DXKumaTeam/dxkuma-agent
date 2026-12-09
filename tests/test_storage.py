@@ -1,5 +1,3 @@
-from collections.abc import AsyncGenerator
-
 import pytest
 from sqlalchemy import select
 
@@ -8,14 +6,6 @@ from dxkuma_agent.storage.audit import SqlAudit
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.sent_log import SqlSentLog
 from dxkuma_agent.storage.tables import audit
-
-
-@pytest.fixture
-async def db() -> AsyncGenerator[Database]:
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
 
 
 async def test_reserve_and_duplicate(db: Database) -> None:

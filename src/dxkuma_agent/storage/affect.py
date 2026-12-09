@@ -23,6 +23,7 @@ from dxkuma_agent.memory.affect import (
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import affect_fast as fast_t
 from dxkuma_agent.storage.tables import affect_slow as slow_t
+from dxkuma_agent.storage.upsert import upsert
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -62,12 +63,12 @@ class SqlAffect:
             _aware(row.get("last_stimulus_at")),
         )
 
-    async def _slow(self, s, chunk: str, subject_id: str) -> AffectState:
+    async def _slow(self, s, subject_kind: str, subject_id: str) -> AffectState:
         row = (
             (
                 await s.execute(
                     select(slow_t)
-                    .where(slow_t.c.subject_kind == chunk)
+                    .where(slow_t.c.subject_kind == subject_kind)
                     .where(slow_t.c.subject_id == subject_id)
                     .limit(1)
                 )
@@ -93,23 +94,15 @@ class SqlAffect:
         if label is not None:
             values["last_stimulus_label"] = label
             values["last_stimulus_at"] = datetime.now(UTC)
-        exists = (
-            await s.execute(select(fast_t.c.chat_id).where(fast_t.c.chat_id == chat_id))
-        ).first()
-        if exists:
-            await s.execute(
-                fast_t.update().where(fast_t.c.chat_id == chat_id).values(**values)
-            )
-        else:
-            await s.execute(fast_t.insert().values(chat_id=chat_id, **values))
+        await upsert(s, fast_t, {"chat_id": chat_id}, values)
 
     async def _write_slow(
-        self, s, chunk: str, subject_id: str, st: AffectState
+        self, s, subject_kind: str, subject_id: str, st: AffectState
     ) -> None:
         exists = (
             await s.execute(
                 select(slow_t.c.id)
-                .where(slow_t.c.subject_kind == chunk)
+                .where(slow_t.c.subject_kind == subject_kind)
                 .where(slow_t.c.subject_id == subject_id)
                 .limit(1)
             )
@@ -132,7 +125,7 @@ class SqlAffect:
                 slow_t.insert().values(
                     id=uuid.uuid4().hex,
                     subject_id=subject_id,
-                    subject_kind=chunk,
+                    subject_kind=subject_kind,
                     valence=st.valence,
                     energy=st.energy,
                     dominance=st.dominance,

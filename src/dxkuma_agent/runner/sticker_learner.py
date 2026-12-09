@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
-from collections import deque
 
 from dxkuma_agent.memory.media import StickerRef
 from dxkuma_agent.reflection.parse import strip_fence
+from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.storage.stickers import SqlStickers
 
 
@@ -35,21 +34,12 @@ class StickerLearner:
         self._persona = persona
         self._cost = cost
         self._sem = asyncio.Semaphore(max(1, concurrency))
-        self._per_minute = per_minute
         self._cap = cap
-        self._recent: deque[float] = deque()
+        self._budget = RateBudget(per_minute)
         self._tasks: set[asyncio.Task] = set()
 
     def _allow(self) -> bool:
-        if self._per_minute <= 0:
-            return True
-        now = time.monotonic()
-        while self._recent and now - self._recent[0] >= 60:
-            self._recent.popleft()
-        if len(self._recent) >= self._per_minute:
-            return False
-        self._recent.append(now)
-        return True
+        return self._budget.allow("")
 
     def submit(self, chat_id: str, refs: list[StickerRef]) -> None:
         for ref in refs:

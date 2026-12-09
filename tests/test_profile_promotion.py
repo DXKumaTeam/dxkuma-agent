@@ -1,21 +1,11 @@
-from collections.abc import AsyncGenerator
 from datetime import UTC, date, datetime
 
-import pytest
 from sqlalchemy import select
 
 from dxkuma_agent.memory.commit import CommitPayload, FactEntry
 from dxkuma_agent.memory.write import write_commit, write_profile
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import fact as fact_t
-
-
-@pytest.fixture
-async def db() -> AsyncGenerator[Database]:
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
 
 
 async def add(db: Database, day: date, value: str = "值") -> None:

@@ -43,7 +43,7 @@ flowchart TD
     archive --> rel["释放 worker"]
 ```
 
-- **阶段固定**：`assemble → sdk → tools → sends → commit → embed → archive`。不允许旁路插入额外模型调用（恢复/压缩除外）。
+- **阶段固定**：`gate → delay → assemble → sdk（内含工具/发送循环）→ commit → embed → archive`。不允许旁路插入额外模型调用（恢复/压缩除外）。
 - **刹车**：实质轮计数，只含 reply/send/贴纸/语音/文件/打字/自撤编辑/点赞/Agent 派发/commit/工具搜索的轮不计。6 轮由 `UserPromptSubmit` 钩子尾注提醒一次；10 轮 `PreToolUse` 拒绝除 reply/commit 外的调用并回文案"只剩 reply/commit，请收尾"；命中标 `braked`。墙钟 120 秒 interrupt；`max_turns=50` 仅安全网。模型不回复是预期，机制不代发。
 - **发送**：`reply`/`send` 等多态工具；每回合硬顶 `MAX_SENDS_PER_TURN`（默认 4，config）；速率预算兜底；失败下轮回灌。
   文本内 `@all`/`@user:<id>`/`@face:<id>` 由 core `inline_tags` 解析、适配器注册渲染器，未注册/渲染失败整体剔除；schema 用法提示按注册表动态生成（ADR-0003）。

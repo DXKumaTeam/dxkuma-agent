@@ -7,6 +7,7 @@ from pathlib import Path
 
 from dxkuma_agent.domain import InboundEvent
 from dxkuma_agent.memory.media import media_lines
+from dxkuma_agent.segments import text_of
 
 DEFAULT_PERSONA = Path(__file__).parents[1] / "persona" / "default.md"
 
@@ -29,24 +30,6 @@ def build_system_prompt(persona: str, *, failure_note: str | None = None) -> str
     return "\n\n".join(parts)
 
 
-def _segment(seg: dict) -> str:
-    kind = seg.get("type")
-    data = seg.get("data") or {}
-    if kind == "text":
-        return str(data.get("text", ""))
-    if kind == "mention":
-        return f"@{data.get('name', data.get('id', ''))}"
-    if kind == "reply":
-        return ""
-    if kind == "image":
-        return "[图片]"
-    if kind == "voice":
-        return "[语音]"
-    if kind == "file":
-        return f"[文件 {data.get('name', '')}]"
-    return ""
-
-
 def render_batch(events: list[InboundEvent]) -> str:
     first = events[0]
     lines = [
@@ -55,7 +38,7 @@ def render_batch(events: list[InboundEvent]) -> str:
         "本批消息（旧→新）：",
     ]
     for e in events:
-        text = e.text or "".join(_segment(s) for s in e.segments)
+        text = e.text or "".join(text_of(s) for s in e.segments)
         quote = f"（引用 {e.reply_to}）" if e.reply_to else ""
         lines.append(
             f"- {e.sender_name}({e.sender_id})（id={e.message_id}）{quote}: {text}"

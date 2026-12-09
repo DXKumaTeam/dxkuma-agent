@@ -19,10 +19,6 @@ class CapabilitySet:
     read_typing_status: bool = False
     file: bool = False
 
-    def edit_or_resend(self) -> bool:
-        """有原生 edit 才走 edit；否则撤回重发。"""
-        return self.edit
-
 
 # 逐能力降级：能力为假时的替代动作。
 FALLBACK = {

@@ -1,4 +1,3 @@
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -53,14 +52,6 @@ class Vecs:
 
     async def delete(self, collection, id) -> None:
         self.deleted.append((collection, id))
-
-
-@pytest.fixture
-async def db() -> AsyncGenerator[Database]:
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
 
 
 def entry(
@@ -172,7 +163,6 @@ class BadEmb:
 
 
 async def test_archive_failure_threshold(db: Database) -> None:
-    import pytest
     from sqlalchemy import select as sel
 
     from dxkuma_agent.storage.tables import archive_failure as fail_t

@@ -13,6 +13,7 @@ from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import archive as archive_t
 from dxkuma_agent.storage.tables import archive_failure as fail_t
+from dxkuma_agent.storage.upsert import upsert
 
 
 @dataclass(slots=True)
@@ -36,24 +37,21 @@ def visible(entry, current_chat_id: str, private_owner: str | None) -> bool:
 async def _failure(s, chat_id: str, *, ok: bool, threshold: int) -> bool:
     row = (await s.execute(select(fail_t).where(fail_t.c.chat_id == chat_id))).first()
     if ok:
-        if row:
-            await s.execute(
-                fail_t.update()
-                .where(fail_t.c.chat_id == chat_id)
-                .values(count=0, failed=False, updated_at=datetime.now(UTC))
-            )
+        await upsert(
+            s,
+            fail_t,
+            {"chat_id": chat_id},
+            {"count": 0, "failed": False, "updated_at": datetime.now(UTC)},
+        )
         return False
     count = (row.count if row else 0) + 1
     failed = count >= threshold
-    stmt = fail_t.insert().values(chat_id=chat_id, count=count, failed=failed)
-    if row:
-        await s.execute(
-            fail_t.update()
-            .where(fail_t.c.chat_id == chat_id)
-            .values(count=count, failed=failed, updated_at=datetime.now(UTC))
-        )
-    else:
-        await s.execute(stmt)
+    await upsert(
+        s,
+        fail_t,
+        {"chat_id": chat_id},
+        {"count": count, "failed": failed, "updated_at": datetime.now(UTC)},
+    )
     return failed
 
 

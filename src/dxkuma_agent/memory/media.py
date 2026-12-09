@@ -6,7 +6,7 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any
 
-STICKER_TYPES = {"mface", "face"}
+from dxkuma_agent.segments import STICKER_TYPES, media_line
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,17 +76,4 @@ def route(
 
 
 def media_lines(segments: list[dict[str, Any]]) -> list[str]:
-    lines = []
-    for seg in segments:
-        kind = seg.get("type")
-        data = seg.get("data") or {}
-        url = data.get("url") or data.get("file")
-        if kind == "image" and url:
-            lines.append(f"[图片] {url}")
-        elif kind == "record" and url:
-            lines.append(f"[语音] {url}")
-        elif kind == "video" and url:
-            lines.append(f"[视频] {url}")
-        elif kind in STICKER_TYPES and data.get("summary"):
-            lines.append(f"[贴纸] {data['summary']}")
-    return lines
+    return [line for seg in segments if (line := media_line(seg)) is not None]

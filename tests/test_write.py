@@ -1,7 +1,5 @@
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 
-import pytest
 from sqlalchemy import select
 
 from dxkuma_agent.memory.commit import (
@@ -34,14 +32,6 @@ from dxkuma_agent.storage.tables import (
 from dxkuma_agent.storage.tables import (
     relation as relation_t,
 )
-
-
-@pytest.fixture
-async def db() -> AsyncGenerator[Database]:
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
 
 
 async def test_event_appends_resolved_participant(db: Database) -> None:

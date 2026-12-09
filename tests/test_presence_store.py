@@ -1,4 +1,3 @@
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,14 +10,6 @@ from dxkuma_agent.storage.presence import SqlPresence
 R = FastRates(
     k_valence_positive=0.1, k_valence_negative=0.05, k_energy=0.2, k_dominance=0.1
 )
-
-
-@pytest.fixture
-async def db() -> AsyncGenerator[Database]:
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
 
 
 @pytest.fixture

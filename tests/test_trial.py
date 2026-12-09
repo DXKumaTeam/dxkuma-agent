@@ -5,6 +5,7 @@ import pytest
 
 nonebot.init(driver="~none")
 
+import dxkuma_agent.entry_commands as ec  # noqa: E402
 import dxkuma_agent.entry_reactive as er  # noqa: E402
 from dxkuma_agent.domain import ChatKey, Scope  # noqa: E402
 from dxkuma_agent.storage.engine import Database  # noqa: E402
@@ -35,19 +36,19 @@ async def test_store_add_list_remove(store) -> None:
 
 
 def test_parse_trial_target() -> None:
-    assert er._parse_trial_target(["group", "9"]) == "onebot12:group:9"
-    assert er._parse_trial_target(["private", "2"]) == "onebot12:private:2"
-    assert er._parse_trial_target(["onebot12:group:9"]) == "onebot12:group:9"
-    assert er._parse_trial_target(["group", "x"]) is None
-    assert er._parse_trial_target(["nope", "9"]) is None
-    assert er._parse_trial_target(["onebot12:bad:9"]) is None
-    assert er._parse_trial_target([]) is None
+    assert ec._parse_trial_target(["group", "9"]) == "onebot12:group:9"
+    assert ec._parse_trial_target(["private", "2"]) == "onebot12:private:2"
+    assert ec._parse_trial_target(["onebot12:group:9"]) == "onebot12:group:9"
+    assert ec._parse_trial_target(["group", "x"]) is None
+    assert ec._parse_trial_target(["nope", "9"]) is None
+    assert ec._parse_trial_target(["onebot12:bad:9"]) is None
+    assert ec._parse_trial_target([]) is None
 
 
 async def test_gate_disabled_allows_everything(monkeypatch) -> None:
     monkeypatch.setattr(er, "SETTINGS", replace(er.SETTINGS, trial_mode=False))
     monkeypatch.setattr(er, "_trial", None)
-    assert await er._trial_allows(ChatKey("onebot12", Scope.GROUP, "9"), "2")
+    assert await ec._trial_allows(ChatKey("onebot12", Scope.GROUP, "9"), "2")
 
 
 async def test_gate_fails_closed_without_store(monkeypatch) -> None:
@@ -56,7 +57,7 @@ async def test_gate_fails_closed_without_store(monkeypatch) -> None:
     )
     monkeypatch.setattr(er, "_trial", None)
     monkeypatch.setattr(er, "_guardians", None)
-    assert not await er._trial_allows(ChatKey("onebot12", Scope.GROUP, "9"), "2")
+    assert not await ec._trial_allows(ChatKey("onebot12", Scope.GROUP, "9"), "2")
 
 
 async def test_gate_admin_private_and_whitelist(store, monkeypatch) -> None:
@@ -64,11 +65,11 @@ async def test_gate_admin_private_and_whitelist(store, monkeypatch) -> None:
     monkeypatch.setattr(er, "SETTINGS", replace(er.SETTINGS, trial_mode=True))
     monkeypatch.setattr(er, "_trial", trial)
     monkeypatch.setattr(er, "_guardians", guardians)
-    assert await er._trial_allows(ChatKey("onebot12", Scope.PRIVATE, "1"), "1")
-    assert not await er._trial_allows(ChatKey("onebot12", Scope.PRIVATE, "2"), "2")
-    assert not await er._trial_allows(ChatKey("onebot12", Scope.GROUP, "9"), "2")
+    assert await ec._trial_allows(ChatKey("onebot12", Scope.PRIVATE, "1"), "1")
+    assert not await ec._trial_allows(ChatKey("onebot12", Scope.PRIVATE, "2"), "2")
+    assert not await ec._trial_allows(ChatKey("onebot12", Scope.GROUP, "9"), "2")
     await trial.add("onebot12:group:9")
-    assert await er._trial_allows(ChatKey("onebot12", Scope.GROUP, "9"), "2")
+    assert await ec._trial_allows(ChatKey("onebot12", Scope.GROUP, "9"), "2")
 
 
 async def test_gate_stops_command_in_unlisted_group(store, monkeypatch, app) -> None:
@@ -78,10 +79,10 @@ async def test_gate_stops_command_in_unlisted_group(store, monkeypatch, app) -> 
     monkeypatch.setattr(er, "SETTINGS", replace(er.SETTINGS, trial_mode=True))
     from nonebot.adapters.onebot.v11 import Bot
 
-    async with app.test_matcher([er.trial_message_gate, er.forget_cmd]) as ctx:
+    async with app.test_matcher([ec.trial_message_gate, ec.forget_cmd]) as ctx:
         bot = ctx.create_bot(base=Bot)
         ctx.receive_event(bot, group_event(user_id=2, text="/forget"))
-        ctx.should_finished(er.trial_message_gate)
+        ctx.should_finished(ec.trial_message_gate)
 
 
 async def test_gate_passes_listed_chat_to_service(store, monkeypatch, app) -> None:
@@ -103,7 +104,7 @@ async def test_gate_passes_listed_chat_to_service(store, monkeypatch, app) -> No
     monkeypatch.setattr(er, "SETTINGS", replace(er.SETTINGS, trial_mode=True))
     from nonebot.adapters.onebot.v11 import Bot
 
-    async with app.test_matcher([er.trial_message_gate, er.matcher]) as ctx:
+    async with app.test_matcher([ec.trial_message_gate, er.matcher]) as ctx:
         bot = ctx.create_bot(base=Bot)
         ctx.receive_event(bot, private_event(user_id=2, text="hi"))
     assert got and got[0].text == "hi"
@@ -127,10 +128,10 @@ async def test_gate_blocks_unlisted_group(store, monkeypatch, app) -> None:
     monkeypatch.setattr(er, "SETTINGS", replace(er.SETTINGS, trial_mode=True))
     from nonebot.adapters.onebot.v11 import Bot
 
-    async with app.test_matcher([er.trial_message_gate, er.matcher]) as ctx:
+    async with app.test_matcher([ec.trial_message_gate, er.matcher]) as ctx:
         bot = ctx.create_bot(base=Bot)
         ctx.receive_event(bot, group_event(user_id=2, text="hi"))
-        ctx.should_finished(er.trial_message_gate)
+        ctx.should_finished(ec.trial_message_gate)
     assert not got
 
 
@@ -142,7 +143,7 @@ async def test_trial_add_command(store, monkeypatch, app) -> None:
     from nonebot.adapters.onebot.v11 import Bot
 
     ev = private_event(user_id=1, text="/trial add group 123")
-    async with app.test_matcher(er.trial_cmd) as ctx:
+    async with app.test_matcher(ec.trial_cmd) as ctx:
         bot = ctx.create_bot(base=Bot)
         ctx.receive_event(bot, ev)
         ctx.should_call_send(

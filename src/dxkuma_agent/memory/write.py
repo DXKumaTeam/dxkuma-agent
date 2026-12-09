@@ -167,8 +167,6 @@ async def _alias(
 
 
 def uuid_hex(*parts: str) -> str:
-    import uuid
-
     return uuid.uuid5(uuid.NAMESPACE_OID, "|".join(parts)).hex
 
 

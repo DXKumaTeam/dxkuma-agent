@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import random
-import time
 import uuid
-from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -47,6 +45,7 @@ from dxkuma_agent.presence.temporal import time_since
 from dxkuma_agent.runner.dispatcher import Batch, Dispatcher
 from dxkuma_agent.runner.pipeline import Phase, Pipeline
 from dxkuma_agent.runner.round_config import RoundConfig
+from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.affect import SqlAffect
@@ -120,6 +119,7 @@ class RoundService:
         config: RoundConfig | None = None,
     ) -> None:
         cfg = config or RoundConfig()
+        self._cfg = cfg
         self._executor = executor
         self._sent_log = sent_log
         self._audit = audit
@@ -129,53 +129,23 @@ class RoundService:
         self._note_for = note_for
         self._embedder = embedder
         self._vectors = vectors
-        self._embedding_collection = cfg.embedding_collection
-        self._embed_model = cfg.embed_model
-        self._embed_batch_limit = cfg.embed_batch_limit
-        self._embed_seconds = cfg.embed_seconds
         self._db = db
         self._memory = memory
-        self._weights = cfg.recall_weights
-        self._recall_top_k = cfg.recall_top_k
-        self._recall_pool = cfg.recall_pool
-        self._archive_recall_top_k = cfg.archive_recall_top_k
-        self._promotion_days = cfg.profile_promotion_days
-        self._snapshot_chars = cfg.snapshot_chars
-        self._knowledge_limit = cfg.knowledge_limit
-        self._knowledge_date_window = cfg.knowledge_date_window_days
-        self._lore = cfg.lore
-        self._recent_event_days = cfg.recent_event_days
-        self._archive_threshold = cfg.archive_threshold
         self._presence = presence
         self._affect = affect
-        self._silence_capacity = cfg.silence_capacity
-        self._silence_refill = cfg.silence_refill
-        self._interrupt_capacity = cfg.interrupt_budget_capacity
-        self._interrupt_refill = cfg.interrupt_budget_refill
-        self._unlock_floor_scale = cfg.unlock_floor_scale
-        self._read_delay_base = cfg.read_delay_base
         self._read_ceiling = {
             Scope.PRIVATE: cfg.read_delay_ceiling_private,
             Scope.GROUP: cfg.read_delay_ceiling_group,
         }
-        self._read_ceiling_cold = cfg.read_delay_ceiling_cold
         self._circadian = (
             cfg.circadian_start_hour,
             cfg.circadian_end_hour,
             cfg.circadian_amount,
         )
-        self._recall_unlock = cfg.recall_unlock_threshold
-        self._relations_unlock = cfg.relations_unlock_threshold
         self._schedule = schedule
         self._decisions = decisions
-        self._linger_base = cfg.linger_base
-        self._linger_span = cfg.linger_span
         self._rng = rng or random.random
         self._drive = drive
-        self._reconnect_base = cfg.reconnect_base
-        self._partial_ratio = cfg.reconnect_partial_ratio
-        self._override_seconds = cfg.override_seconds
-        self._time_since_min = cfg.time_since_min
         self._offsets = offsets
         self._offset_bounds = (
             cfg.offset_floor,
@@ -185,14 +155,10 @@ class RoundService:
         )
         self._cost = cost
         self._slow = slow
-        self._slow_peak = cfg.slow_peak_boost
-        self._slow_half_life = cfg.slow_half_life
-        self._slow_window = cfg.slow_window
-        self._slow_max = cfg.slow_max_per_window
-        self._slow_recent: dict[str, deque[float]] = {}
+        self._slow_budget = RateBudget(
+            cfg.slow_max_per_window, window_seconds=cfg.slow_window
+        )
         self._status = status
-        self._typing_ttl = cfg.typing_ttl
-        self._online_ratio = cfg.online_ratio
         self._caps = {
             "reply": cfg.cap_reply,
             "proactive": cfg.cap_proactive,
@@ -233,27 +199,29 @@ class RoundService:
             return "", _Injected()
         meta = _Injected()
         senders = list(dict.fromkeys(e.sender_id for e in batch.events))
-        show_relations = unlock >= self._relations_unlock
+        show_relations = unlock >= self._cfg.relations_unlock_threshold
         now = datetime.now(UTC)
         since = time_since(
             now,
             await memory.last_interaction(actor_id),
-            min_seconds=self._time_since_min,
+            min_seconds=self._cfg.time_since_min,
         )
         typing = False
         if chat.scope is Scope.PRIVATE and self._status:
-            typing = await self._status.active(actor_id, ttl_seconds=self._typing_ttl)
+            typing = await self._status.active(
+                actor_id, ttl_seconds=self._cfg.typing_ttl
+            )
         data = SnapshotData(
             affective=render_affective_state(affect),
             time_since=since or None,
             typing=typing,
-            cold_start=is_cold_start(unlock, self._recall_unlock),
+            cold_start=is_cold_start(unlock, self._cfg.recall_unlock_threshold),
             profiles=await memory.profiles(
                 senders,
                 chat,
                 actor_id,
-                threshold=self._weights.profile_threshold,
-                half_life_seconds=self._weights.profile_half_life_seconds,
+                threshold=self._cfg.recall_weights.profile_threshold,
+                half_life_seconds=self._cfg.recall_weights.profile_half_life_seconds,
             ),
             axes=await memory.axes(senders) if show_relations else [],
             edges=(
@@ -277,7 +245,7 @@ class RoundService:
             recent_events=await memory.recent_events(
                 chat,
                 actor_id,
-                days=self._recent_event_days,
+                days=self._cfg.recent_event_days,
                 limit=5,
             ),
             recent_sent=await memory.recent_sent(str(chat)),
@@ -291,17 +259,17 @@ class RoundService:
                 row.date,
             )
             for row in await memory.knowledge(str(chat))
-        ] + self._lore
+        ] + self._cfg.lore
         entries.sort(key=lambda x: -x[0])
         data.triggers = match(
             entries,
             text,
-            limit=self._knowledge_limit,
-            window_days=self._knowledge_date_window,
+            limit=self._cfg.knowledge_limit,
+            window_days=self._cfg.knowledge_date_window_days,
         )
         if (
             self._embedder
-            and recall_unlocked(unlock, self._recall_unlock)
+            and recall_unlocked(unlock, self._cfg.recall_unlock_threshold)
             and not await self._embed_over()
         ):
             try:
@@ -320,9 +288,9 @@ class RoundService:
                         chat,
                         actor_id,
                         vector,
-                        limit=self._recall_top_k,
-                        pool=self._recall_pool,
-                        weights=self._weights,
+                        limit=self._cfg.recall_top_k,
+                        pool=self._cfg.recall_pool,
+                        weights=self._cfg.recall_weights,
                         current_mood=(affect.valence, affect.energy),
                         exclude={e.id for e in data.recent_events},
                     )
@@ -330,9 +298,9 @@ class RoundService:
                         chat,
                         actor_id,
                         vector,
-                        limit=self._archive_recall_top_k,
-                        pool=self._recall_pool,
-                        weights=self._weights,
+                        limit=self._cfg.archive_recall_top_k,
+                        pool=self._cfg.recall_pool,
+                        weights=self._cfg.recall_weights,
                     )
             except Exception as exc:
                 await self._audit.write(
@@ -340,7 +308,7 @@ class RoundService:
                 )
         meta.recalled = [r.id for r in data.recalled]
         meta.archived = [a.id for a in data.archived]
-        return render_snapshot(data, self._snapshot_chars), meta
+        return render_snapshot(data, self._cfg.snapshot_chars), meta
 
     async def _assemble_light(
         self,
@@ -356,7 +324,7 @@ class RoundService:
         now = datetime.now(UTC)
         typing = False
         if chat.scope is Scope.PRIVATE and self._status:
-            typing = await self._status.active(actor, ttl_seconds=self._typing_ttl)
+            typing = await self._status.active(actor, ttl_seconds=self._cfg.typing_ttl)
         data = SnapshotData(
             affective=render_affective_state(affect),
             period=day_period(now.hour),
@@ -371,14 +339,14 @@ class RoundService:
                 time_since(
                     now,
                     await memory.last_interaction(actor),
-                    min_seconds=self._time_since_min,
+                    min_seconds=self._cfg.time_since_min,
                 )
                 or None
             )
             data.recent_events = await memory.recent_events(
                 chat, actor, days=1, limit=3
             )
-        return render_snapshot(data, self._snapshot_chars)
+        return render_snapshot(data, self._cfg.snapshot_chars)
 
     async def drive_tick(
         self,
@@ -392,7 +360,7 @@ class RoundService:
         if self._dispatcher.busy(str(chat)):
             if self._drive:
                 await self._drive.defer(
-                    str(chat), now=now, seconds=max(1.0, self._reconnect_base / 60)
+                    str(chat), now=now, seconds=max(1.0, self._cfg.reconnect_base / 60)
                 )
             return
         event = InboundEvent(
@@ -431,7 +399,7 @@ class RoundService:
             await self._drive.clear_override(str(chat))
         else:
             await self._drive.defer(
-                str(chat), now=now, seconds=max(1.0, self._reconnect_base / 2)
+                str(chat), now=now, seconds=max(1.0, self._cfg.reconnect_base / 2)
             )
 
     @staticmethod
@@ -493,12 +461,14 @@ class RoundService:
         if last is None:
             return False
         seconds = (datetime.now(UTC) - last).total_seconds()
-        if not slow_active(seconds, window_seconds=self._slow_window):
+        if not slow_active(seconds, window_seconds=self._cfg.slow_window):
             return False
         if not self._slow_allow(str(event.chat)):
             return False
         boost = slow_boost(
-            seconds, peak=self._slow_peak, half_life_seconds=self._slow_half_life
+            seconds,
+            peak=self._cfg.slow_peak_boost,
+            half_life_seconds=self._cfg.slow_half_life,
         )
         batch = Batch(str(event.chat), [event])
         return await self._run(
@@ -531,16 +501,7 @@ class RoundService:
 
     def _slow_allow(self, chat_id: str) -> bool:
         """同一窗口内最多插嘴 N 次，避免短时刷屏。"""
-        if self._slow_max <= 0:
-            return True
-        now = time.monotonic()
-        recent = self._slow_recent.setdefault(chat_id, deque())
-        while recent and now - recent[0] >= self._slow_window:
-            recent.popleft()
-        if len(recent) >= self._slow_max:
-            return False
-        recent.append(now)
-        return True
+        return self._slow_budget.allow(chat_id)
 
     async def typing_notice(self, user_id: str) -> None:
         if self._status:
@@ -553,8 +514,8 @@ class RoundService:
         await self._drive.partial(
             str(chat),
             now=datetime.now(UTC),
-            base_seconds=self._reconnect_base,
-            ratio=self._online_ratio,
+            base_seconds=self._cfg.reconnect_base,
+            ratio=self._cfg.online_ratio,
         )
 
     async def telemetry_tick(self, user_id: str, text: str) -> None:
@@ -638,10 +599,14 @@ class RoundService:
             g,
             presence=self._presence,
             capacity=(
-                self._interrupt_capacity if interrupt else self._silence_capacity
+                self._cfg.interrupt_budget_capacity
+                if interrupt
+                else self._cfg.silence_capacity
             ),
-            refill=self._interrupt_refill if interrupt else self._silence_refill,
-            floor_scale=self._unlock_floor_scale,
+            refill=self._cfg.interrupt_budget_refill
+            if interrupt
+            else self._cfg.silence_refill,
+            floor_scale=self._cfg.unlock_floor_scale,
             pool="interrupt" if interrupt else "default",
         )
         decision_id: str | None = None
@@ -742,16 +707,16 @@ class RoundService:
         if not skip_delay:
             pipeline.enter(Phase.DELAY)
             ceiling = (
-                self._read_ceiling_cold
-                if is_cold_start(unlock, self._recall_unlock)
+                self._cfg.read_delay_ceiling_cold
+                if is_cold_start(unlock, self._cfg.recall_unlock_threshold)
                 else self._read_ceiling.get(chat.scope, self._read_ceiling[Scope.GROUP])
             )
             delay = delay_seconds(
                 affect.energy,
-                base_seconds=self._read_delay_base,
+                base_seconds=self._cfg.read_delay_base,
                 ceiling_seconds=ceiling,
             )
-            if delay and self._read_delay_base:
+            if delay and self._cfg.read_delay_base:
                 await asyncio.sleep(delay)
                 arrived = self._dispatcher.drain_pending(str(chat))
                 if arrived:
@@ -857,7 +822,7 @@ class RoundService:
                         rnd.chat_id,
                         round_id=rnd.id,
                         senders=[(e.sender_id, e.sender_name) for e in batch.events],
-                        promotion_days=self._promotion_days,
+                        promotion_days=self._cfg.profile_promotion_days,
                         session=s,
                     )
                     for profile in tx.profiles:
@@ -894,7 +859,7 @@ class RoundService:
                     await self._cost.add("embedding", chat_id=rnd.chat_id)
             if embed_ok:
                 try:
-                    async with asyncio.timeout(self._embed_seconds):
+                    async with asyncio.timeout(self._cfg.embed_seconds):
                         with embed_meter() as meter:
                             n = await embed_commit(
                                 tx.payload,
@@ -902,9 +867,9 @@ class RoundService:
                                 chat_id=rnd.chat_id,
                                 vectors=self._vectors,
                                 embedder=self._embedder,
-                                collection=self._embedding_collection,
-                                model=self._embed_model,
-                                batch_limit=self._embed_batch_limit,
+                                collection=self._cfg.embedding_collection,
+                                model=self._cfg.embed_model,
+                                batch_limit=self._cfg.embed_batch_limit,
                             )
                     if meter[0] and self._cost is not None:
                         await self._cost.add(
@@ -922,7 +887,9 @@ class RoundService:
                                         [e.id for e in tx.payload.events[:n]]
                                     )
                                 )
-                                .values(embedded=True, embed_model=self._embed_model)
+                                .values(
+                                    embedded=True, embed_model=self._cfg.embed_model
+                                )
                             )
                 except Exception as exc:
                     await tx.degrade(f"embed:{type(exc).__name__}")
@@ -968,8 +935,8 @@ class RoundService:
                         entries,
                         vectors=self._vectors,
                         embedder=self._embedder if embed_archive else None,
-                        threshold=self._archive_threshold,
-                        model=self._embed_model,
+                        threshold=self._cfg.archive_threshold,
+                        model=self._cfg.embed_model,
                     )
                 if meter[0] and self._cost is not None:
                     await self._cost.add(
@@ -986,14 +953,14 @@ class RoundService:
                 await self._drive.arm_override(
                     str(chat),
                     now=datetime.now(UTC),
-                    seconds=self._override_seconds,
+                    seconds=self._cfg.override_seconds,
                 )
             else:
                 await self._drive.partial(
                     str(chat),
                     now=datetime.now(UTC),
-                    base_seconds=self._reconnect_base,
-                    ratio=self._partial_ratio,
+                    base_seconds=self._cfg.reconnect_base,
+                    ratio=self._cfg.reconnect_partial_ratio,
                 )
         if self._decisions:
             await self._decisions.write(
@@ -1032,7 +999,10 @@ class RoundService:
         if self._rng() >= linger_probability(affect.energy):
             return
         delay = linger_delay_seconds(
-            affect.energy, base=self._linger_base, span=self._linger_span, rng=self._rng
+            affect.energy,
+            base=self._cfg.linger_base,
+            span=self._cfg.linger_span,
+            rng=self._rng,
         )
         await self._schedule.schedule_linger(
             str(chat),

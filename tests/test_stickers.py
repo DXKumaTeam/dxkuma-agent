@@ -140,8 +140,9 @@ async def test_per_minute_cap(store: SqlStickers) -> None:
     await drain(learner)
     assert len(fake.analyzed) == 2
     assert len(await store.all("c")) == 2
-    learner._recent[0] -= 61
-    learner._recent[1] -= 61
+    hits = learner._budget._hits[""]
+    hits[0] -= 61
+    hits[1] -= 61
     learner.submit("c", [StickerRef("u9")])
     await drain(learner)
     assert len(await store.all("c")) == 3

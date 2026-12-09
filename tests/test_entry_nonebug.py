@@ -44,7 +44,7 @@ async def test_matcher_receives(app: App, monkeypatch) -> None:
 
 from nonebot.adapters.onebot.v11 import GroupMessageEvent  # noqa: E402
 
-from dxkuma_agent.entry_reactive import forget_cmd  # noqa: E402
+from dxkuma_agent.entry_commands import forget_cmd  # noqa: E402
 
 
 def group_event() -> GroupMessageEvent:

@@ -1,19 +1,9 @@
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from dxkuma_agent.storage.callbacks import SqlCallbacks
 from dxkuma_agent.storage.drive import SqlDrive
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.skills import SqlSkills
-
-
-@pytest.fixture
-async def db():
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
 
 
 async def test_skills_search_and_get(db: Database) -> None:

@@ -11,7 +11,7 @@ import pytest
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.sent_log import InMemorySentLog
 from dxkuma_agent.ops.audit import MemoryAudit
-from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
+from dxkuma_agent.runner.executor_sdk import ExecutorConfig, SdkRoundExecutor
 from dxkuma_agent.runner.speech import SpeechFormatter
 from dxkuma_agent.runner.state import Round, RoundState, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
@@ -76,10 +76,12 @@ async def test_reply_then_commit_archives() -> None:
     tx = RoundTransaction(r, log, audit)
     executor = SdkRoundExecutor(
         lambda _t: sender,
-        cc_bin=cast(str, BIN),
-        model=os.environ.get("DXKUMA_MODEL") or None,
-        wall_seconds=120,
-        max_turns=12,
+        config=ExecutorConfig(
+            cc_bin=cast(str, BIN),
+            model=os.environ.get("DXKUMA_MODEL") or None,
+            wall_seconds=120,
+            max_turns=12,
+        ),
     )
     event = InboundEvent(
         message_id="in1",
@@ -105,10 +107,12 @@ async def test_reply_then_self_recall() -> None:
     tx = RoundTransaction(r, InMemorySentLog(), audit)
     executor = SdkRoundExecutor(
         lambda _t: sender,
-        cc_bin=cast(str, BIN),
-        model=os.environ.get("DXKUMA_MODEL") or None,
-        wall_seconds=120,
-        max_turns=12,
+        config=ExecutorConfig(
+            cc_bin=cast(str, BIN),
+            model=os.environ.get("DXKUMA_MODEL") or None,
+            wall_seconds=120,
+            max_turns=12,
+        ),
     )
     event = InboundEvent(
         message_id="in3",
@@ -131,10 +135,12 @@ async def test_reply_then_edit_resends() -> None:
     tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
     executor = SdkRoundExecutor(
         lambda _t: sender,
-        cc_bin=cast(str, BIN),
-        model=os.environ.get("DXKUMA_MODEL") or None,
-        wall_seconds=120,
-        max_turns=12,
+        config=ExecutorConfig(
+            cc_bin=cast(str, BIN),
+            model=os.environ.get("DXKUMA_MODEL") or None,
+            wall_seconds=120,
+            max_turns=12,
+        ),
     )
     event = InboundEvent(
         message_id="in4",
@@ -164,12 +170,14 @@ async def test_inject_skill_then_commit() -> None:
     tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
     executor = SdkRoundExecutor(
         lambda _t: sender,
-        cc_bin=cast(str, BIN),
-        model=os.environ.get("DXKUMA_MODEL") or None,
-        wall_seconds=120,
-        max_turns=12,
+        config=ExecutorConfig(
+            cc_bin=cast(str, BIN),
+            model=os.environ.get("DXKUMA_MODEL") or None,
+            wall_seconds=120,
+            max_turns=12,
+            skill_full_text_max_chars=50,
+        ),
         skills=skills,
-        skill_full_text_max_chars=50,
     )
     event = InboundEvent(
         message_id="in5",
@@ -214,12 +222,14 @@ async def test_external_tool_port() -> None:
     tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
     executor = SdkRoundExecutor(
         lambda _t: sender,
-        cc_bin=cast(str, BIN),
-        model=os.environ.get("DXKUMA_MODEL") or None,
-        wall_seconds=120,
-        max_turns=12,
+        config=ExecutorConfig(
+            cc_bin=cast(str, BIN),
+            model=os.environ.get("DXKUMA_MODEL") or None,
+            wall_seconds=120,
+            max_turns=12,
+            tool_timeout_seconds=10,
+        ),
         tool_registry=registry,
-        tool_timeout_seconds=10,
     )
     event = InboundEvent(
         message_id="in6",
@@ -249,12 +259,14 @@ async def test_send_voice_then_commit() -> None:
         tts = FakeTts()
         executor = SdkRoundExecutor(
             lambda _t: sender,
-            cc_bin=cast(str, BIN),
-            model=os.environ.get("DXKUMA_MODEL") or None,
-            wall_seconds=120,
-            max_turns=12,
+            config=ExecutorConfig(
+                cc_bin=cast(str, BIN),
+                model=os.environ.get("DXKUMA_MODEL") or None,
+                wall_seconds=120,
+                max_turns=12,
+                speech=SpeechFormatter([["在", "⟦在⟧"]]),
+            ),
             tts=tts,
-            speech=SpeechFormatter([["在", "⟦在⟧"]]),
             cost=cost,
             audit=audit,
         )
@@ -282,10 +294,12 @@ async def test_wall_clock_degrades() -> None:
     tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
     executor = SdkRoundExecutor(
         lambda _t: sender,
-        cc_bin=cast(str, BIN),
-        model=os.environ.get("DXKUMA_MODEL") or None,
-        wall_seconds=2,
-        max_turns=12,
+        config=ExecutorConfig(
+            cc_bin=cast(str, BIN),
+            model=os.environ.get("DXKUMA_MODEL") or None,
+            wall_seconds=2,
+            max_turns=12,
+        ),
     )
     event = InboundEvent(
         message_id="in2",

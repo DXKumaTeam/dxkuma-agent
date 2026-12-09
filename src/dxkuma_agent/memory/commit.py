@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import uuid
 from dataclasses import dataclass, field
+from datetime import date as date_t
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -77,7 +77,7 @@ class KnowledgeEntry:
     importance: int = 5
     sensitivity: Sensitivity = Sensitivity.NORMAL
     category: str | None = None
-    date: dt.date | None = None
+    date: date_t | None = None
 
 
 @dataclass(slots=True)

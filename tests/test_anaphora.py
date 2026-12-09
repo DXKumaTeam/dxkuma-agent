@@ -1,4 +1,3 @@
-from collections.abc import AsyncGenerator
 from datetime import UTC, date, datetime
 
 import pytest
@@ -23,14 +22,6 @@ from dxkuma_agent.storage.tables import (
 from dxkuma_agent.storage.tables import (
     relationship_axes as axes_t,
 )
-
-
-@pytest.fixture
-async def db() -> AsyncGenerator[Database]:
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
 
 
 async def test_pronoun_subject_dropped_fact(db: Database) -> None:

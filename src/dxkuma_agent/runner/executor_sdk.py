@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -36,7 +37,7 @@ from dxkuma_agent.runner.interactions import target_ok
 from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_split
 from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.runner.speech import SpeechFormatter
-from dxkuma_agent.runner.state import LAYER2_ALLOWED, Round, TriggerKind
+from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.runner.workspace import ensure as ensure_workspace
 from dxkuma_agent.storage.memory_read import SqlMemory
@@ -88,107 +89,95 @@ class ReplySender(Protocol):
     async def send_file(self, chat: ChatKey, text: str, *, filename: str) -> None: ...
 
 
+@dataclass(slots=True)
+class ExecutorConfig:
+    cc_bin: str
+    model: str | None
+    wall_seconds: float
+    max_turns: int
+    persona_path: Path | None = None
+    sandbox: dict[str, Any] | None = None
+    recall_weights: RecallWeights | None = None
+    search_pool: int = 20
+    search_chars: int = 200
+    recall_unlock_threshold: float = 0.25
+    recall_window_seconds: float = 120.0
+    self_recall_per_minute: int = 10
+    edit_per_minute: int = 10
+    edit_max_per_message: int = 3
+    tts_cap: int = 0
+    embedding_cap: int = 0
+    multimodal_cap: int = 0
+    media_kinds: set[str] | None = None
+    fallback_model: str | None = None
+    fallback_media_kinds: set[str] | None = None
+    fallback_chain: list[tuple[str, set[str]]] | None = None
+    skill_list_limit: int = 10
+    skill_full_text_max_chars: int = 1200
+    skill_collection: str = "skill"
+    tool_timeout_seconds: float = 30.0
+    workspace_root: str | None = None
+    tags: Any = None
+    speech: SpeechFormatter | None = None
+
+
 class SdkRoundExecutor:
     def __init__(
         self,
         sender_for: Any,
         *,
-        cc_bin: str,
-        model: str | None,
-        wall_seconds: float,
-        max_turns: int,
-        persona_path: Path | None = None,
-        sandbox: dict[str, Any] | None = None,
+        config: ExecutorConfig,
         memory: SqlMemory | None = None,
         embedder: Any = None,
         vectors: VectorStore | None = None,
-        recall_weights: RecallWeights | None = None,
-        search_pool: int = 20,
-        search_chars: int = 200,
         db: Any = None,
         chat_settings: Any = None,
-        recall_unlock_threshold: float = 0.25,
         delegator: Any = None,
         stickers: Any = None,
         tts: Any = None,
-        speech: SpeechFormatter | None = None,
-        tts_cap: int = 0,
-        embedding_cap: int = 0,
-        multimodal_cap: int = 0,
         audit: Any = None,
-        media_kinds: set[str] | None = None,
-        fallback_model: str | None = None,
-        fallback_media_kinds: set[str] | None = None,
-        fallback_chain: list[tuple[str, set[str]]] | None = None,
         side: Any = None,
         cost: Any = None,
         decisions: Any = None,
-        recall_window_seconds: float = 120.0,
-        self_recall_per_minute: int = 10,
-        edit_per_minute: int = 10,
-        edit_max_per_message: int = 3,
         skills: Any = None,
         callbacks: Any = None,
         drive: Any = None,
-        skill_list_limit: int = 10,
-        skill_full_text_max_chars: int = 1200,
-        skill_collection: str = "skill",
         tool_registry: ToolRegistry | None = None,
         mcp_servers: dict[str, Any] | None = None,
-        tool_timeout_seconds: float = 30.0,
-        workspace_root: str | None = None,
-        tags: Any = None,
         economic_hook: EconomicHook | None = None,
     ) -> None:
+        self._cfg = config
         self._sender_for = sender_for
-        self._cc_bin = cc_bin
-        self._model = model
-        self._wall = wall_seconds
-        self._max_turns = max_turns
-        self._persona_path = persona_path
-        self._persona = load_persona(persona_path)
-        self._sandbox: SandboxSettings | None = cast("SandboxSettings | None", sandbox)
+        self._persona = load_persona(config.persona_path)
+        self._sandbox: SandboxSettings | None = cast(
+            "SandboxSettings | None", config.sandbox
+        )
         self._memory = memory
         self._embedder = embedder
         self._vectors = vectors
-        self._weights = recall_weights or RecallWeights()
-        self._search_pool = search_pool
-        self._search_chars = search_chars
+        self._weights = config.recall_weights or RecallWeights()
         self._db = db
         self._chat_settings = chat_settings
-        self._recall_unlock = recall_unlock_threshold
         self._delegator = delegator
         self._stickers = stickers
         self._tts = tts
-        self._speech = speech or SpeechFormatter()
-        self._tts_cap = tts_cap
-        self._embedding_cap = embedding_cap
-        self._multimodal_cap = multimodal_cap
+        self._media_kinds = config.media_kinds or set()
+        self._speech = config.speech or SpeechFormatter()
         self._audit = audit
-        self._media_kinds = media_kinds or set()
-        self._fallback_model = fallback_model
-        self._fallback_kinds = fallback_media_kinds or set()
-        self._fallbacks = fallback_chain or (
-            [(fallback_model, self._fallback_kinds)] if fallback_model else []
+        kinds = config.fallback_media_kinds or set()
+        self._fallbacks = config.fallback_chain or (
+            [(config.fallback_model, kinds)] if config.fallback_model else []
         )
         self._side = side
         self._cost = cost
         self._decisions = decisions
-        self._recall_window = recall_window_seconds
-        self._recall_budget = RateBudget(self_recall_per_minute)
-        self._edit_budget = RateBudget(edit_per_minute)
-        self._edit_max = edit_max_per_message
+        self._recall_budget = RateBudget(config.self_recall_per_minute)
+        self._edit_budget = RateBudget(config.edit_per_minute)
         self._skills = skills
         self._callbacks = callbacks
         self._drive = drive
-        self._skill_limit = skill_list_limit
-        self._skill_max_chars = skill_full_text_max_chars
-        self._skill_collection = skill_collection
         self._tool_registry = tool_registry
         self._mcp_servers = mcp_servers or {}
-        self._tool_timeout = tool_timeout_seconds
-        self._workspace_root = workspace_root
-        self._tags = tags
         self._economic_hook = economic_hook
 
     async def execute(
@@ -225,7 +214,7 @@ class SdkRoundExecutor:
             if sent_at.tzinfo is None:
                 sent_at = sent_at.replace(tzinfo=UTC)
             age = (datetime.now(UTC) - sent_at).total_seconds()
-            return age > self._recall_window
+            return age > self._cfg.recall_window_seconds
 
         async def decision(kind: str, payload: dict[str, Any]) -> None:
             if self._decisions is not None:
@@ -236,7 +225,7 @@ class SdkRoundExecutor:
                     payload=payload,
                 )
 
-        hints = self._tags.hints() if self._tags is not None else ""
+        hints = self._cfg.tags.hints() if self._cfg.tags is not None else ""
         reply_desc = (
             "发一条 QQ 消息；可不发。返回 handle 供 self_recall/edit。"
             "引用某条消息时填 quote_message_id。"
@@ -380,7 +369,10 @@ class SdkRoundExecutor:
                 return fail("handle 不属于本会话或尚未发出")
             if rec.recalled:
                 return fail("这条已经撤回了，改用 reply 重发")
-            if self._edit_max > 0 and rec.edit_count >= self._edit_max:
+            if (
+                self._cfg.edit_max_per_message > 0
+                and rec.edit_count >= self._cfg.edit_max_per_message
+            ):
                 return fail("这条改的次数到上限了")
             if outside_window(rec.sent_at):
                 return fail("超出编辑窗口")
@@ -505,7 +497,7 @@ class SdkRoundExecutor:
                 content = await self._skills.get(name)
                 if content is None:
                     return fail(f"没有技能：{name}")
-                if len(content) <= self._skill_max_chars:
+                if len(content) <= self._cfg.skill_full_text_max_chars:
                     return ok(content)
                 file_send = getattr(sender, "send_file", None)
                 if file_send is not None:
@@ -523,7 +515,7 @@ class SdkRoundExecutor:
                     dirty = True
                     return ok(f"全文 {len(content)} 字已作为文件发送")
                 return ok(
-                    content[: self._skill_max_chars]
+                    content[: self._cfg.skill_full_text_max_chars]
                     + f"\n…（已截断，原文 {len(content)} 字）"
                 )
             query = str(args.get("query", "")).strip()
@@ -532,7 +524,7 @@ class SdkRoundExecutor:
                 return ok("没有匹配的技能")
             lines = [
                 f"- {n}：{c.strip()[:120]}"
-                for n, c in rows[: max(1, self._skill_limit)]
+                for n, c in rows[: max(1, self._cfg.skill_list_limit)]
             ]
             head = "技能候选（用 name 展开全文）"
             if query and not vector_used:
@@ -944,7 +936,7 @@ class SdkRoundExecutor:
 
         @tool(
             "search_memory",
-            f"按语义搜索过去事件。query 是一句简短意图，≤{self._search_chars} 字。",
+            f"按语义搜索过去事件。query 是一句简短意图，≤{self._cfg.search_chars} 字。",
             {
                 "type": "object",
                 "properties": {"query": {"type": "string"}},
@@ -954,15 +946,15 @@ class SdkRoundExecutor:
         async def search_memory(args: dict[str, Any]) -> dict[str, Any]:
             if self._memory is None or self._embedder is None:
                 return fail("记忆检索暂时不可用")
-            query = sanitize_query(str(args.get("query", "")), self._search_chars)
+            query = sanitize_query(str(args.get("query", "")), self._cfg.search_chars)
             if not query:
                 return fail("query 不能为空")
-            if await self._over("embedding", self._embedding_cap):
+            if await self._over("embedding", self._cfg.embedding_cap):
                 rows = await self._memory.search_text(
                     events[-1].chat,
                     events[-1].sender_id,
                     query,
-                    pool=self._search_pool,
+                    pool=self._cfg.search_pool,
                 )
                 hits = [
                     {
@@ -987,8 +979,8 @@ class SdkRoundExecutor:
                         events[-1].chat,
                         events[-1].sender_id,
                         vector,
-                        limit=self._search_pool,
-                        pool=self._search_pool,
+                        limit=self._cfg.search_pool,
+                        pool=self._cfg.search_pool,
                         weights=self._weights,
                     )
                 except Exception:
@@ -1204,8 +1196,8 @@ class SdkRoundExecutor:
             voice_id = str(args.get("voice_id") or "").strip() or None
             if (
                 self._cost is not None
-                and self._tts_cap > 0
-                and await self._cost.over("tts", self._tts_cap)
+                and self._cfg.tts_cap > 0
+                and await self._cost.over("tts", self._cfg.tts_cap)
             ):
                 if self._audit is not None:
                     await self._audit.write(
@@ -1306,7 +1298,7 @@ class SdkRoundExecutor:
         if (
             self._memory is not None
             and self._embedder is not None
-            and unlock >= self._recall_unlock
+            and unlock >= self._cfg.recall_unlock_threshold
         ):
             tools.append(search_memory)
             allowed.append(f"mcp__{MCP_SERVER}__search_memory")
@@ -1324,7 +1316,9 @@ class SdkRoundExecutor:
                 if defn.name in builtin:
                     logger.warning("外部工具名与内置冲突，跳过：%s", defn.name)
                     continue
-                tools.append(wrap_tool(defn, timeout_seconds=self._tool_timeout))
+                tools.append(
+                    wrap_tool(defn, timeout_seconds=self._cfg.tool_timeout_seconds)
+                )
                 allowed.append(f"mcp__{MCP_SERVER}__{defn.name}")
         allowed.extend(f"mcp__{name}__*" for name in self._mcp_servers)
 
@@ -1334,7 +1328,7 @@ class SdkRoundExecutor:
         async def pre_tool(data: Any, tool_use_id: str | None, ctx: HookContext) -> Any:
             name = str(data.get("tool_name", ""))
             level = counter.on_assistant_turn([name])
-            if counter.layer2_active and name not in LAYER2_ALLOWED:
+            if not counter.allows(name):
                 brake_layer2["denied"] += 1
                 return {
                     "hookSpecificOutput": {
@@ -1370,10 +1364,10 @@ class SdkRoundExecutor:
         stop_hook: HookCallback = stop
         media = [m for e in events for m in e.media]
         native, describe, placeholder = route(media, self._media_kinds, self._fallbacks)
-        if describe and await self._over("multimodal", self._multimodal_cap):
+        if describe and await self._over("multimodal", self._cfg.multimodal_cap):
             placeholder.extend(item for item, _ in describe)
             describe = []
-        model = self._model
+        model = self._cfg.model
         if self._chat_settings is not None:
             model = await self._chat_settings.model(str(events[-1].chat)) or model
 
@@ -1398,12 +1392,12 @@ class SdkRoundExecutor:
         server = create_sdk_mcp_server(MCP_SERVER, tools=tools)
         servers = {MCP_SERVER: server, **self._mcp_servers}
         cwd = (
-            ensure_workspace(self._workspace_root, events[-1].chat)
-            if self._workspace_root
+            ensure_workspace(self._cfg.workspace_root, events[-1].chat)
+            if self._cfg.workspace_root
             else None
         )
         options = ClaudeAgentOptions(
-            cli_path=self._cc_bin,
+            cli_path=self._cfg.cc_bin,
             setting_sources=[],
             system_prompt=build_system_prompt(self._persona, failure_note=note),
             tools=MAIN_TOOLS,
@@ -1411,7 +1405,7 @@ class SdkRoundExecutor:
             mcp_servers=cast("dict[str, Any]", servers),
             permission_mode="auto",
             model=model,
-            max_turns=self._max_turns,
+            max_turns=self._cfg.max_turns,
             extra_args={"permission-prompts": "none"},
             hooks={
                 "PreToolUse": [HookMatcher(hooks=[pre_hook])],
@@ -1464,7 +1458,7 @@ class SdkRoundExecutor:
             else:
                 await client.query(prompt)
             loop = asyncio.get_running_loop()
-            deadline = loop.time() + self._wall
+            deadline = loop.time() + self._cfg.wall_seconds
             stream = client.receive_response()
             while True:
                 remaining = deadline - loop.time()
@@ -1493,7 +1487,7 @@ class SdkRoundExecutor:
             await tx.degrade("no_commit")
 
     def reload_persona(self) -> None:
-        self._persona = load_persona(self._persona_path)
+        self._persona = load_persona(self._cfg.persona_path)
 
     async def _over(self, pool: str, cap: int) -> bool:
         return cap > 0 and self._cost is not None and await self._cost.over(pool, cap)
@@ -1502,7 +1496,7 @@ class SdkRoundExecutor:
         """返回 (候选, 是否向量检索)。失败或无 query 退回字面。"""
         if not query:
             return (
-                (await self._skills.search("", limit=self._skill_limit))
+                (await self._skills.search("", limit=self._cfg.skill_list_limit))
                 if self._skills is not None
                 else [],
                 False,
@@ -1511,7 +1505,7 @@ class SdkRoundExecutor:
             self._embedder is not None
             and self._vectors is not None
             and self._skills is not None
-            and not await self._over("embedding", self._embedding_cap)
+            and not await self._over("embedding", self._cfg.embedding_cap)
         ):
             try:
                 with embed_meter() as meter:
@@ -1519,7 +1513,7 @@ class SdkRoundExecutor:
                 if meter[0] and self._cost is not None:
                     await self._cost.add("embedding", amount=0.0, tokens=meter[0])
                 hits = await self._vectors.search(
-                    self._skill_collection, vector, limit=self._skill_limit
+                    self._cfg.skill_collection, vector, limit=self._cfg.skill_list_limit
                 )
                 rows = []
                 for hit in hits:
@@ -1530,7 +1524,7 @@ class SdkRoundExecutor:
                     return rows, True
             except Exception:
                 pass
-        rows = await self._skills.search(query, limit=self._skill_limit)
+        rows = await self._skills.search(query, limit=self._cfg.skill_list_limit)
         return rows, False
 
     async def _describe(self, media: list, model: str) -> str:
@@ -1560,7 +1554,7 @@ class SdkRoundExecutor:
                 continue
             items.append({"type": "image", "source": source})
         options = ClaudeAgentOptions(
-            cli_path=self._cc_bin,
+            cli_path=self._cfg.cc_bin,
             setting_sources=[],
             system_prompt="你是媒体描述器，只输出描述文本。",
             tools=[],

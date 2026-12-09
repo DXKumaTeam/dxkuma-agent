@@ -1,4 +1,3 @@
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 
 import pytest
@@ -15,14 +14,6 @@ from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import affect_fast as affect_t
 from dxkuma_agent.storage.tables import event as event_t
 from dxkuma_agent.storage.tables import fact as fact_t
-
-
-@pytest.fixture
-async def db() -> AsyncGenerator[Database]:
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
 
 
 def payload() -> CommitPayload:

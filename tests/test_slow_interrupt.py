@@ -95,7 +95,7 @@ async def test_slow_interrupt_burst_cap() -> None:
             results.append(await svc.slow_interrupt(ev))
         assert results == [True, True, False]
 
-        svc._slow_recent[str(chat)].clear()
+        svc._slow_budget._hits[str(chat)].clear()
         ev = InboundEvent(
             message_id="m9", chat=chat, sender_id="u1", sender_name="u", text="又"
         )

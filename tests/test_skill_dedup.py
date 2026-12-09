@@ -7,7 +7,7 @@ from sqlalchemy import select
 from dxkuma_agent.memory.vectors import SqliteVecStore, VectorStore
 from dxkuma_agent.reflection.parse import Lesson
 from dxkuma_agent.reflection.skills import SkillWriter, merge_skill
-from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
+from dxkuma_agent.runner.executor_sdk import ExecutorConfig, SdkRoundExecutor
 from dxkuma_agent.runner.reflection import ReflectionLoop
 from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.drive import SqlDrive
@@ -153,10 +153,7 @@ async def test_reflection_loop_uses_writer(env) -> None:
 def executor(skills, store, embedder) -> SdkRoundExecutor:
     return SdkRoundExecutor(
         lambda _chat: None,
-        cc_bin="claude",
-        model=None,
-        wall_seconds=1,
-        max_turns=1,
+        config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=1, max_turns=1),
         skills=skills,
         vectors=store,
         embedder=embedder,
@@ -193,7 +190,7 @@ async def test_skill_candidates_literal_when_embedding_over(env) -> None:
     cost = SqlCost(db)
     await cost.add("embedding", tokens=10)
     ex = executor(skills, store, FakeEmbedder())
-    ex._cost, ex._embedding_cap = cost, 1
+    ex._cost, ex._cfg.embedding_cap = cost, 1
     rows, used = await ex._skill_candidates("重要才")
     assert used is False
     assert [r[0] for r in rows] == ["少@"]

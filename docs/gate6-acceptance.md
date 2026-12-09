@@ -116,3 +116,25 @@
 - 覆盖：`tests/test_entry.py`（三条命令）、`tests/test_executor_relations.py`（恒注册/模型
   覆盖/builtin/经济钩子）、`tests/test_service.py`（knowing/gate 注入、快照字段）、
   `tests/test_write.py`（类目硬覆盖）、`tests/test_explain.py`（渲染）。
+
+## 复核（2026-12-09，Standards 审查修复）
+
+逐条核实 14 条判断性发现：12 条确认并修，1 条不适用，1 条部分保留。
+
+- 阶段顺序与实际对齐：删去从未进入的 `TOOLS`/`SENDS` 阶段与 `Pipeline.done()`，design §3
+  改为 `sdk（内含工具/发送循环）`。
+- 滑动窗口限流三份合为 `RateBudget(limit, window_seconds)`；服务插句嘴与贴纸学习共用。
+- `storage.upsert` 助手补到 affect/presence/archive/skills 的残留手写 select→update/insert。
+- 段渲染三份合为 `segments.py`（adapter/context/media_lines 共用）。
+- 快照 light/else 重复的 time_since/cold_start/intents 段收成一份。
+- 新增 `tests/conftest.py` 共享 `db` 夹具，12 个文件的重复定义删除。
+- 删死代码：`adapters/base.py`、`executor_noop.py`、`CapabilitySet.edit_or_resend`、
+  `spawn()` 后的 `raise AssertionError` 保留（返回类型收口）除外；`BrakeCounter.allows`
+  改为 executor 实际调用。
+- 参数收口：`SdkRoundExecutor` 的调参项归入 `ExecutorConfig`，`RoundService` 直接读
+  `RoundConfig`（不再摊成同名属性）；`chunk` 改名 `subject_kind`，重复 import 清理。
+- 不修：根 `GLOSSARY.md` 缺失——docs/agents/domain.md 明确允许静默；`Database.transaction`
+  虽语义等同 `session()`，保留命名（ADR-0013 ①层入口）；`evaluate` 第二个返回值仍只测试
+  读，作为冷启动 floor 断言保留。
+- 覆盖：`tests/test_pipeline.py`、`tests/test_capabilities.py`、`tests/test_brake.py`、
+  `tests/test_entry.py`（命令拆到 `entry_commands.py` 后的导入）、`tests/conftest.py`。

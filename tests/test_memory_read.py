@@ -1,7 +1,4 @@
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
-
-import pytest
 
 from dxkuma_agent.domain import ChatKey, Scope
 from dxkuma_agent.memory.commit import CommitPayload, EventEntry, FactEntry, Sensitivity
@@ -29,14 +26,6 @@ class Vecs:
     async def search(self, collection, vector, *, limit=10) -> list[VectorHit]:
         self.calls.append(collection)
         return (self.hits.get(collection) or self.hits.get("all", []))[:limit]
-
-
-@pytest.fixture
-async def db() -> AsyncGenerator[Database]:
-    database = Database("sqlite+aiosqlite://")
-    await database.create_all()
-    yield database
-    await database.dispose()
 
 
 def chat(scope: Scope = Scope.GROUP, native: str = "1") -> ChatKey:

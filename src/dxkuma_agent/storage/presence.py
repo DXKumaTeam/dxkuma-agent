@@ -130,20 +130,7 @@ class SqlPresence:
                 tokens_col.name: state.tokens,
                 updated_col.name: datetime.fromtimestamp(state.updated_at, UTC),
             }
-            if row:
-                await s.execute(
-                    budget_t.update()
-                    .where(budget_t.c.chat_id == chat_id)
-                    .values(values)
-                )
-            else:
-                if pool == "interrupt":
-                    values["tokens"] = None
-                    values["updated_at"] = values[updated_col.name]
-                else:
-                    values["interrupt_tokens"] = None
-                    values["interrupt_updated_at"] = values[updated_col.name]
-                await s.execute(budget_t.insert().values(chat_id=chat_id, **values))
+            await upsert(s, budget_t, {"chat_id": chat_id}, values)
         return ok
 
     async def budget_tokens(
@@ -157,21 +144,9 @@ class SqlPresence:
 
     async def drain_budget(self, chat_id: str, *, pool: str = "default") -> None:
         tokens_col, updated_col = self._budget_cols(pool)
+        values = {tokens_col.name: 0.0, updated_col.name: datetime.now(UTC)}
         async with self._db.session() as s:
-            exists = (
-                await s.execute(
-                    select(budget_t.c.chat_id).where(budget_t.c.chat_id == chat_id)
-                )
-            ).first()
-            values = {tokens_col.name: 0.0, updated_col.name: datetime.now(UTC)}
-            if exists:
-                await s.execute(
-                    budget_t.update()
-                    .where(budget_t.c.chat_id == chat_id)
-                    .values(values)
-                )
-            else:
-                await s.execute(budget_t.insert().values(chat_id=chat_id, **values))
+            await upsert(s, budget_t, {"chat_id": chat_id}, values)
 
     async def add_unanswered(
         self, chat_id: str, message_id: str, *, sent_at: datetime | None = None

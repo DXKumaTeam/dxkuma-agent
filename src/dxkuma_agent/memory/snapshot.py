@@ -94,26 +94,16 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
         w.section(data.affective)
     if data.typing:
         w.section("对方正在输入…")
-    if data.light:
-        if data.period:
-            w.section(f"当前时段：{data.period}")
-        if data.cold_start:
-            w.section(cold_start_notice())
-        if data.intents and w.section("未结事项："):
-            for i in data.intents:
-                if not w.line(f"- {i['content']}", 300):
-                    break
-        if data.time_since:
-            w.section(data.time_since)
-    else:
-        if data.time_since:
-            w.section(data.time_since)
-        if data.cold_start:
-            w.section(cold_start_notice())
-        if data.intents and w.section("未结事项："):
-            for i in data.intents:
-                if not w.line(f"- {i['content']}", 300):
-                    break
+    if data.light and data.period:
+        w.section(f"当前时段：{data.period}")
+    if data.time_since:
+        w.section(data.time_since)
+    if data.cold_start:
+        w.section(cold_start_notice())
+    if data.intents and w.section("未结事项："):
+        for i in data.intents:
+            if not w.line(f"- {i['content']}", 300):
+                break
     if data.recent_events and w.section("近期事件："):
         for e in data.recent_events:
             if not w.line(

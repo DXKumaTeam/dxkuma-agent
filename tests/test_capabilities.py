@@ -8,6 +8,5 @@ def test_every_capability_has_fallback() -> None:
         assert f.name in FALLBACK
 
 
-def test_edit_fallback_choice() -> None:
-    assert CapabilitySet(edit=True).edit_or_resend()
-    assert not CapabilitySet(edit=False).edit_or_resend()
+def test_edit_fallback_is_resend() -> None:
+    assert FALLBACK["edit"] == "撤回重发"

@@ -54,7 +54,8 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
 - 运行时 `ANTHROPIC_BASE_URL`／`apiKeyHelper`
 - embedding（any-llm）：`DXKUMA_EMBEDDING_URL`（api_base；未设则 embed 阶段空过）、
   `DXKUMA_EMBEDDING_PROVIDER`（默认 openai）、`DXKUMA_EMBEDDING_MODEL`、
-  `DXKUMA_EMBEDDING_API_KEY`、`DXKUMA_EMBEDDING_DIM`（建库冻结）
+  `DXKUMA_EMBEDDING_API_KEY`、`DXKUMA_EMBEDDING_DIM`（建库冻结；同维度换 `DXKUMA_EMBEDDING_MODEL`
+  由补扫按行内模型标记滚动重嵌，维度变了仍要重建 collection）
 - 无上下文/记忆旁路（any-llm）：`DXKUMA_SIDE_PROVIDER`（默认 anthropic）、`DXKUMA_SIDE_MODEL`、
   `DXKUMA_SIDE_API_BASE`（默认取 `ANTHROPIC_BASE_URL`）、`DXKUMA_SIDE_API_KEY`
   （默认取 `ANTHROPIC_AUTH_TOKEN`/`CC_ANTHROPIC_AUTH_TOKEN`）、`DXKUMA_SIDE_TIMEOUT`；
@@ -75,7 +76,7 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
   `date`（`YYYY-MM-DD`），日期临近时无需关键词也注入
 - 日期临近触发：`DXKUMA_KNOWLEDGE_DATE_WINDOW_DAYS`（默认 3，0 关闭）；Knowledge/lore
   的 `date` 落在 ±窗口内即注入触发块，不驱动情感态（ADR-0015）
-- 自检：`/diagnose`（仅监护人）只读展示健康探针（含技能索引缺失/陈旧）；`/diagnose model` 探主模型三态；`/diagnose digest` 回看每日触发摘要（本地 `DXKUMA_HEALTH_DIGEST_HOUR` 后写一条，每天最多一次、无触发不写）；`DXKUMA_HEALTH` JSON 覆盖积压天数/阈值。
+- 自检：`/diagnose`（仅监护人）只读展示健康探针（含技能索引缺失/陈旧、旧模型未重嵌行）；`/diagnose model` 探主模型三态；`/diagnose digest` 回看每日触发摘要（本地 `DXKUMA_HEALTH_DIGEST_HOUR` 后写一条，每天最多一次、无触发不写）；`DXKUMA_HEALTH` JSON 覆盖积压天数/阈值。
 - 成本：`/cost`（私聊）汇总六池与 prompt cache 读/写/命中率；缓存只观测不改熔断。
 - 多模态：底物只支持文本与图像，语音/视频恒走文本占位；`DXKUMA_MODEL_MEDIA_KINDS`
   （主模型原生 kind，实际只认 image）、`DXKUMA_MULTIMODAL_FALLBACKS`

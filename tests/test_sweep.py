@@ -82,7 +82,7 @@ async def test_sweep_embeds_both(db: Database) -> None:
     await seed(db)
     vecs = Vecs()
     n = await sweep_embeddings(
-        db, vecs, Emb(), episodic="ep", checkpoint="ck", batch_limit=5
+        db, vecs, Emb(), episodic="ep", checkpoint="ck", model="m1", batch_limit=5
     )
     assert n == 2
     assert [r[0] for r in vecs.rows] == ["ep", "ck"]
@@ -96,8 +96,51 @@ async def test_sweep_failure_leaves_flags(db: Database) -> None:
     await seed(db)
     with pytest.raises(RuntimeError):
         await sweep_embeddings(
-            db, Vecs(), Emb(fail=True), episodic="ep", checkpoint="ck"
+            db, Vecs(), Emb(fail=True), episodic="ep", checkpoint="ck", model="m1"
         )
     async with db.session() as s:
         assert (await s.execute(select(event_t.c.embedded))).scalar_one() is False
         assert (await s.execute(select(archive_t.c.embedded))).scalar_one() is False
+
+
+async def test_sweep_reembeds_old_model_but_skips_current(db: Database) -> None:
+    now = datetime.now(UTC)
+    async with db.session() as s:
+        await s.execute(
+            insert(event_t).values(
+                id="old",
+                chat_id="g:1",
+                participants=["u1"],
+                description="旧",
+                importance=5,
+                source_ctx="g:1",
+                occurred_at=now,
+                embedded=True,
+                embed_model="old-model",
+            )
+        )
+        await s.execute(
+            insert(event_t).values(
+                id="new",
+                chat_id="g:1",
+                participants=["u1"],
+                description="新",
+                importance=5,
+                source_ctx="g:1",
+                occurred_at=now,
+                embedded=True,
+                embed_model="m1",
+            )
+        )
+    emb, vecs = Emb(), Vecs()
+    n = await sweep_embeddings(
+        db, vecs, emb, episodic="ep", checkpoint="ck", model="m1"
+    )
+    assert n == 1 and emb.texts == ["旧"]
+    assert [r[1] for r in vecs.rows] == ["old"]
+    assert vecs.rows[0][2]["embed_model"] == "m1"
+    async with db.session() as s:
+        models = dict(
+            (await s.execute(select(event_t.c.id, event_t.c.embed_model))).all()
+        )
+    assert models == {"old": "m1", "new": "m1"}

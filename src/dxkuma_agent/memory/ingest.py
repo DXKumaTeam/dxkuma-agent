@@ -41,6 +41,7 @@ async def embed_commit(
     vectors: VectorStore,
     embedder: Embedder,
     collection: str,
+    model: str = "",
     batch_limit: int = 16,
 ) -> int:
     items = _texts(payload)[:batch_limit]
@@ -54,6 +55,12 @@ async def embed_commit(
             collection,
             f"{round_id}:{kind}:{seq}",
             vector,
-            {"kind": kind, "chat_id": chat_id, "round_id": round_id, **extra},
+            {
+                "kind": kind,
+                "chat_id": chat_id,
+                "round_id": round_id,
+                "embed_model": model,
+                **extra,
+            },
         )
     return len(items)

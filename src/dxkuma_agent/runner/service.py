@@ -123,6 +123,7 @@ class RoundService:
         self._embedder = embedder
         self._vectors = vectors
         self._embedding_collection = cfg.embedding_collection
+        self._embed_model = cfg.embed_model
         self._embed_batch_limit = cfg.embed_batch_limit
         self._embed_seconds = cfg.embed_seconds
         self._db = db
@@ -851,6 +852,7 @@ class RoundService:
                                 vectors=self._vectors,
                                 embedder=self._embedder,
                                 collection=self._embedding_collection,
+                                model=self._embed_model,
                                 batch_limit=self._embed_batch_limit,
                             )
                     if meter[0] and self._cost is not None:
@@ -869,7 +871,7 @@ class RoundService:
                                         [e.id for e in tx.payload.events[:n]]
                                     )
                                 )
-                                .values(embedded=True)
+                                .values(embedded=True, embed_model=self._embed_model)
                             )
                 except Exception as exc:
                     await tx.degrade(f"embed:{type(exc).__name__}")
@@ -908,6 +910,7 @@ class RoundService:
                         vectors=self._vectors,
                         embedder=self._embedder,
                         threshold=self._archive_threshold,
+                        model=self._embed_model,
                     )
                 if meter[0] and self._cost is not None:
                     await self._cost.add(

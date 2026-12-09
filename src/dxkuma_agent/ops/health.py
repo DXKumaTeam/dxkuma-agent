@@ -49,6 +49,7 @@ async def collect(
     skills: SqlSkills | None = None,
     vectors: VectorStore | None = None,
     skill_collection: str = "skill",
+    embedding_model: str = "",
 ) -> list[Signal]:
     now = now or datetime.now(UTC)
     out: list[Signal] = []
@@ -161,6 +162,33 @@ async def collect(
             f"{hours} 小时仍未补 embedding 的 event+archive",
         )
     )
+    if embedding_model:
+        stale_threshold = _int(cfg, "embedding_model_stale_threshold", 100)
+        async with db.session() as s:
+            stale = (
+                await s.execute(
+                    select(func.count())
+                    .select_from(event_t)
+                    .where(event_t.c.embedded.is_(True))
+                    .where(event_t.c.embed_model != embedding_model)
+                )
+            ).scalar_one() + (
+                await s.execute(
+                    select(func.count())
+                    .select_from(archive_t)
+                    .where(archive_t.c.embedded.is_(True))
+                    .where(archive_t.c.embed_model != embedding_model)
+                )
+            ).scalar_one()
+        out.append(
+            Signal(
+                "embedding_model_stale",
+                stale,
+                stale_threshold,
+                stale >= stale_threshold,
+                "仍是旧/未知 embedding 模型、等待滚动重嵌的行",
+            )
+        )
     if skills is not None and vectors is not None:
         missing_threshold = _int(cfg, "skill_index_missing_threshold", 5)
         stale_threshold = _int(cfg, "skill_index_stale_threshold", 5)

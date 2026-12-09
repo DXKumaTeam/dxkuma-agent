@@ -36,6 +36,9 @@ commit 事务落库（事件/画像/关系/知识/别名/intent/action、回指 
 - 请求事务（ADR-0013 ①层）：`commit_memory` 负载与工具期 `update_profile` 队列共用同一 DB 事务，
   画像排在其后覆盖同轮派生事实；任一步失败整段回滚，回合转 degraded 且跳过 embedding/archive。
   事务只包持久写阶段，不跨模型往返。覆盖：`tests/test_request_transaction.py`。
+- embedding 模型标记（ADR-0011 同维度换模型）：`event`/`archive` 存 `embed_model`，补扫把未嵌入或
+  模型不符的行按批重嵌；维度变化仍须重建 collection。健康探针 `embedding_model_stale` 报警积压。
+  覆盖：`tests/test_sweep.py::test_sweep_reembeds_old_model_but_skips_current`、`tests/test_health.py::test_embedding_model_stale_signal`。
 
 ## 未完成
 

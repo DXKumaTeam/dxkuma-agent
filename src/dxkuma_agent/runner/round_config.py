@@ -11,6 +11,7 @@ from dxkuma_agent.memory.recall import RecallWeights
 @dataclass(frozen=True, slots=True)
 class RoundConfig:
     embedding_collection: str = "episodic"
+    embed_model: str = ""
     embed_batch_limit: int = 16
     embed_seconds: float = 30.0
     recall_weights: RecallWeights = field(default_factory=RecallWeights)

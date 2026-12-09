@@ -342,6 +342,20 @@ ADR 原决策的 any-llm：embedding、媒体描述、贴纸识别、反思/漂�
 改走本地 SQLite 与 sqlite-vec，省掉开箱前的服务编排。边界与拒绝项见
 [ADR-0033](0033-non-prod-sqlite-backends.md)。
 
+## 更新（2026-12-09，重建版落地）：`embed_model` 字段与滚动重嵌入
+
+补上 2026-08-17 节留痕的同维度换模型子场景：
+
+- `event`/`archive` 新增 `embed_model`（迁移 0022），随每次 embedding 写入当前
+  `DXKUMA_EMBEDDING_MODEL`；迁移前旧行留空串。
+- 补扫按"未嵌入或模型不符"取有界批（`DXKUMA_EMBEDDING_BATCH_LIMIT`）重嵌并改写 `embed_model`；
+  轮内 embedding 与 archive 写入也带同一模型。同一行反复失败只会下一轮重试，不回退已写标记。
+- 维度仍按原硬规则冻结：`embed_model` 只解决**同维度**换模型；维度不同要先重建 collection，
+  重嵌会在 upsert 因维度不符持续失败。
+- 健康探针新增 `embedding_model_stale`（阈值 `embedding_model_stale_threshold`，默认 100），
+  让滚动进度与积压可见；技能索引每次启动 `rebuild`，天然随模型刷新，不吃滚动批。
+- 范围仍是"字段从第一天就存"的留痕精神：不自动检测模型变更，只按 config 与行标记的差异滚动。
+
 ## 底物差异（本仓）
 
 - 保留 Postgres/Qdrant/embedding 维度冻结/TTS 可选/三层阈值治理。

@@ -66,6 +66,7 @@ async def test_single_batch_and_limit() -> None:
         vectors=vec,
         embedder=emb,
         collection="episodic",
+        model="m1",
         batch_limit=2,
     )
     assert n == 1
@@ -80,6 +81,7 @@ async def test_single_batch_and_limit() -> None:
         5,
     )
     assert p["id"] == pl.events[0].id
+    assert p["embed_model"] == "m1"
 
 
 async def test_empty_payload_no_calls() -> None:

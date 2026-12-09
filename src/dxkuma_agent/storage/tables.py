@@ -78,9 +78,11 @@ event = Table(
     Column("round_id", String(32), index=True),
     Column("archived", Boolean, nullable=False, default=False),
     Column("embedded", Boolean, nullable=False, default=False),
+    Column("embed_model", String(128), nullable=False, default=""),
     _created(),
     Index("ix_event_chat_occurred", "chat_id", "occurred_at"),
     Index("ix_event_embedded", "embedded"),
+    Index("ix_event_embed_model", "embed_model"),
 )
 
 event_participants = Table(
@@ -238,8 +240,10 @@ archive = Table(
     Column("kind", String(16), nullable=False, default="turn"),
     Column("seq", Integer, nullable=False, default=0),
     Column("embedded", Boolean, nullable=False, default=False),
+    Column("embed_model", String(128), nullable=False, default=""),
     _created(),
     Index("ix_archive_embedded", "embedded"),
+    Index("ix_archive_embed_model", "embed_model"),
 )
 
 archive_failure = Table(

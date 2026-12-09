@@ -65,6 +65,7 @@ async def write_archive(
     embedder: Embedder | None = None,
     collection: str = "checkpoint",
     threshold: int = 3,
+    model: str = "",
 ) -> int:
     if not entries:
         return 0
@@ -84,6 +85,7 @@ async def write_archive(
                         kind=e.kind,
                         seq=e.seq,
                         embedded=False,
+                        embed_model=model,
                     )
                 )
         if vectors and embedder:
@@ -112,6 +114,7 @@ async def write_archive(
                             "role": e.role,
                             "sender_id": e.sender_id,
                             "occurred_at": e.occurred_at.isoformat(),
+                            "embed_model": model,
                         },
                     )
                     await s.execute(

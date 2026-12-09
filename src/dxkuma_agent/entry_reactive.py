@@ -373,6 +373,7 @@ async def _start() -> None:
         status=_status,
         config=RoundConfig(
             embedding_collection=SETTINGS.episodic_collection,
+            embed_model=SETTINGS.embedding_model,
             embed_batch_limit=SETTINGS.embedding_batch_limit,
             embed_seconds=SETTINGS.embedding_timeout,
             recall_weights=weights,
@@ -656,6 +657,7 @@ async def _embedding_loop() -> None:
                     _embedder,
                     episodic=SETTINGS.episodic_collection,
                     checkpoint=SETTINGS.checkpoint_collection,
+                    model=SETTINGS.embedding_model,
                     batch_limit=SETTINGS.embedding_batch_limit,
                 )
             if n and _audit is not None:
@@ -684,6 +686,7 @@ async def _health_digest_loop() -> None:
                     skills=_skills,
                     vectors=_vectors,
                     skill_collection=SETTINGS.skill_collection,
+                    embedding_model=SETTINGS.embedding_model,
                 )
                 body = build_health_digest(signals, now)
                 if body:
@@ -994,6 +997,7 @@ async def _on_diagnose(bot: Bot, event: Event) -> None:
             skills=_skills,
             vectors=_vectors,
             skill_collection=SETTINGS.skill_collection,
+            embedding_model=SETTINGS.embedding_model,
         )
     except Exception as exc:
         await diagnose_cmd.finish(f"健康检查失败：{type(exc).__name__}（详情见日志）")

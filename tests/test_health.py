@@ -20,6 +20,7 @@ CFG = {
     "axes_threshold": 2,
     "embedding_backlog_hours": 24,
     "embedding_backlog_threshold": 3,
+    "embedding_model_stale_threshold": 1,
 }
 
 
@@ -151,3 +152,24 @@ async def test_skill_index_signals(db: Database, tmp_path) -> None:
 async def test_skill_signals_absent_without_vectors(db: Database) -> None:
     signals = await collect(db, CFG)
     assert not any(s.name.startswith("skill_index_") for s in signals)
+
+
+async def test_embedding_model_stale_signal(db: Database) -> None:
+    now = datetime.now(UTC)
+    async with db.session() as s:
+        await s.execute(
+            insert(event_t).values(
+                id="e1",
+                chat_id="g:1",
+                participants=["u1"],
+                description="d",
+                source_ctx="g:1",
+                occurred_at=now,
+                embedded=True,
+                embed_model="old-model",
+            )
+        )
+    assert not any(s.name == "embedding_model_stale" for s in await collect(db, CFG))
+    by_name = {s.name: s for s in await collect(db, CFG, embedding_model="new-model")}
+    assert by_name["embedding_model_stale"].value == 1
+    assert by_name["embedding_model_stale"].triggered

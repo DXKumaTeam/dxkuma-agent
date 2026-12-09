@@ -153,6 +153,7 @@ async def _start() -> None:
             SETTINGS.qdrant_url,
             episodic=SETTINGS.episodic_collection,
             checkpoint=SETTINGS.checkpoint_collection,
+            skill=SETTINGS.skill_collection,
             dim=SETTINGS.embedding_dim,
         )
     else:
@@ -160,6 +161,7 @@ async def _start() -> None:
             SETTINGS.vec_db_path,
             episodic=SETTINGS.episodic_collection,
             checkpoint=SETTINGS.checkpoint_collection,
+            skill=SETTINGS.skill_collection,
             dim=SETTINGS.embedding_dim,
         )
     await _vectors.ensure_collections()
@@ -571,6 +573,10 @@ async def _reflection_loop() -> None:
         _skills,
         _decisions,
         reflector=reflector,
+        vectors=_vectors,
+        embedder=_embedder,
+        skill_collection=SETTINGS.skill_collection,
+        skill_threshold=SETTINGS.skill_similarity_threshold,
         persona=load_persona(
             Path(SETTINGS.persona_path) if SETTINGS.persona_path else None
         ),
@@ -581,6 +587,7 @@ async def _reflection_loop() -> None:
         audit=_audit,
         cap=SETTINGS.cost_cap_reflection,
     )
+    await loop.backfill_skills()
     while True:
         await asyncio.sleep(SETTINGS.reflection_interval_seconds)
         try:

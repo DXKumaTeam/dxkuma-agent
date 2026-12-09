@@ -6,6 +6,8 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from dxkuma_agent.memory.embedding import Embedder
+from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.memory.write import write_chat_profile
 from dxkuma_agent.ops.audit import AuditSink
 from dxkuma_agent.reflection.offset import hit_rate
@@ -16,6 +18,7 @@ from dxkuma_agent.reflection.parse import (
     strip_fence,
 )
 from dxkuma_agent.reflection.prompt import batch_prompt, judge_prompt
+from dxkuma_agent.reflection.skills import SkillWriter
 from dxkuma_agent.storage.decision import SqlDecisions
 from dxkuma_agent.storage.drive import SqlDrive
 from dxkuma_agent.storage.engine import Database
@@ -41,6 +44,10 @@ class ReflectionLoop:
         decisions: SqlDecisions,
         *,
         reflector: Reflector | None,
+        vectors: VectorStore | None = None,
+        embedder: Embedder | None = None,
+        skill_collection: str = "skill",
+        skill_threshold: float = 0.85,
         persona: str,
         window_seconds: float = 86400.0,
         batch_limit: int = 200,
@@ -56,6 +63,17 @@ class ReflectionLoop:
         self._offsets = offsets
         self._skills = skills
         self._decisions = decisions
+        self._skill_writer = (
+            SkillWriter(
+                skills,
+                vectors,
+                embedder,
+                collection=skill_collection,
+                threshold=skill_threshold,
+            )
+            if vectors is not None and embedder is not None
+            else None
+        )
         self._reflector = reflector
         self._persona = persona
         self._window = window_seconds
@@ -104,11 +122,23 @@ class ReflectionLoop:
                 round_id=round_id,
             )
         elif lesson.kind == "skill":
-            await self._skills.upsert(lesson.name, lesson.value)
+            if self._skill_writer is not None:
+                await self._skill_writer.write(lesson.name, lesson.value)
+            else:
+                await self._skills.upsert(lesson.name, lesson.value)
         elif lesson.kind == "offset":
             current = await self._offsets.get(chat_id)
             value = max(self._floor, min(self._ceiling, current + lesson.delta))
             await self._offsets.set(chat_id, value)
+
+    async def backfill_skills(self) -> int:
+        """给既有技能补向量索引；无写入器时 0。"""
+        if self._skill_writer is None:
+            return 0
+        try:
+            return await self._skill_writer.backfill()
+        except Exception:
+            return 0
 
     async def run_once(self, now: datetime | None = None) -> int:
         now = now or datetime.now(UTC)

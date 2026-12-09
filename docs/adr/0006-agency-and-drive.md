@@ -316,6 +316,22 @@ Knowledge 一侧升级为同轮 LLM 差异化融合，继续停留在"新内容�
 确定性拼接。决策记录在 [ADR-0015](0015-topic-memory-knowledge-and-persona-lore.md)
 2026-08-14 更新节，本节只是补一条回链——本条不改变原决策本身。
 
+## 更新（2026-12-09，本仓实现）：技能写入向量查重合并
+
+补齐 12-08 更新节留下的"尚未实现 ADR 原文的 Qdrant 向量查重合并"：
+
+- **写入即查重**：反思 skill 候选先以 `name\ncontent` embedding，在第三向量 collection
+  （`DXKUMA_SKILL_COLLECTION`，默认 `skill`）取 top-1；cosine ≥
+  `DXKUMA_SKILL_SIMILARITY_THRESHOLD`（默认 0.85，静态 config 层）即视为语义重叠，
+  **机械融合**进原条目（沿用 08-20 节确认的升级前机械版本：新内容已是旧内容子串则不重复，
+  否则换行追加，条目名保留旧名），不追加新行；未命中才新建。写后重建该条向量。
+- **索引维护**：每次写入后 upsert 该技能向量；启动时反思循环先给既有技能补索引
+  （payload `skill_id`/`name`，point id 即 PG 行 id）。PG `skill` 表仍是唯一真相源，
+  向量只做写时查重；`inject_skills` 检索侧维持 `ILIKE`，本更新不改消费出口。
+- **失败回退**：embedder 或向量库异常时退回原按名 upsert，反思不被阻断（查重是增强，
+  不是写入前置条件）。
+- 漂移守护判定对象不变（仍是候选 `value`），与 08-18 节收窄边界一致。
+
 ## 底物差异（本仓）
 
 - drive tick 变调度作业：零 API 本地跳过 → 预算/门控 → light 回合；不再由 core 定时器驱动。

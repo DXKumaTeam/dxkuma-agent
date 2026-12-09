@@ -70,7 +70,7 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 
 ## 未完成
 
-- 反思冷却与灰度开关（当前固定间隔，无暂停/回放）；技能只写 PG `skill` 表，未进 Qdrant 查重合并。
+- 反思冷却与灰度开关（当前固定间隔，无暂停/回放）。
 - `delegate` 只记次数、不记 token 用量；子智能体按触发源抢占无优先级。
 - hit-rate 尚未参与除逐次 offset 外的聚合裁决（如把 rate 直接折算为批量步长）。
 - 跨平台拉取未接主模型轮内决策（当前由 drive 循环直接起任务）；无工具港，抓取靠子智能体
@@ -90,3 +90,13 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
 - 2026-12-08 补技能消费侧：`inject_skills` 两级披露（候选列表/全文，超限转文件或截断）、
   `register_callback`/`cancel_callback`/`note_pending_intent` 工具；技能检索仍是 PG `ILIKE`，
   Qdrant 向量合并继续开放。
+
+## 复核（2026-12-09，技能向量查重合并）
+
+- 反思 skill 写入改走 `SkillWriter`：候选名+正文 embedding，第三向量 collection 取 top-1，
+  cosine ≥ `DXKUMA_SKILL_SIMILARITY_THRESHOLD`（默认 0.85）即机械融合进原条目（子串不重复追加），
+  否则新建；写后重建该条索引。embedder/向量库失败均退回按名 upsert，不阻断反思。
+- 启动时反思循环先 `backfill_skills()` 给既有技能补索引；collection 名
+  `DXKUMA_SKILL_COLLECTION`（默认 `skill`），Qdrant/sqlite-vec 均建第三表。
+- PG 仍是技能唯一真相源；向量仅作写时查重索引，检索侧 `inject_skills` 维持 `ILIKE`。
+- 覆盖：`tests/test_skill_dedup.py`（新建/近义融合/幂等/远义新建/失败回退/补索引/环接线）。

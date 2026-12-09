@@ -42,9 +42,10 @@ class QdrantStore:
         episodic: str,
         checkpoint: str,
         dim: int,
+        skill: str = "skill",
     ) -> None:
         self._client = AsyncQdrantClient(url=url)
-        self._collections = (episodic, checkpoint)
+        self._collections = (episodic, checkpoint, skill)
         self._dim = dim
 
     async def ensure_collections(self) -> None:
@@ -103,10 +104,18 @@ class QdrantStore:
 class SqliteVecStore:
     """sqlite-vec 本地向量库（非生产）；collection 为 vec0 虚表 + payload 表。"""
 
-    def __init__(self, path: str, *, episodic: str, checkpoint: str, dim: int) -> None:
+    def __init__(
+        self,
+        path: str,
+        *,
+        episodic: str,
+        checkpoint: str,
+        dim: int,
+        skill: str = "skill",
+    ) -> None:
         self._path = str(Path(path).expanduser())
         Path(self._path).parent.mkdir(parents=True, exist_ok=True)
-        self._collections = (episodic, checkpoint)
+        self._collections = (episodic, checkpoint, skill)
         self._dim = dim
 
     @staticmethod

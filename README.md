@@ -77,6 +77,8 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
   `DXKUMA_LOOP_BREAKER_THRESHOLD`（连续智能体源事件上限，默认 5，人源事件清零，0 关闭）、
   `DXKUMA_EDIT_PER_MINUTE`（默认 10）、`DXKUMA_EDIT_MAX_PER_MESSAGE`（默认 3，0 为不限）、
   `DXKUMA_SKILL_LIST_LIMIT`（默认 10）、`DXKUMA_SKILL_FULL_TEXT_MAX_CHARS`（默认 1200，超限且平台可发文件时转文件，否则截断）、
+  `DXKUMA_SKILL_COLLECTION`（向量查重 collection，默认 `skill`）、
+  `DXKUMA_SKILL_SIMILARITY_THRESHOLD`（反思写入查重合并阈值，默认 0.85）、
   `DXKUMA_TOOL_MODULES`（逗号分隔的 Python 模块，模块须提供 `register(registry)`）、
   `DXKUMA_MCP_SERVERS`（JSON 对象，name→SDK MCP server 配置）、`DXKUMA_TOOL_TIMEOUT_SECONDS`（默认 30，外部工具单次超时）、
   `DXKUMA_TRIAL_MODE`（默认关；开启后只放行管理员私聊与 `/trial add` 加入的会话，

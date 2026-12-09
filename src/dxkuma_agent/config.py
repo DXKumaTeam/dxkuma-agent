@@ -107,6 +107,10 @@ class Settings:
     checkpoint_collection: str = os.environ.get(
         "DXKUMA_CHECKPOINT_COLLECTION", "checkpoint"
     )
+    skill_collection: str = os.environ.get("DXKUMA_SKILL_COLLECTION", "skill")
+    skill_similarity_threshold: float = _float(
+        "DXKUMA_SKILL_SIMILARITY_THRESHOLD", 0.85
+    )
     embedding_dim: int = _int("DXKUMA_EMBEDDING_DIM", 1536)
     embedding_url: str | None = os.environ.get("DXKUMA_EMBEDDING_URL") or None
     embedding_provider: str = os.environ.get("DXKUMA_EMBEDDING_PROVIDER", "openai")

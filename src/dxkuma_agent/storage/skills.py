@@ -22,6 +22,32 @@ class SqlSkills:
             ).scalar_one_or_none()
         return row
 
+    async def get_by_id(self, skill_id: str) -> tuple[str, str] | None:
+        async with self._db.session() as s:
+            row = (
+                await s.execute(
+                    select(skill_t.c.name, skill_t.c.content).where(
+                        skill_t.c.id == skill_id
+                    )
+                )
+            ).first()
+        return (row[0], row[1]) if row else None
+
+    async def all(self) -> list[tuple[str, str, str]]:
+        async with self._db.session() as s:
+            rows = await s.execute(
+                select(skill_t.c.id, skill_t.c.name, skill_t.c.content).order_by(
+                    skill_t.c.created_at, skill_t.c.id
+                )
+            )
+        return [(row[0], row[1], row[2]) for row in rows]
+
+    async def update_by_id(self, skill_id: str, content: str) -> None:
+        async with self._db.session() as s:
+            await s.execute(
+                skill_t.update().where(skill_t.c.id == skill_id).values(content=content)
+            )
+
     async def search(self, query: str, *, limit: int = 10) -> list[tuple[str, str]]:
         q = query.strip()
         async with self._db.session() as s:
@@ -36,7 +62,8 @@ class SqlSkills:
             )
         return [(row[0], row[1]) for row in rows]
 
-    async def upsert(self, name: str, content: str) -> None:
+    async def upsert(self, name: str, content: str) -> str:
+        """按名插入或更新，返回行 id。"""
         async with self._db.session() as s:
             row = (
                 await s.execute(select(skill_t.c.id).where(skill_t.c.name == name))
@@ -47,12 +74,14 @@ class SqlSkills:
                     .where(skill_t.c.id == row[0])
                     .values(content=content)
                 )
-            else:
-                await s.execute(
-                    skill_t.insert().values(
-                        id=uuid.uuid4().hex,
-                        name=name,
-                        content=content,
-                        persona_version=datetime.now(UTC).isoformat(),
-                    )
+                return str(row[0])
+            skill_id = uuid.uuid4().hex
+            await s.execute(
+                skill_t.insert().values(
+                    id=skill_id,
+                    name=name,
+                    content=content,
+                    persona_version=datetime.now(UTC).isoformat(),
                 )
+            )
+            return skill_id

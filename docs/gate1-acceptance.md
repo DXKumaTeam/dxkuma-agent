@@ -41,3 +41,5 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
 - 2026-12-08 补 ADR-0009 记忆切片：`occurred_at` 支持中文相对时间解析（“上周三”→具体日期）、
   tentative 独立日期自动晋升、archive 分条向量召回注入“更早的对话原文”、
   event/archive 漏 embedding 的后台补扫；顺带修掉召回误把 chat key 当 Qdrant collection 的 bug。
+- 2026-12-09 补 ADR-0003 egress inline 标签：`@all`/`@user`/`@face` 走适配器 registry，
+  `reply` schema 按注册动态提示，未注册与渲染失败整体剔除。

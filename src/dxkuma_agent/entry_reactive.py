@@ -48,6 +48,7 @@ from dxkuma_agent.runner.sandbox import enforce as enforce_sandbox
 from dxkuma_agent.runner.service import RoundService
 from dxkuma_agent.runner.side_llm import AnyLlmEmbedder, AnyLlmSide
 from dxkuma_agent.runner.sticker_learner import StickerLearner
+from dxkuma_agent.runner.tts import AnyLlmTts
 from dxkuma_agent.runner.workspace import prune as prune_workspaces
 from dxkuma_agent.runner.workspace import remove as remove_workspace
 from dxkuma_agent.storage.affect import SqlAffect
@@ -182,6 +183,20 @@ async def _start() -> None:
             timeout=SETTINGS.side_timeout,
         )
     side_reflector = _side or SdkReflector(cc_bin=SETTINGS.cc_bin, model=SETTINGS.model)
+    tts = (
+        AnyLlmTts(
+            provider=SETTINGS.tts_provider,
+            model=SETTINGS.tts_model,
+            api_base=SETTINGS.tts_api_base,
+            api_key=SETTINGS.tts_api_key,
+            voice=SETTINGS.tts_voice,
+            audio_format=SETTINGS.tts_format,
+            voices=SETTINGS.tts_voices,
+            max_chars=SETTINGS.tts_max_chars,
+        )
+        if SETTINGS.tts_model
+        else None
+    )
     audit = SqlAudit(_db)
     _audit = audit
     _ambient = SqlAmbient(_db)
@@ -305,6 +320,9 @@ async def _start() -> None:
             if item.get("model")
         ],
         side=_side,
+        tts=tts,
+        tts_cap=SETTINGS.cost_cap_tts,
+        audit=audit,
         cost=_cost,
         decisions=_decisions,
         recall_window_seconds=SETTINGS.recall_window_seconds,
@@ -968,6 +986,7 @@ async def _on_cost(bot: Bot, event: Event) -> None:
         "multimodal": SETTINGS.cost_cap_multimodal,
         "embedding": SETTINGS.cost_cap_embedding,
         "delegate": SETTINGS.cost_cap_delegate,
+        "tts": SETTINGS.cost_cap_tts,
     }
     await cost_cmd.finish(
         render_cost(

@@ -17,6 +17,7 @@ POOLS = (
     "multimodal",
     "embedding",
     "delegate",
+    "tts",
 )
 
 

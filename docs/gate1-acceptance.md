@@ -43,3 +43,14 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
   event/archive 漏 embedding 的后台补扫；顺带修掉召回误把 chat key 当 Qdrant collection 的 bug。
 - 2026-12-09 补 ADR-0003 egress inline 标签：`@all`/`@user`/`@face` 走适配器 registry，
   `reply` schema 按注册动态提示，未注册与渲染失败整体剔除。
+
+## 复核（2026-12-09，TTS 语音出口）
+
+- 落地 ADR-0011 §6 与其 2026-08-18 更新：引擎无关 `TtsEngine` 协议（voices/synthesize），
+  默认实现 `AnyLlmTts` 走 any-llm `aspeech`，不打包引擎；未设 `DXKUMA_TTS_MODEL` 即无此工具。
+- `send_voice` 工具仅在 TTS 已配置且 sender 有 `send_voice` 时注册；文本按
+  `DXKUMA_TTS_MAX_CHARS` 截断，音色取自 `DXKUMA_TTS_VOICES` 目录（未知名回默认）。
+- 合成后无论送达与否按字符数计 `tts` 成本池（ADR-0013 不回滚）；池上限
+  `DXKUMA_COST_CAP_TTS` 命中拒绝并写 `cost_rejected`，成功写 `tts_sent` 审计。
+- OneBot 11 发 `record` 段（base64），能力位 `voice=true`；`send_voice` 计入 LAYER2 白名单与
+  免实质轮工具。覆盖：`tests/test_tts.py`、`tests/test_adapter.py::test_onebot11_sender_voice`。

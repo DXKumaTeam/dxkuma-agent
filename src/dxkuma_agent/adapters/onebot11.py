@@ -14,6 +14,7 @@ CAPABILITIES = CapabilitySet(
     recall=True,
     self_recall=True,
     sticker=True,
+    voice=True,
     quote=True,
     profile_like=True,
     file=True,
@@ -114,6 +115,20 @@ class OneBot11Sender:
 
     async def send_sticker(self, chat: ChatKey, ref: str) -> str:
         message = [{"type": "image", "data": {"file": ref}}]
+        if chat.scope is Scope.GROUP:
+            action, params = "send_group_msg", {"group_id": _id(chat.native_id)}
+        else:
+            action, params = "send_private_msg", {"user_id": _id(chat.native_id)}
+        result = await self._bot.call_api(action, message=message, **params)
+        return str(result["message_id"])
+
+    async def send_voice(self, chat: ChatKey, audio: bytes, *, ext: str = "mp3") -> str:
+        message = [
+            {
+                "type": "record",
+                "data": {"file": "base64://" + base64.b64encode(audio).decode()},
+            }
+        ]
         if chat.scope is Scope.GROUP:
             action, params = "send_group_msg", {"group_id": _id(chat.native_id)}
         else:

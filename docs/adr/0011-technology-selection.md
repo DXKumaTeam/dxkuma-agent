@@ -310,6 +310,19 @@ reaction 共用同一套目录发现契约，`synthesize` 只管合成本身，�
 [ADR-0013](0013-crash-recovery-and-side-effect-contract.md)「更新（2026-08-18，issue #108 grill
 Q7）」，本节不重复。
 
+## 更新（2026-12-09，本仓实现）：TTS §6 落地
+
+§6 的引擎无关契约在本仓实现（本仓无公共 port，`TtsEngine` 为内部协议）：
+
+- `TtsEngine.synthesize(text, voice_id) -> (audio, char_count)`；默认实现 `AnyLlmTts` 经
+  any-llm `aspeech` 打兼容端点，模型/音色/格式/长度全走 `DXKUMA_TTS_*` 静态配置，未设
+  `DXKUMA_TTS_MODEL` 即完全不启用（可选能力，不打包引擎）。
+- `voice_id` 目录由 `DXKUMA_TTS_VOICES`（`[{id,label}]`）给出，工具描述动态列出；未知名回默认。
+- 出口为 `send_voice` 工具（仅 TTS 与 sender 能力同时具备时注册），OneBot 11 发 `record`
+  段、`voice` 能力位转真。`char_count` 计 `tts` 成本池，合成即计、送达失败不回滚
+  （ADR-0013）；成功写 `tts_sent` 审计，池上限命中写 `cost_rejected`。
+- 发音/口癖 override 仍归 persona 素材，不进协议（维持 §6 原裁决）。
+
 ## 更新（2026-12-08）：any-llm 以“无上下文旁路”身份重新引入
 
 主回合仍是 Claude Agent SDK（工具/钩子/沙盒依赖它），但**无上下文、无记忆的一次性调用**回到

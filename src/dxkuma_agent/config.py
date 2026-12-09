@@ -133,6 +133,25 @@ class Settings:
         or None
     )
     side_timeout: float = _float("DXKUMA_SIDE_TIMEOUT", 90.0)
+    tts_model: str | None = os.environ.get("DXKUMA_TTS_MODEL") or None
+    tts_provider: str = os.environ.get("DXKUMA_TTS_PROVIDER", "openai")
+    tts_api_base: str | None = (
+        os.environ.get("DXKUMA_TTS_API_BASE")
+        or os.environ.get("DXKUMA_SIDE_API_BASE")
+        or None
+    )
+    tts_api_key: str | None = (
+        os.environ.get("DXKUMA_TTS_API_KEY")
+        or os.environ.get("DXKUMA_SIDE_API_KEY")
+        or os.environ.get("ANTHROPIC_AUTH_TOKEN")
+        or None
+    )
+    tts_voice: str = os.environ.get("DXKUMA_TTS_VOICE", "alloy")
+    tts_format: str = os.environ.get("DXKUMA_TTS_FORMAT", "mp3")
+    tts_max_chars: int = _int("DXKUMA_TTS_MAX_CHARS", 300)
+    tts_voices: list[dict[str, Any]] = field(
+        default_factory=lambda: _json("DXKUMA_TTS_VOICES", [])
+    )
     recall_weight_recency: float = _float("DXKUMA_RECALL_WEIGHT_RECENCY", 0.3)
     recall_weight_importance: float = _float("DXKUMA_RECALL_WEIGHT_IMPORTANCE", 0.3)
     recall_weight_relevance: float = _float("DXKUMA_RECALL_WEIGHT_RELEVANCE", 0.4)
@@ -236,6 +255,7 @@ class Settings:
     cost_cap_multimodal: int = _int("DXKUMA_COST_CAP_MULTIMODAL", 0)
     cost_cap_embedding: int = _int("DXKUMA_COST_CAP_EMBEDDING", 0)
     cost_cap_delegate: int = _int("DXKUMA_COST_CAP_DELEGATE", 0)
+    cost_cap_tts: int = _int("DXKUMA_COST_CAP_TTS", 0)
     ambient_alpha: float = _float("DXKUMA_AMBIENT_ALPHA", 0.1)
     ambient_baseline: float = _float("DXKUMA_AMBIENT_BASELINE", 0.05)
     ambient_gain: float = _float("DXKUMA_AMBIENT_GAIN", 0.3)

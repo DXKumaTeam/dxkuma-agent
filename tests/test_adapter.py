@@ -142,6 +142,31 @@ async def test_onebot11_sender_poke() -> None:
     ]
 
 
+async def test_onebot11_sender_voice() -> None:
+    import base64
+
+    from dxkuma_agent.adapters.onebot11 import OneBot11Sender
+    from dxkuma_agent.domain import ChatKey, Scope
+
+    calls = []
+    result = {"message_id": 7}
+
+    class Bot:
+        async def call_api(self, action, **params):
+            calls.append((action, params))
+            return result
+
+    sender = OneBot11Sender(Bot())
+    await sender.send_voice(ChatKey("onebot11", Scope.GROUP, "123"), b"audio")
+    await sender.send_voice(ChatKey("onebot11", Scope.PRIVATE, "42"), b"x", ext="opus")
+    payload = "base64://" + base64.b64encode(b"audio").decode()
+    assert calls[0] == (
+        "send_group_msg",
+        {"group_id": 123, "message": [{"type": "record", "data": {"file": payload}}]},
+    )
+    assert calls[1][0] == "send_private_msg"
+
+
 async def test_onebot11_send_renders_inline_tags() -> None:
     from dxkuma_agent.adapters.onebot11 import send
     from dxkuma_agent.domain import ChatKey, Outbound, Scope

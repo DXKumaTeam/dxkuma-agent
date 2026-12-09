@@ -11,6 +11,7 @@ LABELS = {
     "multimodal": "多模态",
     "embedding": "向量",
     "delegate": "委托",
+    "tts": "语音",
 }
 
 

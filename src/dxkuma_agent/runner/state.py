@@ -50,7 +50,17 @@ EXEMPT_TOOLS = frozenset(
 
 # 第二层只许这几个。
 LAYER2_ALLOWED = frozenset(
-    {"reply", "react", "poke", "commit_memory", "self_recall", "edit", "like_profile"}
+    {
+        "reply",
+        "react",
+        "poke",
+        "send_sticker",
+        "send_voice",
+        "commit_memory",
+        "self_recall",
+        "edit",
+        "like_profile",
+    }
 )
 
 

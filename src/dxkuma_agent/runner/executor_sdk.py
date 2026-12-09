@@ -60,6 +60,10 @@ class ReplySender(Protocol):
 
     async def send_sticker(self, chat: ChatKey, ref: str) -> str: ...
 
+    async def send_voice(
+        self, chat: ChatKey, audio: bytes, *, ext: str = "mp3"
+    ) -> str: ...
+
     async def react(self, message_id: str, emoji_id: str) -> None: ...
 
     async def poke(self, chat: ChatKey, user_id: str) -> None: ...
@@ -94,6 +98,9 @@ class SdkRoundExecutor:
         relations_unlock_threshold: float = 0.4,
         delegator: Any = None,
         stickers: Any = None,
+        tts: Any = None,
+        tts_cap: int = 0,
+        audit: Any = None,
         media_kinds: set[str] | None = None,
         fallback_model: str | None = None,
         fallback_media_kinds: set[str] | None = None,
@@ -133,6 +140,9 @@ class SdkRoundExecutor:
         self._relations_unlock = relations_unlock_threshold
         self._delegator = delegator
         self._stickers = stickers
+        self._tts = tts
+        self._tts_cap = tts_cap
+        self._audit = audit
         self._media_kinds = media_kinds or set()
         self._fallback_model = fallback_model
         self._fallback_kinds = fallback_media_kinds or set()
@@ -1091,6 +1101,77 @@ class SdkRoundExecutor:
             dirty = True
             return ok(f"已发送贴纸，message_id={message_id}")
 
+        voice_send = getattr(sender, "send_voice", None)
+
+        @tool(
+            "send_voice",
+            "把一小段文本合成语音发送；适合短句，长文仍用 reply。"
+            + (
+                "可用音色："
+                + "、".join(f"{i}={label}" for i, label in self._tts.voices())
+                if self._tts is not None
+                else ""
+            ),
+            {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "voice_id": {
+                        "type": "string",
+                        "description": "可用音色 id，留空用默认",
+                    },
+                },
+                "required": ["text"],
+            },
+        )
+        async def send_voice(args: dict[str, Any]) -> dict[str, Any]:
+            nonlocal dirty
+            if self._tts is None:
+                return fail("TTS 未配置")
+            assert voice_send is not None
+            text = str(args.get("text", "")).strip()
+            if not text:
+                return fail("text 为空")
+            voice_id = str(args.get("voice_id") or "").strip() or None
+            if (
+                self._cost is not None
+                and self._tts_cap > 0
+                and await self._cost.over("tts", self._tts_cap)
+            ):
+                if self._audit is not None:
+                    await self._audit.write(
+                        "cost_rejected",
+                        chat_id=str(events[0].chat),
+                        pool="tts",
+                    )
+                return fail("语音预算已到上限")
+            try:
+                audio, chars = await self._tts.synthesize(text, voice_id)
+            except Exception as exc:
+                return fail(f"合成失败：{type(exc).__name__}: {exc}")
+            if self._cost is not None:
+                await self._cost.add(
+                    "tts", amount=0.0, tokens=chars, chat_id=str(events[0].chat)
+                )
+            if self._audit is not None:
+                await self._audit.write(
+                    "tts_sent",
+                    chat_id=str(events[0].chat),
+                    chars=chars,
+                    voice_id=voice_id or "",
+                )
+            label = f"[语音] {text[:80]}"
+            key = await tx.send(label)
+            try:
+                message_id = await voice_send(events[0].chat, audio, ext=self._tts.ext)
+            except Exception as exc:
+                await tx.send_failed(key)
+                return fail(f"发送失败：{type(exc).__name__}: {exc}")
+            await tx.sent(key, message_id)
+            sent_ids[message_id] = label
+            dirty = True
+            return ok(f"已发送语音，message_id={message_id}")
+
         tools = [reply, commit_memory]
         allowed = [
             f"mcp__{MCP_SERVER}__reply",
@@ -1135,6 +1216,9 @@ class SdkRoundExecutor:
             allowed.append(f"mcp__{MCP_SERVER}__search_stickers")
             tools.append(send_sticker)
             allowed.append(f"mcp__{MCP_SERVER}__send_sticker")
+        if self._tts is not None and voice_send is not None:
+            tools.append(send_voice)
+            allowed.append(f"mcp__{MCP_SERVER}__send_voice")
         if self._delegator is not None:
             tools.append(delegate_task)
             tools.append(cancel_delegate_task)

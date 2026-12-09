@@ -55,4 +55,5 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
 - OneBot 11 发 `record` 段（base64），能力位 `voice=true`；`send_voice` 计入 LAYER2 白名单与
   免实质轮工具。默认输出 silk：向 provider 要 PCM 后经 `pilk`（24k/tencent 头）转码，
   `DXKUMA_TTS_FORMAT` 可改 mp3/wav/opus passthrough。覆盖：`tests/test_tts.py`、
-  `tests/test_adapter.py::test_onebot11_sender_voice`。
+  `tests/test_adapter.py::test_onebot11_sender_voice`、
+  `tests/contract/test_contract_round.py::test_send_voice_then_commit`（假引擎，验模型触发/计费/审计）。

@@ -32,6 +32,7 @@ class FakeSender:
         self.sent: list[tuple[str, str | None]] = []
         self.deleted: list[str] = []
         self.files: list[tuple[str, str]] = []
+        self.voices: list[bytes] = []
 
     async def send(
         self, chat: ChatKey, text: str, *, reply_to: str | None = None
@@ -44,6 +45,22 @@ class FakeSender:
 
     async def send_file(self, chat: ChatKey, text: str, *, filename: str) -> None:
         self.files.append((filename, text))
+
+    async def send_voice(self, chat: ChatKey, audio: bytes, *, ext: str = "mp3") -> str:
+        self.voices.append(audio)
+        return f"v{len(self.voices)}"
+
+
+class FakeTts:
+    ext = "silk"
+
+    def voices(self) -> list[tuple[str, str]]:
+        return [("alloy", "中性")]
+
+    async def synthesize(
+        self, text: str, voice_id: str | None = None
+    ) -> tuple[bytes, int]:
+        return b"\x02#!SILK_V3" + b"\x00" * 8, len(text)
 
 
 async def test_reply_then_commit_archives() -> None:
@@ -210,6 +227,45 @@ async def test_external_tool_port() -> None:
     await executor.execute(r, [event], tx, None)
     assert calls == ["猫"]
     assert r.committed
+
+
+async def test_send_voice_then_commit() -> None:
+    from dxkuma_agent.storage.cost import SqlCost
+    from dxkuma_agent.storage.engine import Database
+
+    db = Database("sqlite+aiosqlite://")
+    await db.create_all()
+    cost = SqlCost(db)
+    sender = FakeSender()
+    audit = MemoryAudit()
+    try:
+        r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+        tx = RoundTransaction(r, InMemorySentLog(), audit)
+        executor = SdkRoundExecutor(
+            lambda _t: sender,
+            cc_bin=cast(str, BIN),
+            model=os.environ.get("DXKUMA_MODEL") or None,
+            wall_seconds=120,
+            max_turns=12,
+            tts=FakeTts(),
+            cost=cost,
+            audit=audit,
+        )
+        event = InboundEvent(
+            message_id="in7",
+            chat=CHAT,
+            sender_id="u1",
+            sender_name="甲",
+            text="用 send_voice 说“在呢”，然后立刻 commit_memory，不要再 reply。",
+            transport=object(),
+        )
+        await executor.execute(r, [event], tx, None)
+        assert sender.voices == [b"\x02#!SILK_V3" + b"\x00" * 8]
+        assert r.committed
+        assert await cost.used_tokens("tts") > 0
+        assert any(row["kind"] == "tts_sent" for row in audit.rows)
+    finally:
+        await db.dispose()
 
 
 async def test_wall_clock_degrades() -> None:

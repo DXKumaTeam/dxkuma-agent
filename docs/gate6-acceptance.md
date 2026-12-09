@@ -40,6 +40,7 @@
   `export` 把同样过滤结果写成 JSONL 到本地目录；审计仍 30 天清理、绝不进模型上下文。
 - `/diagnose` 仅监护人：四个只读健康探针（高 importance 积压、tentative 未晋升比、零支撑关系轴、
   embedding 积压），阈值走 `DXKUMA_HEALTH`，触发项写 `health_signal` 审计；不修复、不探主模型。
+  另有两项技能索引探针（缺失/陈旧，需向量库，阈值键 `skill_index_*_threshold`）。
 - `/why_query` 只私聊；query 截 200 字；`@valence,energy` 可显式给坐标，缺省取当前有效情感态；
   可见性过滤与正式召回同源；只读 top 10，不改任何状态。无 embedding 或调用失败时按空白切词做
   description 字面匹配（同样过可见性），并明确标注是离线回退；在线/离线候选都展示 id。
@@ -81,3 +82,10 @@
   不再只计次。fake embedder 不报 usage 时行为不变。
 - 覆盖：`tests/test_side_llm.py::test_embed_reports_usage`、
   `tests/test_service.py::test_commit_embeds_then_archives`。
+
+## 复核（2026-12-09，技能索引探针）
+
+- `/diagnose` 增 `skill_index_missing`/`skill_index_stale` 两项只读探针，复用
+  `audit_index`；无向量库或校验异常时不输出（不误报）。启动 rebuild 仍是修复路径，探针只报。
+- 覆盖：`tests/test_health.py::test_skill_index_signals`、
+  `test_skill_signals_absent_without_vectors`。

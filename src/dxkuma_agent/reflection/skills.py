@@ -19,6 +19,18 @@ def skill_text(name: str, content: str) -> str:
     return f"{name}\n{content}"
 
 
+async def audit_index(
+    skills: SqlSkills, vectors: VectorStore, collection: str
+) -> tuple[set[str], set[str]]:
+    """返回 (PG 有而索引缺, 索引有而 PG 无)。"""
+    lister = getattr(vectors, "list_ids", None)
+    if lister is None:
+        raise RuntimeError("向量库不支持 list_ids")
+    indexed = set(await lister(collection))
+    rows = {skill_id for skill_id, _, _ in await skills.all()}
+    return rows - indexed, indexed - rows
+
+
 class SkillWriter:
     """按向量相似度去重写入；无 embedder/向量库时退回按名 upsert。"""
 
@@ -80,13 +92,7 @@ class SkillWriter:
             pass
 
     async def audit(self) -> tuple[set[str], set[str]]:
-        """返回 (PG 有而索引缺, 索引有而 PG 无)。"""
-        lister = getattr(self._vectors, "list_ids", None)
-        if lister is None:
-            raise RuntimeError("向量库不支持 list_ids")
-        indexed = set(await lister(self._collection))
-        rows = {skill_id for skill_id, _, _ in await self._skills.all()}
-        return rows - indexed, indexed - rows
+        return await audit_index(self._skills, self._vectors, self._collection)
 
     async def rebuild(self) -> int:
         """删陈旧向量、补缺失向量；返回修复条数。"""

@@ -73,7 +73,7 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
   `date`（`YYYY-MM-DD`），日期临近时无需关键词也注入
 - 日期临近触发：`DXKUMA_KNOWLEDGE_DATE_WINDOW_DAYS`（默认 3，0 关闭）；Knowledge/lore
   的 `date` 落在 ±窗口内即注入触发块，不驱动情感态（ADR-0015）
-- 自检：`/diagnose`（仅监护人）只读展示健康探针；`DXKUMA_HEALTH` JSON 覆盖积压天数/阈值。
+- 自检：`/diagnose`（仅监护人）只读展示健康探针（含技能索引缺失/陈旧）；`DXKUMA_HEALTH` JSON 覆盖积压天数/阈值。
 - 成本：`/cost`（私聊）汇总六池与 prompt cache 读/写/命中率；缓存只观测不改熔断。
 - 多模态：底物只支持文本与图像，语音/视频恒走文本占位；`DXKUMA_MODEL_MEDIA_KINDS`
   （主模型原生 kind，实际只认 image）、`DXKUMA_MULTIMODAL_FALLBACKS`

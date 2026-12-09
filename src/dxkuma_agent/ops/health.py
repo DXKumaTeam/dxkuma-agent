@@ -8,7 +8,10 @@ from typing import Any
 
 from sqlalchemy import and_, func, select
 
+from dxkuma_agent.memory.vectors import VectorStore
+from dxkuma_agent.reflection.skills import audit_index
 from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.skills import SqlSkills
 from dxkuma_agent.storage.tables import archive as archive_t
 from dxkuma_agent.storage.tables import event as event_t
 from dxkuma_agent.storage.tables import fact as fact_t
@@ -39,7 +42,13 @@ def _float(cfg: dict[str, Any], key: str, default: float) -> float:
 
 
 async def collect(
-    db: Database, cfg: dict[str, Any], *, now: datetime | None = None
+    db: Database,
+    cfg: dict[str, Any],
+    *,
+    now: datetime | None = None,
+    skills: SqlSkills | None = None,
+    vectors: VectorStore | None = None,
+    skill_collection: str = "skill",
 ) -> list[Signal]:
     now = now or datetime.now(UTC)
     out: list[Signal] = []
@@ -152,6 +161,31 @@ async def collect(
             f"{hours} 小时仍未补 embedding 的 event+archive",
         )
     )
+    if skills is not None and vectors is not None:
+        missing_threshold = _int(cfg, "skill_index_missing_threshold", 5)
+        stale_threshold = _int(cfg, "skill_index_stale_threshold", 5)
+        try:
+            missing, stale = await audit_index(skills, vectors, skill_collection)
+        except Exception:
+            missing, stale = set(), set()
+        out.append(
+            Signal(
+                "skill_index_missing",
+                len(missing),
+                missing_threshold,
+                len(missing) >= missing_threshold,
+                "PG 有技能行但向量索引缺失",
+            )
+        )
+        out.append(
+            Signal(
+                "skill_index_stale",
+                len(stale),
+                stale_threshold,
+                len(stale) >= stale_threshold,
+                "向量索引残留已不存在的技能",
+            )
+        )
     return out
 
 

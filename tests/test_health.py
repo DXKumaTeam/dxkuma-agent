@@ -122,3 +122,32 @@ async def test_ratio_needs_min_samples(db: Database) -> None:
     signals = await collect(db, CFG)
     sig = next(s for s in signals if s.name == "tentative_unpromoted")
     assert sig.value == 1.0 and not sig.triggered
+
+
+async def test_skill_index_signals(db: Database, tmp_path) -> None:
+    from dxkuma_agent.memory.vectors import SqliteVecStore
+    from dxkuma_agent.storage.skills import SqlSkills
+
+    store = SqliteVecStore(str(tmp_path / "v.db"), episodic="e", checkpoint="c", dim=2)
+    await store.ensure_collections()
+    skills = SqlSkills(db)
+    try:
+        await skills.upsert("缺索引", "甲")  # PG 有、索引无
+        stale_id = await skills.upsert("陈旧", "乙")
+        await store.upsert("skill", stale_id, [1.0, 0.0], {"skill_id": stale_id})
+        await skills.delete(stale_id)  # 索引有、PG 无
+        cfg = CFG | {
+            "skill_index_missing_threshold": 1,
+            "skill_index_stale_threshold": 1,
+        }
+        signals = await collect(db, cfg, skills=skills, vectors=store)
+    finally:
+        await store.close()
+    by_name = {s.name: s for s in signals}
+    assert by_name["skill_index_missing"].triggered
+    assert by_name["skill_index_stale"].triggered
+
+
+async def test_skill_signals_absent_without_vectors(db: Database) -> None:
+    signals = await collect(db, CFG)
+    assert not any(s.name.startswith("skill_index_") for s in signals)

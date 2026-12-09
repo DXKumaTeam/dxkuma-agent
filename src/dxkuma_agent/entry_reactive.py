@@ -939,7 +939,13 @@ async def _on_diagnose(bot: Bot, event: Event) -> None:
     if _db is None:
         await diagnose_cmd.finish("还没准备好。")
     try:
-        signals = await collect_health(_db, SETTINGS.health)
+        signals = await collect_health(
+            _db,
+            SETTINGS.health,
+            skills=_skills,
+            vectors=_vectors,
+            skill_collection=SETTINGS.skill_collection,
+        )
     except Exception as exc:
         await diagnose_cmd.finish(f"健康检查失败：{type(exc).__name__}（详情见日志）")
     if _audit is not None:

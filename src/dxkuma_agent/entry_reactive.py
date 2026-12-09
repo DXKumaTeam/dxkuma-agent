@@ -31,6 +31,8 @@ from dxkuma_agent.ops.cost import render as render_cost
 from dxkuma_agent.ops.explain import explain
 from dxkuma_agent.ops.health import collect as collect_health
 from dxkuma_agent.ops.health import render as render_health
+from dxkuma_agent.ops.health_digest import digest as build_health_digest
+from dxkuma_agent.ops.health_digest import render as render_health_digest
 from dxkuma_agent.ops.model_probe import probe as probe_model
 from dxkuma_agent.ops.why_query import render as render_why_query
 from dxkuma_agent.ops.why_query import render_offline
@@ -104,6 +106,7 @@ _skills: SqlSkills | None = None
 _reflection_task: asyncio.Task | None = None
 _callback_task: asyncio.Task | None = None
 _embedding_task: asyncio.Task | None = None
+_health_digest_task: asyncio.Task | None = None
 _callbacks: SqlCallbacks | None = None
 _stickers: SqlStickers | None = None
 _learner: StickerLearner | None = None
@@ -131,7 +134,7 @@ async def _start() -> None:
     global _service, _db, _vectors, _embedder, _cleanup_task, _escalation_task
     global _linger_task, _schedule, _drive_task, _drive, _offsets, _decisions
     global _reflection_task, _callback_task, _callbacks, _stickers, _learner
-    global _embedding_task
+    global _embedding_task, _health_digest_task
     global _skills
     global _guardians, _side
     global _trial
@@ -436,6 +439,7 @@ async def _start() -> None:
     _reflection_task = asyncio.create_task(_reflection_loop())
     _callback_task = asyncio.create_task(_callback_loop())
     _embedding_task = asyncio.create_task(_embedding_loop())
+    _health_digest_task = asyncio.create_task(_health_digest_loop())
 
 
 async def _cleanup_loop() -> None:
@@ -662,6 +666,33 @@ async def _embedding_loop() -> None:
                 await _audit.write("embedding_sweep_failed", error=type(exc).__name__)
 
 
+async def _health_digest_loop() -> None:
+    from datetime import datetime
+
+    assert _db is not None
+    audit = SqlAudit(_db)
+    while True:
+        try:
+            now = datetime.now().astimezone()
+            today = now.date().isoformat()
+            last = await audit.recent(1, kind="health_digest")
+            done_today = bool(last and last[0]["payload"].get("date") == today)
+            if now.hour >= SETTINGS.health_digest_hour and not done_today:
+                signals = await collect_health(
+                    _db,
+                    SETTINGS.health,
+                    skills=_skills,
+                    vectors=_vectors,
+                    skill_collection=SETTINGS.skill_collection,
+                )
+                body = build_health_digest(signals, now)
+                if body:
+                    await audit.write("health_digest", **body)
+        except Exception:
+            logger.debug("health digest failed", exc_info=True)
+        await asyncio.sleep(SETTINGS.health_digest_interval_seconds)
+
+
 @driver.on_shutdown
 async def _stop() -> None:
     if _cleanup_task:
@@ -678,6 +709,8 @@ async def _stop() -> None:
         _callback_task.cancel()
     if _embedding_task:
         _embedding_task.cancel()
+    if _health_digest_task:
+        _health_digest_task.cancel()
     if _service:
         await _service.close()
     if _vectors:
@@ -944,6 +977,9 @@ async def _on_diagnose(bot: Bot, event: Event) -> None:
         await diagnose_cmd.finish("还没准备好。")
     parts = (inbound.text or "").strip().split(maxsplit=1)
     sub = parts[1].strip().lower() if len(parts) > 1 else ""
+    if sub == "digest":
+        rows = await _audit.recent(7, kind="health_digest") if _audit else []
+        await diagnose_cmd.finish(render_health_digest(rows))
     if sub == "model":
         state, ms = await probe_model(
             cc_bin=SETTINGS.cc_bin, model=SETTINGS.model, sandbox=SETTINGS.sandbox

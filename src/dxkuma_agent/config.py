@@ -309,6 +309,10 @@ class Settings:
     health: dict[str, Any] = field(
         default_factory=lambda: _json("DXKUMA_HEALTH", DEFAULT_HEALTH)
     )
+    health_digest_hour: int = _int("DXKUMA_HEALTH_DIGEST_HOUR", 9)
+    health_digest_interval_seconds: int = _int(
+        "DXKUMA_HEALTH_DIGEST_INTERVAL_SECONDS", 300
+    )
 
     def validate(self) -> None:
         """生产必须 PG+Qdrant；非生产可自由混用 SQLite。"""
@@ -318,6 +322,12 @@ class Settings:
             )
         if self.environment not in {"dev", "prod"}:
             raise ValueError(f"DXKUMA_ENV 只能是 dev/prod：{self.environment}")
+        if not 0 <= self.health_digest_hour <= 23:
+            raise ValueError(
+                f"DXKUMA_HEALTH_DIGEST_HOUR 只能是 0-23：{self.health_digest_hour}"
+            )
+        if self.health_digest_interval_seconds <= 0:
+            raise ValueError("DXKUMA_HEALTH_DIGEST_INTERVAL_SECONDS 必须为正")
         if self.environment == "prod":
             if not self.pg_dsn.startswith("postgresql"):
                 raise ValueError("prod 环境的 DXKUMA_PG_DSN 必须是 PostgreSQL")

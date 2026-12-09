@@ -42,6 +42,9 @@
 - `/diagnose` 仅监护人：四个只读健康探针（高 importance 积压、tentative 未晋升比、零支撑关系轴、
   embedding 积压），阈值走 `DXKUMA_HEALTH`，触发项写 `health_signal` 审计；不修复、不探主模型。
   另有两项技能索引探针（缺失/陈旧，需向量库，阈值键 `skill_index_*_threshold`）。
+- 每日健康摘要：本地时间到 `DXKUMA_HEALTH_DIGEST_HOUR`（默认 9）后首轮把当天阈值触发项写成一条
+  `health_digest` 审计；每天最多一条，无触发不写，重启按日期去重；`/diagnose digest` 只读回看最近
+  7 条。探测间隔 `DXKUMA_HEALTH_DIGEST_INTERVAL_SECONDS`（默认 300）。覆盖：`tests/test_health_digest.py`。
 - `/why_query` 只私聊；query 截 200 字；`@valence,energy` 可显式给坐标，缺省取当前有效情感态；
   可见性过滤与正式召回同源；只读 top 10，不改任何状态。无 embedding 或调用失败时按空白切词做
   description 字面匹配（同样过可见性），并明确标注是离线回退；在线/离线候选都展示 id。

@@ -1,11 +1,19 @@
 from pathlib import Path
+from typing import cast
 
 import pytest
 from sqlalchemy import select
 
-from dxkuma_agent.memory.vectors import SqliteVecStore
+from dxkuma_agent.memory.vectors import SqliteVecStore, VectorStore
+from dxkuma_agent.reflection.parse import Lesson
 from dxkuma_agent.reflection.skills import SkillWriter, merge_skill
+from dxkuma_agent.runner.executor_sdk import SdkRoundExecutor
+from dxkuma_agent.runner.reflection import ReflectionLoop
+from dxkuma_agent.storage.decision import SqlDecisions
+from dxkuma_agent.storage.drive import SqlDrive
 from dxkuma_agent.storage.engine import Database
+from dxkuma_agent.storage.memory_read import SqlMemory
+from dxkuma_agent.storage.offset import SqlOffset
 from dxkuma_agent.storage.skills import SqlSkills
 from dxkuma_agent.storage.tables import skill
 
@@ -107,16 +115,6 @@ async def test_backfill_indexes_existing(env) -> None:
 
 
 async def test_reflection_loop_uses_writer(env) -> None:
-    from typing import cast
-
-    from dxkuma_agent.memory.vectors import VectorStore
-    from dxkuma_agent.reflection.parse import Lesson
-    from dxkuma_agent.runner.reflection import ReflectionLoop
-    from dxkuma_agent.storage.decision import SqlDecisions
-    from dxkuma_agent.storage.drive import SqlDrive
-    from dxkuma_agent.storage.memory_read import SqlMemory
-    from dxkuma_agent.storage.offset import SqlOffset
-
     db, skills, store = env
     loop = ReflectionLoop(
         db,
@@ -133,3 +131,46 @@ async def test_reflection_loop_uses_writer(env) -> None:
     await loop._commit("c", Lesson(kind="skill", name="少@", value="重要才@全体"), "r")
     assert await skills.get("少@") == "重要才@全体"
     assert await loop.backfill_skills() == 1
+
+
+def executor(skills, store, embedder) -> SdkRoundExecutor:
+    return SdkRoundExecutor(
+        lambda _chat: None,
+        cc_bin="claude",
+        model=None,
+        wall_seconds=1,
+        max_turns=1,
+        skills=skills,
+        vectors=store,
+        embedder=embedder,
+    )
+
+
+async def test_skill_candidates_prefer_vector(env) -> None:
+    _db, skills, store = env
+    w = writer(skills, store, FakeEmbedder())
+    await w.write("少@", "重要才@全体")
+    await w.write("打招呼", "先看气氛")
+    rows, used = await executor(skills, store, FakeEmbedder())._skill_candidates("少@")
+    assert used is True
+    assert rows[0][0] == "少@"
+
+
+async def test_skill_candidates_fall_back_to_literal(env) -> None:
+    _db, skills, store = env
+    w = writer(skills, store, FakeEmbedder())
+    await w.write("少@", "重要才@全体")
+    rows, used = await executor(
+        skills, store, FakeEmbedder(fail=True)
+    )._skill_candidates("重要才")
+    assert used is False
+    assert [r[0] for r in rows] == ["少@"]
+
+
+async def test_skill_candidates_empty_query_lists_all(env) -> None:
+    _db, skills, store = env
+    w = writer(skills, store, FakeEmbedder())
+    await w.write("少@", "重要才@全体")
+    rows, used = await executor(skills, store, FakeEmbedder())._skill_candidates("")
+    assert used is False
+    assert [r[0] for r in rows] == ["少@"]

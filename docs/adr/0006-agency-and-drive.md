@@ -326,8 +326,10 @@ Knowledge 一侧升级为同轮 LLM 差异化融合，继续停留在"新内容�
   **机械融合**进原条目（沿用 08-20 节确认的升级前机械版本：新内容已是旧内容子串则不重复，
   否则换行追加，条目名保留旧名），不追加新行；未命中才新建。写后重建该条向量。
 - **索引维护**：每次写入后 upsert 该技能向量；启动时反思循环先给既有技能补索引
-  （payload `skill_id`/`name`，point id 即 PG 行 id）。PG `skill` 表仍是唯一真相源，
-  向量只做写时查重；`inject_skills` 检索侧维持 `ILIKE`，本更新不改消费出口。
+  （payload `skill_id`/`name`，point id 即 PG 行 id）。PG `skill` 表仍是唯一真相源。
+- **消费侧同步向量化**：`inject_skills` 的 query 先嵌入、同 collection 取 top-K 后按 id
+  回表；embedder/向量库失败或空结果退回 `ILIKE` 字面并标注"离线字面匹配"。空 query
+  仍列最近条目。
 - **失败回退**：embedder 或向量库异常时退回原按名 upsert，反思不被阻断（查重是增强，
   不是写入前置条件）。
 - 漂移守护判定对象不变（仍是候选 `value`），与 08-18 节收窄边界一致。

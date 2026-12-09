@@ -98,5 +98,7 @@ proactivity offset 的有界容器（floor −0.2／ceiling +0.3）、不对称�
   否则新建；写后重建该条索引。embedder/向量库失败均退回按名 upsert，不阻断反思。
 - 启动时反思循环先 `backfill_skills()` 给既有技能补索引；collection 名
   `DXKUMA_SKILL_COLLECTION`（默认 `skill`），Qdrant/sqlite-vec 均建第三表。
-- PG 仍是技能唯一真相源；向量仅作写时查重索引，检索侧 `inject_skills` 维持 `ILIKE`。
-- 覆盖：`tests/test_skill_dedup.py`（新建/近义融合/幂等/远义新建/失败回退/补索引/环接线）。
+- PG 仍是技能唯一真相源；向量作写时查重索引，`inject_skills` query 同样向量检索，
+  embedder/向量库失败或空结果退回 `ILIKE` 并标注离线。
+- 覆盖：`tests/test_skill_dedup.py`（新建/近义融合/幂等/远义新建/失败回退/补索引/环接线/
+  向量候选与字面回退）。

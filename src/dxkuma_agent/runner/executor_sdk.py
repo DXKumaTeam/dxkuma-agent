@@ -27,6 +27,7 @@ from dxkuma_agent.memory.commit_parse import parse_payload
 from dxkuma_agent.memory.media import route
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.trigger import sanitize_query
+from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.memory.write import write_profile
 from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
@@ -90,6 +91,7 @@ class SdkRoundExecutor:
         sandbox: dict[str, Any] | None = None,
         memory: SqlMemory | None = None,
         embedder: Any = None,
+        vectors: VectorStore | None = None,
         recall_weights: RecallWeights | None = None,
         search_pool: int = 20,
         search_chars: int = 200,
@@ -117,6 +119,7 @@ class SdkRoundExecutor:
         drive: Any = None,
         skill_list_limit: int = 10,
         skill_full_text_max_chars: int = 1200,
+        skill_collection: str = "skill",
         tool_registry: ToolRegistry | None = None,
         mcp_servers: dict[str, Any] | None = None,
         tool_timeout_seconds: float = 30.0,
@@ -132,6 +135,7 @@ class SdkRoundExecutor:
         self._sandbox: SandboxSettings | None = cast("SandboxSettings | None", sandbox)
         self._memory = memory
         self._embedder = embedder
+        self._vectors = vectors
         self._weights = recall_weights or RecallWeights()
         self._search_pool = search_pool
         self._search_chars = search_chars
@@ -161,6 +165,7 @@ class SdkRoundExecutor:
         self._drive = drive
         self._skill_limit = skill_list_limit
         self._skill_max_chars = skill_full_text_max_chars
+        self._skill_collection = skill_collection
         self._tool_registry = tool_registry
         self._mcp_servers = mcp_servers or {}
         self._tool_timeout = tool_timeout_seconds
@@ -503,14 +508,17 @@ class SdkRoundExecutor:
                     + f"\n…（已截断，原文 {len(content)} 字）"
                 )
             query = str(args.get("query", "")).strip()
-            rows = await self._skills.search(query, limit=self._skill_limit)
+            rows, vector_used = await self._skill_candidates(query)
             if not rows:
                 return ok("没有匹配的技能")
             lines = [
                 f"- {n}：{c.strip()[:120]}"
                 for n, c in rows[: max(1, self._skill_limit)]
             ]
-            return ok("技能候选（用 name 展开全文）：\n" + "\n".join(lines))
+            head = "技能候选（用 name 展开全文）"
+            if query and not vector_used:
+                head += "（离线字面匹配）"
+            return ok(head + "：\n" + "\n".join(lines))
 
         @tool(
             "register_callback",
@@ -1400,6 +1408,33 @@ class SdkRoundExecutor:
             await tx.degrade("wall_clock")
         if dirty:
             await tx.degrade("no_commit")
+
+    async def _skill_candidates(self, query: str) -> tuple[list[tuple[str, str]], bool]:
+        """返回 (候选, 是否向量检索)。失败或无 query 退回字面。"""
+        if not query:
+            return (
+                (await self._skills.search("", limit=self._skill_limit))
+                if self._skills is not None
+                else [],
+                False,
+            )
+        if self._embedder is not None and self._vectors is not None:
+            try:
+                vector = (await self._embedder.embed([query]))[0]
+                hits = await self._vectors.search(
+                    self._skill_collection, vector, limit=self._skill_limit
+                )
+                rows = []
+                for hit in hits:
+                    got = await self._skills.get_by_id(hit.id)
+                    if got is not None:
+                        rows.append(got)
+                if rows:
+                    return rows, True
+            except Exception:
+                pass
+        rows = await self._skills.search(query, limit=self._skill_limit)
+        return rows, False
 
     async def _describe(self, media: list, model: str) -> str:
         """兜底模型旁路：只描述媒体，不驱动对话。"""

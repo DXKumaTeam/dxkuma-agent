@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -111,6 +112,15 @@ _audit: SqlAudit | None = None
 _bot_streak: dict[str, int] = {}
 _ambient: SqlAmbient | None = None
 _affect: SqlAffect | None = None
+
+
+def _lore_date(value: Any) -> date | None:
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    return None
 
 
 @driver.on_startup
@@ -341,6 +351,7 @@ async def _start() -> None:
             recall_pool=SETTINGS.recall_candidate_pool,
             snapshot_chars=SETTINGS.snapshot_max_chars,
             knowledge_limit=SETTINGS.knowledge_max_per_turn,
+            knowledge_date_window_days=SETTINGS.knowledge_date_window_days,
             recent_event_days=SETTINGS.recent_event_days,
             archive_threshold=SETTINGS.archive_failure_threshold,
             silence_capacity=SETTINGS.silence_budget_capacity,
@@ -384,6 +395,7 @@ async def _start() -> None:
                     int(item.get("priority", 8)),
                     str(item.get("content", "")),
                     [str(x) for x in item.get("trigger_keywords", [])],
+                    _lore_date(item.get("date")),
                 )
                 for item in SETTINGS.persona_lore
             ],

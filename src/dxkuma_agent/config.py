@@ -139,6 +139,7 @@ class Settings:
     recall_candidate_pool: int = _int("DXKUMA_RECALL_CANDIDATE_POOL", 20)
     snapshot_max_chars: int = _int("DXKUMA_SNAPSHOT_MAX_CHARS", 6000)
     knowledge_max_per_turn: int = _int("DXKUMA_KNOWLEDGE_MAX_PER_TURN", 5)
+    knowledge_date_window_days: int = _int("DXKUMA_KNOWLEDGE_DATE_WINDOW_DAYS", 3)
     recent_event_days: int = _int("DXKUMA_RECENT_EVENT_DAYS", 7)
     profile_retention_threshold: float = _float(
         "DXKUMA_PROFILE_RETENTION_THRESHOLD", 0.0

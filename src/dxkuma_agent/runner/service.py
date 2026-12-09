@@ -134,6 +134,7 @@ class RoundService:
         self._promotion_days = cfg.profile_promotion_days
         self._snapshot_chars = cfg.snapshot_chars
         self._knowledge_limit = cfg.knowledge_limit
+        self._knowledge_date_window = cfg.knowledge_date_window_days
         self._lore = cfg.lore
         self._recent_event_days = cfg.recent_event_days
         self._archive_threshold = cfg.archive_threshold
@@ -271,11 +272,21 @@ class RoundService:
         )
         text = "\n".join(e.text or "" for e in batch.events)
         entries = [
-            (row.importance, row.canonical_meaning, list(row.trigger_keywords or []))
+            (
+                row.importance,
+                row.canonical_meaning,
+                list(row.trigger_keywords or []),
+                row.date,
+            )
             for row in await memory.knowledge(str(chat))
         ] + self._lore
         entries.sort(key=lambda x: -x[0])
-        data.triggers = match(entries, text, limit=self._knowledge_limit)
+        data.triggers = match(
+            entries,
+            text,
+            limit=self._knowledge_limit,
+            window_days=self._knowledge_date_window,
+        )
         if self._embedder and recall_unlocked(unlock, self._recall_unlock):
             try:
                 query = "\n".join(e.text or "" for e in batch.events[-3:])[:400]

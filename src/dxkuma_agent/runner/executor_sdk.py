@@ -781,6 +781,14 @@ class SdkRoundExecutor:
                                     "type": "string",
                                     "enum": ["normal", "sensitive"],
                                 },
+                                "date": {
+                                    "type": ["string", "null"],
+                                    "description": (
+                                        "可选的 ISO 日期 YYYY-MM-DD，"
+                                        "日期临近时无需关键词也会被注入；"
+                                        "如生日/纪念日/约定日子"
+                                    ),
+                                },
                             },
                             "required": ["trigger_keywords", "content"],
                         },

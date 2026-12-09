@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from dxkuma_agent.memory.commit import (
@@ -30,6 +30,15 @@ def _time(value: Any, now: datetime | None = None) -> datetime:
             if parsed is not None:
                 return parsed
     return now or datetime.now(UTC)
+
+
+def _date(value: Any) -> date | None:
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    return None
 
 
 def _sens(value: Any) -> Sensitivity:
@@ -102,6 +111,7 @@ def parse_payload(
                 content=str(k.get("content", "")),
                 importance=int(k.get("importance", 5)),
                 sensitivity=_sens(k.get("sensitivity")),
+                date=_date(k.get("date")),
             )
         )
     for s in data.get("sent", []):

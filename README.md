@@ -63,7 +63,10 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
 - 画像遗忘：`DXKUMA_PROFILE_RETENTION_THRESHOLD`（默认 0＝关闭）与半衰期；
   `DXKUMA_PROFILE_PROMOTION_DAYS`（同一 tentative 命中多少独立日期后自动转正，默认 2）
 - embedding 补扫：`DXKUMA_EMBEDDING_SWEEP_INTERVAL_SECONDS`（默认 300）
-- `DXKUMA_PERSONA_LORE`：JSON 数组，`{trigger_keywords, content, priority}`
+- `DXKUMA_PERSONA_LORE`：JSON 数组，`{trigger_keywords, content, priority}`；条目可加可选
+  `date`（`YYYY-MM-DD`），日期临近时无需关键词也注入
+- 日期临近触发：`DXKUMA_KNOWLEDGE_DATE_WINDOW_DAYS`（默认 3，0 关闭）；Knowledge/lore
+  的 `date` 落在 ±窗口内即注入触发块，不驱动情感态（ADR-0015）
 - 自检：`/diagnose`（仅监护人）只读展示健康探针；`DXKUMA_HEALTH` JSON 覆盖积压天数/阈值。
 - 多模态：底物只支持文本与图像，语音/视频恒走文本占位；`DXKUMA_MODEL_MEDIA_KINDS`
   （主模型原生 kind，实际只认 image）、`DXKUMA_MULTIMODAL_FALLBACKS`

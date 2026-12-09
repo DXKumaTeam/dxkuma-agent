@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from dxkuma_agent.memory.snapshot import SnapshotData, render_snapshot
 from dxkuma_agent.memory.trigger import match, sanitize_query
@@ -13,9 +13,9 @@ def test_sanitize() -> None:
 
 def test_match_casefold_and_limit() -> None:
     entries = [
-        (8, "黑话A", ["Doge"]),
-        (5, "黑话B", ["doge", "梗"]),
-        (9, "无关", ["zzz"]),
+        (8, "黑话A", ["Doge"], None),
+        (5, "黑话B", ["doge", "梗"], None),
+        (9, "无关", ["zzz"], None),
     ]
     assert match(entries, "今天 doge 好可爱", limit=5) == [(8, "黑话A"), (5, "黑话B")]
     assert match(entries, "doge", limit=1) == [(8, "黑话A")]
@@ -23,7 +23,31 @@ def test_match_casefold_and_limit() -> None:
 
 
 def test_match_empty_keyword_ignored() -> None:
-    assert match([(1, "x", ["", " "])], "abc") == []
+    assert match([(1, "x", ["", " "], None)], "abc") == []
+
+
+def test_match_date_near_triggers_without_keyword() -> None:
+    now = datetime(2026, 12, 9, tzinfo=UTC)
+    entries = [
+        (5, "生日是 12-11", ["生日"], date(2026, 12, 11)),
+        (5, "远事", ["远"], date(2027, 6, 1)),
+        (5, "无日期", ["无"], None),
+    ]
+    hits = match(entries, "随便聊聊", now=now, window_days=3)
+    assert hits == [(5, "生日是 12-11")]
+
+
+def test_match_date_outside_window_ignored() -> None:
+    now = datetime(2026, 12, 9, tzinfo=UTC)
+    entries = [(5, "生日", ["生日"], date(2026, 12, 15))]
+    assert match(entries, "随便聊聊", now=now, window_days=3) == []
+    assert match(entries, "随便聊聊", now=now) == []
+
+
+def test_match_keyword_and_date_combined_dedup() -> None:
+    now = datetime(2026, 12, 9, tzinfo=UTC)
+    entries = [(5, "生日", ["生日"], date(2026, 12, 10))]
+    assert match(entries, "生日要到啦", now=now, window_days=3) == [(5, "生日")]
 
 
 def fact(key: str, value: str, status: str = "confirmed") -> FactRow:

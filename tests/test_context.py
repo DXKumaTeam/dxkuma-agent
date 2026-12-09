@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.memory.commit import Sensitivity
@@ -102,7 +102,6 @@ def test_parse_payload_sensitive_and_bad_time() -> None:
 
 
 def test_parse_payload_relative_occurred_at() -> None:
-    from datetime import timedelta
 
     from dxkuma_agent.memory.commit_parse import _time
 
@@ -126,6 +125,23 @@ def test_parse_payload_relative_occurred_at() -> None:
     )
     assert _time("昨天", now) < now
     assert _time("不是时间", now) == now
+
+
+def test_parse_knowledge_date() -> None:
+    p = parse_payload(
+        {
+            "knowledge": [
+                {"trigger_keywords": [], "content": "生日", "date": "2026-12-11"},
+                {"trigger_keywords": [], "content": "坏日期", "date": "不是日期"},
+                {"trigger_keywords": [], "content": "无日期"},
+            ]
+        },
+        chat_id="c",
+        sent_ids={},
+    )
+    assert p.knowledge[0].date == date(2026, 12, 11)
+    assert p.knowledge[1].date is None
+    assert p.knowledge[2].date is None
 
 
 def test_parse_subjects_and_aliases() -> None:

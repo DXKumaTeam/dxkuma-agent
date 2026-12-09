@@ -180,6 +180,20 @@ _triggered_injection` 没有任何检查条目日期临近的分支。设计归�
 区块的**第二种触发条件**，产出声明性文本、不驱动情感态方程、**不抬主动开口优先度**；
 `date` 由 提供，core 不自算。未实现的现状原因是目前没有 提供 `date`。
 
+## 更新（2026-12-09，本仓实现）：日期临近触发落地
+
+2026-07-10 更新节定的"日期临近"第二种触发模式在本仓实现，声明性-only 边界不变：
+
+- **条目字段**：`KnowledgeEntry` 增 `date: date | None`；commit 工具 knowledge schema 增可选
+  `date`（ISO `YYYY-MM-DD`，描述提示生日/纪念日/约定日子）。`commit_parse._date` 解析，坏值
+  落 `None`（不 fail 整条）。写入合并时 `date=k.date or row.date`（新值覆盖，缺省保留旧值）。
+- **触发**：`trigger.match` 增 `now`/`window_days` 入参，条目 `date` 与今日相差
+  `≤ window_days` 天即命中，无需关键词；关键词命中与日期命中对同一条目只产出一条。窗口归
+  ADR-0011 静态 config 层 `DXKUMA_KNOWLEDGE_DATE_WINDOW_DAYS`（默认 3，`≤0` 关闭日期触发）。
+- **Persona lore**：声明配置条目同样可带 `date`，入口解析后与 Knowledge 共用同一匹配器。
+- **不做数值耦合**：只进触发注入区块，不改情感态方程、不抬主动开口优先度（维持 2026-07-10
+  更新节裁决）。
+
 ## 底物差异（本仓）
 
 - Knowledge per-chat、Lore 全局；关键词触发、差异化合并、日期触发、cap、敏感分桶不变。

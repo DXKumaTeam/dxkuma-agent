@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 
 from dxkuma_agent.memory.recall import RecallWeights
 
@@ -18,7 +19,8 @@ class RoundConfig:
     archive_recall_top_k: int = 3
     snapshot_chars: int = 6000
     knowledge_limit: int = 5
-    lore: list[tuple[int, str, list[str]]] = field(default_factory=list)
+    knowledge_date_window_days: int = 3
+    lore: list[tuple[int, str, list[str], date | None]] = field(default_factory=list)
     recent_event_days: int = 7
     archive_threshold: int = 3
     profile_promotion_days: int = 2

@@ -160,6 +160,7 @@ async def _merge_knowledge(s, chat_id: str, k: KnowledgeEntry, *, round_id: str)
                 knowledge_t.c.sensitive_category,
                 knowledge_t.c.importance,
                 knowledge_t.c.canonical_meaning,
+                knowledge_t.c.date,
             ).where(knowledge_t.c.chat_id == chat_id)
         )
     ).all()
@@ -181,6 +182,7 @@ async def _merge_knowledge(s, chat_id: str, k: KnowledgeEntry, *, round_id: str)
                 sensitivity=sensitive,
                 source_ctx=chat_id,
                 round_id=round_id,
+                date=k.date,
             )
         )
         return 1
@@ -199,6 +201,7 @@ async def _merge_knowledge(s, chat_id: str, k: KnowledgeEntry, *, round_id: str)
                 if Sensitivity.SENSITIVE.value in (row.sensitivity, sensitive)
                 else Sensitivity.NORMAL.value
             ),
+            date=k.date or row.date,
             round_id=round_id,
         )
     )

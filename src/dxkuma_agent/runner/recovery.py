@@ -15,15 +15,16 @@ from dxkuma_agent.storage.tables import round as round_t
 async def recover_stale(db: Database, audit: AuditSink, *, minutes: int = 10) -> int:
     rows = await SqlRoundStore(db).stale(minutes)
     jobs = SqlIngestJobs(db)
-    async with db.session() as s:
-        for round_id, chat_id in rows:
+    for round_id, chat_id in rows:
+        async with db.session() as s:
             await s.execute(
                 round_t.update()
                 .where(round_t.c.id == round_id)
                 .values(state="failed", closed_at=datetime.now(UTC))
             )
-            await jobs.enqueue(round_id, chat_id, "stale_round")
-            await audit.write("round_recovered", round_id=round_id, chat_id=chat_id)
+        # 另开会话：SQLite 文件库下嵌套事务会自锁。
+        await jobs.enqueue(round_id, chat_id, "stale_round")
+        await audit.write("round_recovered", round_id=round_id, chat_id=chat_id)
     return len(rows)
 
 

@@ -88,3 +88,36 @@ async def test_round_store_roundtrip(db: Database) -> None:
     jobs = SqlIngestJobs(db)
     assert await jobs.take_note("g:1") == "上回合异常中断，部分记忆可能缺失"
     assert await jobs.take_note("g:1") is None
+
+
+async def test_recover_stale_file_db_no_self_lock(tmp_path) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from dxkuma_agent.ops.audit import MemoryAudit
+    from dxkuma_agent.runner.recovery import recover_stale
+    from dxkuma_agent.runner.state import Round, RoundState, TriggerKind
+    from dxkuma_agent.storage.rounds import SqlRoundStore
+    from dxkuma_agent.storage.tables import round as round_t
+
+    fdb = Database(f"sqlite+aiosqlite:///{tmp_path / 'file.db'}")
+    await fdb.create_all()
+    try:
+        store = SqlRoundStore(fdb)
+        rounds = [
+            Round(chat_id="g:1", trigger=TriggerKind.MESSAGE),
+            Round(chat_id="g:2", trigger=TriggerKind.MESSAGE),
+        ]
+        for r in rounds:
+            await store.create(r)
+        async with fdb.session() as s:
+            await s.execute(
+                round_t.update()
+                .where(round_t.c.id.in_([r.id for r in rounds]))
+                .values(
+                    state=RoundState.RUNNING,
+                    created_at=datetime.now(UTC) - timedelta(minutes=20),
+                )
+            )
+        assert await recover_stale(fdb, MemoryAudit()) == 2
+    finally:
+        await fdb.dispose()

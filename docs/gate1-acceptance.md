@@ -57,3 +57,6 @@ commit 校验 → 批量 embedding（≤16）→ archive；墙钟中断、Stop c
   `DXKUMA_TTS_FORMAT` 可改 mp3/wav/opus passthrough。覆盖：`tests/test_tts.py`、
   `tests/test_adapter.py::test_onebot11_sender_voice`、
   `tests/contract/test_contract_round.py::test_send_voice_then_commit`（假引擎，验模型触发/计费/审计）。
+- 顺带修启动恢复自锁：`recover_stale` 原先在单个 session 事务里调用会另开 session 的
+  enqueue/audit，SQLite 文件库下自锁；改为逐行短会话。
+  覆盖：`tests/test_storage.py::test_recover_stale_file_db_no_self_lock`。

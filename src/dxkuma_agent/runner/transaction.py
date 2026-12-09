@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from dxkuma_agent.memory.commit import CommitPayload
 from dxkuma_agent.memory.sent_log import SentLog, idempotency_key
 from dxkuma_agent.ops.audit import AuditSink
@@ -28,6 +30,7 @@ class RoundTransaction:
         self._index = 0
         self._degraded = False
         self.payload: CommitPayload | None = None
+        self.profiles: list[dict[str, Any]] = []
 
     async def ack(self) -> None:
         await self.audit.write(
@@ -63,6 +66,10 @@ class RoundTransaction:
         await self.sent_log.release(key)
         self.round.sends -= 1
         await self.audit.write("send_failed", round_id=self.round.id, key=key)
+
+    def queue_profile(self, **fields: Any) -> None:
+        """工具期的画像纠正先入内存，随 write 阶段同一事务落库。"""
+        self.profiles.append(fields)
 
     async def commit(self, payload: CommitPayload) -> None:
         ids = {

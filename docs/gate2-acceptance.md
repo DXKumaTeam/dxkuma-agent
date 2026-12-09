@@ -33,6 +33,9 @@ commit 事务落库（事件/画像/关系/知识/别名/intent/action、回指 
 - 别名来源：sender_name（chat scope；私聊另写 user scope）与“称呼/名字/昵称”类画像。
 - `search_memory` 尾截断 200 字、pool 20，返回 content/time/importance；异常不抛穿。
 - archive 一条一点、无 sensitive/source_ctx 字段；连续写失败 3 次后熔断并留 PG 原文。
+- 请求事务（ADR-0013 ①层）：`commit_memory` 负载与工具期 `update_profile` 队列共用同一 DB 事务，
+  画像排在其后覆盖同轮派生事实；任一步失败整段回滚，回合转 degraded 且跳过 embedding/archive。
+  事务只包持久写阶段，不跨模型往返。覆盖：`tests/test_request_transaction.py`。
 
 ## 未完成
 

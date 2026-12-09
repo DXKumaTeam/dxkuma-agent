@@ -28,7 +28,7 @@ from dxkuma_agent.memory.media import route
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.trigger import sanitize_query
 from dxkuma_agent.memory.vectors import VectorStore
-from dxkuma_agent.memory.write import write_profile
+from dxkuma_agent.memory.write import resolve_subject
 from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.interactions import target_ok
@@ -951,7 +951,7 @@ class SdkRoundExecutor:
 
         @tool(
             "update_profile",
-            "用户明确纠正/陈述画像时调用；直接生效为权威事实。",
+            "用户明确纠正/陈述画像时调用；记下后在回合提交时成为权威事实。",
             {
                 "type": "object",
                 "properties": {
@@ -967,24 +967,25 @@ class SdkRoundExecutor:
         async def update_profile(args: dict[str, Any]) -> dict[str, Any]:
             if self._db is None:
                 return fail("画像暂时不可用")
+            user_id = str(args.get("user_id") or events[-1].sender_id)
             try:
-                await write_profile(
-                    self._db,
-                    user_id=str(args.get("user_id") or events[-1].sender_id),
-                    key=str(args.get("key", "")),
-                    value=str(args.get("value", "")),
-                    chat_id=str(events[-1].chat),
-                    round_id=round.id,
-                    sensitivity=(
-                        Sensitivity.SENSITIVE
-                        if args.get("sensitive")
-                        else Sensitivity.NORMAL
-                    ),
-                    category=args.get("category"),
-                )
+                resolve_subject(user_id)
             except ValueError as exc:
                 return fail(str(exc))
-            return ok("已更新画像")
+            tx.queue_profile(
+                user_id=user_id,
+                key=str(args.get("key", "")),
+                value=str(args.get("value", "")),
+                chat_id=str(events[-1].chat),
+                round_id=round.id,
+                sensitivity=(
+                    Sensitivity.SENSITIVE
+                    if args.get("sensitive")
+                    else Sensitivity.NORMAL
+                ),
+                category=args.get("category"),
+            )
+            return ok("已记下画像，随本回合提交")
 
         @tool(
             "lookup_relation",

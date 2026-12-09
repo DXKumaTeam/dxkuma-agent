@@ -48,3 +48,9 @@ class Database:
     async def session(self) -> AsyncGenerator[AsyncSession]:
         async with self._sessions() as session, session.begin():
             yield session
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncGenerator[AsyncSession]:
+        """请求级持久写共享事务：异常即整体回滚（ADR-0013 ①层）。"""
+        async with self.session() as session:
+            yield session

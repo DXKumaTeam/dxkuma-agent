@@ -31,7 +31,7 @@ from dxkuma_agent.memory.sent_log import SentLog
 from dxkuma_agent.memory.snapshot import SnapshotData, render_snapshot
 from dxkuma_agent.memory.trigger import match
 from dxkuma_agent.memory.vectors import VectorStore
-from dxkuma_agent.memory.write import write_commit
+from dxkuma_agent.memory.write import write_commit, write_profile
 from dxkuma_agent.ops.audit import AuditSink
 from dxkuma_agent.presence.cold_start import (
     is_cold_start,
@@ -798,14 +798,18 @@ class RoundService:
         written = False
         if rnd.committed and tx.payload and self._db:
             try:
-                await write_commit(
-                    self._db,
-                    tx.payload,
-                    rnd.chat_id,
-                    round_id=rnd.id,
-                    senders=[(e.sender_id, e.sender_name) for e in batch.events],
-                    promotion_days=self._promotion_days,
-                )
+                async with self._db.transaction() as s:
+                    await write_commit(
+                        self._db,
+                        tx.payload,
+                        rnd.chat_id,
+                        round_id=rnd.id,
+                        senders=[(e.sender_id, e.sender_name) for e in batch.events],
+                        promotion_days=self._promotion_days,
+                        session=s,
+                    )
+                    for profile in tx.profiles:
+                        await write_profile(self._db, session=s, **profile)
                 written = True
                 if self._presence:
                     await self._presence.bump_unlock(

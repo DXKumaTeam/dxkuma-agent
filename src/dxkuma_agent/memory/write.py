@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import unicodedata
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from dxkuma_agent.memory.commit import CommitPayload, KnowledgeEntry, Sensitivity
 from dxkuma_agent.storage.engine import Database
@@ -104,6 +107,25 @@ def _resolve(value: str | None) -> str | None:
 
 def _subject(structural: str | None, resolved: str | None) -> str | None:
     return _resolve(structural) or _resolve(resolved)
+
+
+def resolve_subject(value: str) -> str:
+    user = _resolve(value)
+    if not user:
+        raise ValueError("主体未解析")
+    return user
+
+
+@asynccontextmanager
+async def _scope(
+    db: Database, session: AsyncSession | None
+) -> AsyncGenerator[AsyncSession]:
+    """给了共享事务就用它，否则自带短事务（后台/测试路径）。"""
+    if session is not None:
+        yield session
+        return
+    async with db.session() as own:
+        yield own
 
 
 def _insert(s, table):
@@ -254,11 +276,12 @@ async def write_commit(
     senders: list[tuple[str, str]] | None = None,
     promotion_days: int = 2,
     today: date | None = None,
+    session: AsyncSession | None = None,
 ) -> WriteReport:
     report = WriteReport()
     touched: set[str] = set()
     day = today or datetime.now(UTC).date()
-    async with db.session() as s:
+    async with _scope(db, session) as s:
         for e in payload.events:
             participants = list(
                 dict.fromkeys(x for x in (_resolve(p) for p in e.participants) if x)
@@ -580,13 +603,12 @@ async def write_profile(
     round_id: str,
     sensitivity: Sensitivity = Sensitivity.NORMAL,
     category: str | None = None,
+    session: AsyncSession | None = None,
 ) -> None:
     """用户显式纠正：直接写 confirmed，importance=10。"""
-    user = _resolve(user_id)
-    if not user:
-        raise ValueError("主体未解析")
+    user = resolve_subject(user_id)
     sens = _sensitive(sensitivity, category, key)
-    async with db.session() as s:
+    async with _scope(db, session) as s:
         old = (
             await s.execute(
                 select(fact_t.c.sensitivity)

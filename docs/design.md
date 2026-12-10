@@ -70,7 +70,7 @@ flowchart TD
 ## 5. 存在感（Presence）
 
 - **情感态**（ADR-0005）：3 轴 valence/energy/dominance、快（per-chat 分钟级）/慢（per-user+per-group 天级）双尺度；机械方程、衰减、有界传染、昼夜 nudge、未获回应升级、负性偏差、非对称锁定区、重复刺激衰减；系数（锁定区/速率/结局增量）走 `DXKUMA_AFFECT_*` 静态 config；是所有拟人参数的中央调节器；mood_congruence 只读喂召回。**纯机械，LLM 不写。**
-- **关系网**（ADR-0008）：全局单图；persona↔user 四轴 familiarity/trust/affinity/tension＋user↔user 边；知情-gate；注入分档与每轮显式边上限（默认 10，知情过滤后截断）；`lookup_relation` 工具。
+- **关系网**（ADR-0008）：全局单图；persona↔user 四轴 familiarity/trust/affinity/tension＋user↔user 边；tension 按半衰期惰性衰减（`DXKUMA_TENSION_HALF_LIFE_SECONDS`）；知情-gate；注入分档与每轮显式边上限（默认 10，知情过滤后截断）；`lookup_relation` 工具。
 - **统一触发**（ADR-0029）：全部触发源共用两级门＋沉默预算；事件走全上下文，周期走 light；冷启动下限。
 - **沉默**：令牌桶预算（全部触发源共享）＋沉默窗口（排延迟作业，窗口内他人发言撤销）＋本地兴趣门（级一零 LLM，阈值随情感态）＋ linger。
 - **已读延迟**（ADR-0017）：批次就绪后、起回合前的 `f(energy)` 窗；倒计时不重置；覆盖判定由 `quote_message_id` 推导并在快照记 addressed/skipped。

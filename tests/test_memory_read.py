@@ -1,5 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from dxkuma_agent.domain import ChatKey, Scope
 from dxkuma_agent.memory.commit import CommitPayload, EventEntry, FactEntry, Sensitivity
 from dxkuma_agent.memory.recall import RecallWeights
@@ -179,6 +181,37 @@ async def test_recall_searches_episodic_collection(db: Database) -> None:
     mem = SqlMemory(db, vecs, episodic="ep", checkpoint="ck")
     await mem.recall(chat(), "u1", [1.0], limit=1, pool=1, weights=RecallWeights())
     assert vecs.calls == ["ep"]
+
+
+async def test_axes_decays_tension_from_timestamp(db: Database) -> None:
+    from sqlalchemy import insert
+
+    from dxkuma_agent.storage.tables import relationship_axes
+
+    now = datetime.now(UTC)
+    async with db.transaction() as s:
+        await s.execute(
+            insert(relationship_axes).values(
+                persona="default",
+                user_id="u1",
+                tension=0.8,
+                affinity=0.5,
+                tension_updated_at=now - timedelta(days=7),
+            )
+        )
+        await s.execute(
+            insert(relationship_axes).values(
+                persona="default", user_id="u2", tension=0.8
+            )
+        )
+    mem = SqlMemory(db, Vecs())
+    rows = {r["user_id"]: r for r in await mem.axes(["u1", "u2"])}
+    assert rows["u1"]["tension"] == pytest.approx(0.4, rel=1e-6)
+    assert rows["u2"]["tension"] == 0.8
+    # 半衰期可配：一天半衰时同一条 7 天前记录只剩约 0.00625。
+    fast = SqlMemory(db, Vecs(), tension_half_life_seconds=86400)
+    row = (await fast.axes(["u1"]))[0]
+    assert row["tension"] == pytest.approx(0.8 / 128, rel=1e-6)
 
 
 async def test_archive_recall_visibility_and_ranking(db: Database) -> None:

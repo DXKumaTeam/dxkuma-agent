@@ -18,6 +18,10 @@ from dxkuma_agent.memory.recall import (
     score,
     visible,
 )
+from dxkuma_agent.memory.relationship import (
+    TENSION_HALF_LIFE_SECONDS,
+    decayed_tension,
+)
 from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.storage.archive import visible as archive_visible
 from dxkuma_agent.storage.engine import Database
@@ -122,11 +126,13 @@ class SqlMemory:
         *,
         episodic: str = "episodic",
         checkpoint: str = "checkpoint",
+        tension_half_life_seconds: float = TENSION_HALF_LIFE_SECONDS,
     ) -> None:
         self._db = db
         self._vectors = vectors
         self._episodic = episodic
         self._checkpoint = checkpoint
+        self._tension_half_life = tension_half_life_seconds
 
     async def profiles(
         self,
@@ -195,7 +201,7 @@ class SqlMemory:
             )
         return list(rows)
 
-    async def axes(self, user_ids: list[str]) -> list[RowMapping]:
+    async def axes(self, user_ids: list[str]) -> list[dict[str, Any]]:
         if not user_ids:
             return []
         async with self._db.session() as s:
@@ -210,7 +216,18 @@ class SqlMemory:
                 .mappings()
                 .all()
             )
-        return list(rows)
+        now = datetime.now(UTC)
+        decayed: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item["tension"] = decayed_tension(
+                item["tension"],
+                item["tension_updated_at"],
+                now=now,
+                half_life_seconds=self._tension_half_life,
+            )
+            decayed.append(item)
+        return decayed
 
     async def edges_for(self, user_id: str, limit: int = 20) -> list[RowMapping]:
         async with self._db.session() as s:

@@ -208,8 +208,8 @@ familiarity_interaction`），trust 的接线点从一开始就在 `delta.py`。
 （`runtime_loop.py` 消费），但产出方尚未接线"，不是"驱动"已完整落地。原段落文字不改（同本文件
 既有先例，如上方"两轴 review 订正"注记），归属以本节为准。
 
-> **2026-12-10 复核**：产出方已接（`speaker_conflict`、`write.py:587` 写 `tension_updated_at`），
-> 但全仓仍无衰减读取，`tension_updated_at` 无读者——"自然衰减防记仇"仍缺，见 [gaps.md](../gaps.md)。
+> **2026-12-10 复核**：产出方已接（`speaker_conflict`、`write.py:587` 写 `tension_updated_at`）；
+> 读侧衰减已在同日后段落地（`memory/relationship.py`、`SqlMemory.axes`），见 [gaps.md](../gaps.md)。
 
 **affinity（issue #126，改动面比原估计小得多——信号已在库里）**：
 
@@ -297,6 +297,17 @@ move_the_anchor` 用同一组数值钉住。
   说话人"）；信任加分记 `speaker_id`，缺省才回退主体 `user_id`，保持旧行为。
 - familiarity 仍记事实主体；信任与熟悉度从此可以落在不同人身上。
 - `_axes` 拆成 familiarity 专用的 `_axes` 与 `_trust`，两条更新各自选目标。
+
+## 更新（2026-12-10）：tension 读侧惰性衰减落地
+
+补上 2026-08-14 节留下的"写作在、读者无"：`tension_updated_at` 此前无任一读取点。
+
+- 新增纯函数 `memory/relationship.py::decayed_tension`：按距上次冲突的时间做半衰，往 0 折；
+  `SqlMemory.axes` 在读取时应用，写库仍保留原值。无 `tension_updated_at` 不衰减（旧行行为不变），
+  时间戳在未来按年龄 0 处理。
+- 半衰期走 `DXKUMA_TENSION_HALF_LIFE_SECONDS`（默认 604800 秒=7 天），必须在 Settings 校验为正。
+- 惰性读而非写回：没有后台扫描，快照/门控读到的都是折后的值；下次冲突会以新原值和时间戳覆盖。
+- familiarity/trust/affinity 是否也衰减仍不在此片范围，维持上文 2026-08-17 的未裁定状态。
 
 ## 底物差异（本仓）
 

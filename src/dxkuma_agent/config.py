@@ -161,6 +161,9 @@ class Settings:
         )
     )
     speech_display: str = os.environ.get("DXKUMA_SPEECH_DISPLAY", "raw")
+    tension_half_life_seconds: float = _float(
+        "DXKUMA_TENSION_HALF_LIFE_SECONDS", 604800.0
+    )
     recall_weight_recency: float = _float("DXKUMA_RECALL_WEIGHT_RECENCY", 0.3)
     recall_weight_importance: float = _float("DXKUMA_RECALL_WEIGHT_IMPORTANCE", 0.3)
     recall_weight_relevance: float = _float("DXKUMA_RECALL_WEIGHT_RELEVANCE", 0.4)
@@ -339,6 +342,8 @@ class Settings:
             raise ValueError(
                 f"DXKUMA_SPEECH_DISPLAY 只能是 raw/strip：{self.speech_display}"
             )
+        if self.tension_half_life_seconds <= 0:
+            raise ValueError("DXKUMA_TENSION_HALF_LIFE_SECONDS 必须为正")
         if self.environment == "prod":
             if not self.pg_dsn.startswith("postgresql"):
                 raise ValueError("prod 环境的 DXKUMA_PG_DSN 必须是 PostgreSQL")

@@ -296,6 +296,9 @@ re-index 迁移）。YAGNI 的事实底座站得住，留痕而非实现或作�
 被迫全量迁移）；这条子场景是否正式退场，需要连带 [ADR-0010](0010-operations.md)
 embedding 池熔断语义一起交给人类拍板。
 
+> **2026-12-10 复核**：已由 2026-12-09 节落地（`embed_model`、迁移 0022、滚动补扫），见
+> [gaps.md](../gaps.md)。
+
 ## 更新（2026-08-18，issue #108 grill Q2）：§6 TTS 契约确认落地，接目录发现机制
 
 §6"TTS：可选能力，不打包引擎，引擎无关 port 契约"的 `synthesize(text, voice_id) → (audio_ref,

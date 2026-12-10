@@ -208,6 +208,9 @@ familiarity_interaction`），trust 的接线点从一开始就在 `delta.py`。
 （`runtime_loop.py` 消费），但产出方尚未接线"，不是"驱动"已完整落地。原段落文字不改（同本文件
 既有先例，如上方"两轴 review 订正"注记），归属以本节为准。
 
+> **2026-12-10 复核**：产出方已接（`speaker_conflict`、`write.py:587` 写 `tension_updated_at`），
+> 但全仓仍无衰减读取，`tension_updated_at` 无读者——"自然衰减防记仇"仍缺，见 [gaps.md](../gaps.md)。
+
 **affinity（issue #126，改动面比原估计小得多——信号已在库里）**：
 
 - **不需要新 LLM schema 字段**：`speaker_polarity`（issue #94 已产出的逐发言人互动极性）就是

@@ -211,6 +211,9 @@ issue #83 落地，还没有任何真实用户问过这个问题；改动面也�
 按"`/why` 已覆盖自撤回"去援引。若上面已落地的其余治理项（速率预算/撤回窗口/quote 校验）
 做完仍有观测需求，再单独评估。
 
+> **2026-12-10 复核**：已落地——`self_recall`/`edit` 工具内各写 `decision()` 快照（含 mode），
+> `/why` 可读，见 [gaps.md](../gaps.md)。
+
 ## 更新（2026-08-20，issue #163）：`MAX_SENDS_PER_TURN` 新增第三个消费方
 
 `send_message`（`_handle_send_message`）与 `edit` 无原生能力时的降级路径（`_handle_edit`，

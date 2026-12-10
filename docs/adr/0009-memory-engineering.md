@@ -299,6 +299,8 @@ current_profile 不降权的直接证据）、`tests/test_delta_compression_cycl
 以下三项截至本次核实（2026-08-17）仍未在代码中落地，如实标注，避免文档把已采纳的
 设计读成既成事实：
 
+> **2026-12-10 复核**：三项均已由 2026-12-08 节落地，见 [gaps.md](../gaps.md)。
+
 - **occurred_at**（2026-07-10 MemPalace 对照 grill 更新节，本文件第 79 行起）：
   `events` 新增可选 `occurred_at` 字段、`recency_decay` 优先读它这一设计**尚未实现**——
   `旧包/events.py` 的 `EventCandidate`/`EventRecord` 均无

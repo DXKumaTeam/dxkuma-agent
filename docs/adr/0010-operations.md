@@ -131,6 +131,9 @@ issue #41 离线反思闭环需要给产出的教训带"证据指针"，但**没
 标识、`addressed_message_ids`/`skipped_message_ids`。issue #41 的"主动尝试记录"表**不被取代**，两者
 用途不同（那张判完结局即删，不是审计日志）。
 
+> **2026-12-10 复核**：`/why`/`/why_query` 现已实现（`ops/explain.py`、`ops/why_query.py`、
+> `entry_commands.py`），本句"仍未实现"仅历史，见 [gaps.md](../gaps.md)。
+
 实现期定下的几条口径：
 
 - **无门控的路径记 `gate=None`，不伪造"全部通过"**。Callback 送回（[ADR-0020](0020-deep-task-delegation.md)
@@ -398,6 +401,9 @@ nuke 针对的是已落库、被反复召回引用的**既成长期共享记忆*
   `input_tokens`/`output_tokens` 两个顶层字段，未读取 `prompt_tokens_details.cached_
   tokens` 这一层。它需要真实流量才有意义，现在零部署，写等于写一个永远输出 0 的指标。
   待首个 接入产生真实流量后补，同步挂到 接入 checklist。
+
+> **2026-12-10 复核**：两项均已落地——健康信号层见 `ops/health.py`，cache 遥测见
+> `runner/sdk_text.py::usage_split`（cache_read/cache_creation 计列），见 [gaps.md](../gaps.md)。
 
 ## 更新（2026-08-20，全 ADR 查漏第二轮）：管理命令计数订正——七条→八条
 

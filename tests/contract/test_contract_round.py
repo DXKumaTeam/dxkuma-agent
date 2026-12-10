@@ -147,12 +147,13 @@ async def test_reply_then_edit_resends() -> None:
         chat=CHAT,
         sender_id="u1",
         sender_name="甲",
-        text="先用 reply 回“在呢”，再用 edit 把它改成“在呢在呢”，然后 commit_memory。",
+        text="先引用 in4 那条回“在呢”，再用 edit 改成“在呢在呢”，然后 commit_memory。",
         transport=object(),
     )
     await executor.execute(r, [event], tx, None)
     assert [text for text, _ in sender.sent] == ["在呢", "在呢在呢"]
-    assert all(quote in (None, "in4") for _, quote in sender.sent)
+    # 显式引用有效信源：首发送和撤回重发都要保住 quote。
+    assert [quote for _, quote in sender.sent] == ["in4", "in4"]
     assert sender.deleted == ["m1"]
     records = await tx.sent_log.by_round(r.id)
     assert len(records) == 2 and records[0].recalled and records[0].edit_count == 1

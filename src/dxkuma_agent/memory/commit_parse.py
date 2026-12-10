@@ -45,6 +45,15 @@ def _sens(value: Any) -> Sensitivity:
     return Sensitivity.SENSITIVE if value == "sensitive" else Sensitivity.NORMAL
 
 
+def _bool(value: Any, default: bool = False) -> bool:
+    """容忍模型把布尔写成字符串（"false" 不能被 bool() 当成真）。"""
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes"}
+    return bool(value)
+
+
 def _mood(value: Any) -> tuple[float, float] | None:
     if isinstance(value, list | tuple) and len(value) == 2:
         return float(value[0]), float(value[1])
@@ -102,7 +111,7 @@ def parse_payload(
                 trust=r.get("trust"),
                 affinity=r.get("affinity"),
                 tension=r.get("tension"),
-                knowing=bool(r.get("knowing", True)),
+                knowing=_bool(r.get("knowing"), True),
                 sensitivity=_sens(r.get("sensitivity")),
                 category=r.get("category"),
                 evidence=str(r.get("evidence", "")),
@@ -128,7 +137,7 @@ def parse_payload(
                 content=str(s.get("content") or sent_ids.get(mid, "")),
                 chat_id=chat_id,
                 sent_at=_time(s.get("sent_at"), now),
-                expects_reply=bool(s.get("expects_reply", False)),
+                expects_reply=_bool(s.get("expects_reply")),
             )
         )
     for a in data.get("actions", []):
@@ -146,7 +155,7 @@ def parse_payload(
                 chat_id=chat_id,
                 content=str(i.get("content", "")),
                 fire_at=_time(fire, now) if fire else None,
-                context_mode=bool(i.get("context_mode", False)),
+                context_mode=_bool(i.get("context_mode")),
             )
         )
     for a in data.get("aliases", []):

@@ -33,7 +33,7 @@ def test_bounded_delta_compresses_near_edge() -> None:
 
 
 def test_lock_zone_suppresses_counter_shocks() -> None:
-    # 高位遇挫不减半：0.2 压缩再乘锁定系数
+    # 反向冲击位移减半：0.2 压缩再乘锁定系数
     assert apply_bounded_delta(0.8, -0.5) == pytest.approx(0.75)
     # 低位得喜同理
     assert apply_bounded_delta(-0.8, 0.5) == pytest.approx(-0.75)

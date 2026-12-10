@@ -133,6 +133,60 @@ class Settings:
         return "other-model"
 
 
+class RecordingSender(FakeSender):
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str | None]] = []
+
+    async def send(self, chat: Any, text: str, *, reply_to: str | None = None) -> str:
+        self.sent.append((text, reply_to))
+        return "m1"
+
+
+async def test_reply_drops_foreign_quote(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = capture_tools(monkeypatch)
+    sender = RecordingSender()
+    executor = SdkRoundExecutor(
+        lambda _t: sender,
+        config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=5, max_turns=2),
+    )
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    e = InboundEvent(
+        message_id="m1", chat=CHAT, sender_id="u1", sender_name="u", text="hi"
+    )
+    await executor.execute(r, [e], tx, unlock=0.0)
+    reply = captured["tools"]["reply"].handler
+    result = await reply({"text": "在呢", "quote_message_id": "不存在"})
+    assert not result.get("is_error")
+    result = await reply({"text": "好", "quote_message_id": "m1"})
+    assert not result.get("is_error")
+    # 不属于本会话的引用丢掉裸发；属于的保留（ADR-0012）。
+    assert sender.sent == [("在呢", None), ("好", "m1")]
+
+
+async def test_layer2_denial_marks_braked(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    capture_tools(monkeypatch)
+    executor = SdkRoundExecutor(
+        lambda _t: FakeSender(),
+        config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=5, max_turns=2),
+    )
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    r.counter.layer2_active = True
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    e = InboundEvent(
+        message_id="m1", chat=CHAT, sender_id="u1", sender_name="u", text="hi"
+    )
+    await executor.execute(r, [e], tx, unlock=0.0)
+    hook = FakeClient.seen[0].hooks["PreToolUse"][0].hooks[0]
+    out = await hook({"tool_name": "send_message"}, None, None)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert r.braked
+
+
 async def test_chat_settings_override_model(
     db: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -287,6 +341,109 @@ async def test_commit_audits_inferred_subjects(
     assert not result.get("is_error")
     row = next(x for x in audit.rows if x["kind"] == "anaphora_inferred")
     assert row["count"] == 1 and row["samples"] == ["fact:u2"]
+
+
+async def test_anaphora_audit_skips_known_and_rejected(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = capture_tools(monkeypatch)
+    audit = MemoryAudit()
+    executor = SdkRoundExecutor(
+        lambda _t: FakeSender(),
+        config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=5, max_turns=2),
+        memory=SqlMemory(db, FakeVectors()),
+    )
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), audit)
+    e = InboundEvent(
+        message_id="m1", chat=CHAT, sender_id="u1", sender_name="u", text="hi"
+    )
+    await executor.execute(r, [e], tx, unlock=0.0)
+    commit = captured["tools"]["commit_memory"].handler
+    # 结构化主体可用 → 不记
+    await commit(
+        {
+            "facts": [
+                {"key": "k", "value": "v", "user_id": "u9", "resolved_subject": "u2"}
+            ]
+        }
+    )
+    assert [x for x in audit.rows if x["kind"] == "anaphora_inferred"] == []
+    # 结构化位是代词、实际靠 resolved 落库 → 记 fact
+    await commit(
+        {
+            "facts": [
+                {"key": "k", "value": "v", "user_id": "他", "resolved_subject": "u2"}
+            ]
+        }
+    )
+    rows = [x for x in audit.rows if x["kind"] == "anaphora_inferred"]
+    assert len(rows) == 1 and rows[0]["samples"] == ["fact:u2"]
+    # 事件 participants 已含（规范化后）同一主体 → 不记
+    await commit(
+        {
+            "events": [
+                {
+                    "description": "d",
+                    "participants": ["u3"],
+                    "resolved_subject": "u3",
+                }
+            ]
+        }
+    )
+    assert len([x for x in audit.rows if x["kind"] == "anaphora_inferred"]) == 1
+    # 事件主体只靠回指 → 记 event
+    await commit(
+        {
+            "events": [
+                {"description": "d", "participants": ["他"], "resolved_subject": "u4"}
+            ]
+        }
+    )
+    # 关系只有 A 侧靠回指 → 只记 A 侧
+    await commit(
+        {
+            "relations": [
+                {
+                    "label": "朋友",
+                    "user_a_id": "他",
+                    "user_b_id": "u6",
+                    "resolved_subject_a": "u5",
+                    "resolved_subject_b": "u7",
+                }
+            ]
+        }
+    )
+    rows = [x for x in audit.rows if x["kind"] == "anaphora_inferred"]
+    assert [x["samples"] for x in rows] == [
+        ["fact:u2"],
+        ["event:u4"],
+        ["relation:u5"],
+    ]
+    # 超过 5 条只截样本，count 记全量
+    await commit(
+        {
+            "facts": [
+                {"key": f"k{i}", "value": "v", "resolved_subject": f"u{i}"}
+                for i in range(1, 8)
+            ]
+        }
+    )
+    rows = [x for x in audit.rows if x["kind"] == "anaphora_inferred"]
+    assert rows[-1]["count"] == 7
+    assert rows[-1]["samples"] == [
+        "fact:u1",
+        "fact:u2",
+        "fact:u3",
+        "fact:u4",
+        "fact:u5",
+    ]
+    # 校验失败（空 key）的 commit 不留审计
+    result = await commit(
+        {"facts": [{"key": "", "value": "v", "resolved_subject": "u9"}]}
+    )
+    assert result.get("is_error")
+    assert len([x for x in audit.rows if x["kind"] == "anaphora_inferred"]) == 4
 
 
 class FakeDelegator:

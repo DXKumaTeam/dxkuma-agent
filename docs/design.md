@@ -44,7 +44,7 @@ flowchart TD
 ```
 
 - **阶段固定**：`gate → delay → assemble → sdk（内含工具/发送循环）→ commit → embed → archive`。不允许旁路插入额外模型调用（恢复/压缩除外）。
-- **刹车**：实质轮计数，只含 reply/send/贴纸/语音/文件/打字/自撤编辑/点赞/Agent 派发/commit/工具搜索的轮不计。6 轮起下一次 `PreToolUse` 附加一句"复杂工作请委托，尽快 reply 或 commit"（只提醒一次，阈值 `DXKUMA_BRAKE_LAYER1`）；10 起 `PreToolUse` 拒绝除 reply/commit 外的调用并回文案"只剩 reply/commit，请收尾"（阈值 `DXKUMA_BRAKE_LAYER2`）；命中标 `braked`。墙钟 `DXKUMA_ROUND_WALL_SECONDS`（默认 120 秒）interrupt；`DXKUMA_MAX_TURNS_SAFETY`（默认 50）仅安全网。模型不回复是预期，机制不代发。
+- **刹车**：实质轮计数，只含 reply/send/贴纸/语音/文件/打字/自撤编辑/点赞/Agent 派发/commit/工具搜索的轮不计。6 轮起下一次 `PreToolUse` 附加一句"复杂工作请委托，尽快 reply 或 commit"（只提醒一次，阈值 `DXKUMA_BRAKE_LAYER1`）；10 起 `PreToolUse` 拒绝回复类之外的调用并回文案"只剩回复类工具，请收尾"（阈值 `DXKUMA_BRAKE_LAYER2`）；命中标 `braked`。墙钟 `DXKUMA_ROUND_WALL_SECONDS`（默认 120 秒）interrupt；`DXKUMA_MAX_TURNS_SAFETY`（默认 50）仅安全网。模型不回复是预期，机制不代发。
 - **发送**：`reply`/`send` 等多态工具；每回合硬顶 `MAX_SENDS_PER_TURN`（默认 4，config）；速率预算兜底；失败下轮回灌。
   文本内 `@all`/`@user:<id>`/`@face:<id>` 由 core `inline_tags` 解析、适配器注册渲染器，未注册/渲染失败整体剔除；schema 用法提示按注册表动态生成（ADR-0003）。
 - **Commit 闸**：`Stop` 钩子检查最后一条发送之后已有成功 commit；没有则阻塞补一轮；连续失败标 `ingest_degraded`，下一回合延迟开启直到恢复。模型不回复也必须 commit。
@@ -100,7 +100,7 @@ flowchart TD
 
 ## 8. 治理与安全
 
-- **权限**：`permission_mode=auto`；`permission_prompts=none`；`allowedTools` 只收窄可见工具集、不承担权限放行；只停用原生 Cron 三件。被模型问到的调用（沙盒外写、非沙盒重试、`curl|bash` 等）一律自动拒绝，模型自行降级或说"弄不了"。无监护、无超时、无先答生效。
+- **权限**：`permission_mode=auto`；`permission_prompts=none`；`tools` 收窄可见工具集，`allowedTools` 只做免问自动放行、不替代权限判定；原生工具走 `MAIN_TOOLS` 白名单（Bash/Read/Write/Edit/Glob/Grep/WebFetch），其余内置（含原生 Cron 三件）均停用。被模型问到的调用（沙盒外写、非沙盒重试、`curl|bash` 等）一律自动拒绝，模型自行降级或说"弄不了"。无监护、无超时、无先答生效。
 - **沙盒**：`sandbox.enabled`、`failIfUnavailable`、`autoAllowBashIfSandboxed`、`enableWeakerNestedSandbox`、网络白名单＋`strictAllowlist`；容器 `security_opt: seccomp=unconfined`。
 - **会话工作目录**：每 chat 一个 `data/workspaces/<sha256>` 目录作为回合/委托/拉取的 cwd，沙盒写入边界跟随；`/forget` 删除，30 天 prune；`DXKUMA_WORKSPACE_ISOLATION=0` 可关（ADR-0035）。
 - **Auto mode 分类器**：`CLAUDE_CODE_AUTO_MODE_MODEL=deepseek-flash`、`CLAUDE_CODE_AUTO_MODE_SERVER=0`；不可用时回落 Manual＋全拒绝。

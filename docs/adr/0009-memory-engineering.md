@@ -299,7 +299,8 @@ current_profile 不降权的直接证据）、`tests/test_delta_compression_cycl
 以下三项截至本次核实（2026-08-17）仍未在代码中落地，如实标注，避免文档把已采纳的
 设计读成既成事实：
 
-> **2026-12-10 复核**：三项均已由 2026-12-08 节落地，见 [gaps.md](../gaps.md)。
+> **2026-12-10 复核**：前两项由 2026-12-08 节落地；第三项（评测集）由 2026-12-09 节
+> 落地确定性回归样例，真实语料趋势仍开放。见 [gaps.md](../gaps.md)。
 
 - **occurred_at**（2026-07-10 MemPalace 对照 grill 更新节，本文件第 79 行起）：
   `events` 新增可选 `occurred_at` 字段、`recency_decay` 优先读它这一设计**尚未实现**——
@@ -362,6 +363,9 @@ issue #108 grill Q6（2026-08-18 拍板"现在实现"，此前 #101/#103 那轮�
 "是否要把归档接入三因子/四因子召回"这条评估**仍未做**——上一节拆出的两件事只完成了一件。
 留给单独评估/开票（不在本次更新节里预先下结论）。
 
+> **2026-12-10 复核**：已由 2026-12-08 节接上（`SqlMemory.archive_recall`），见
+> [gaps.md](../gaps.md)。
+
 ## 更新（2026-08-20，全 ADR 查漏第二轮）：晋升通道也是"尚未实现"，此前核实漏计——匹配现状
 
 2026-08-17（issue #101 文档批）"三项留痕——尚未实现"那次核实漏了第四项：2026-07-08 更新节
@@ -372,6 +376,9 @@ ADOPTED 的 **tentative→confirmed 自动晋升通道**（本文件第 61-67 �
 value/updated_at，不比较"独立日期/独立压缩批次"计数，也不会把 `status` 从 tentative 改写
 成 confirmed；唯一能写 confirmed 状态的路径是用户显式纠正（`update_profile` 工具对应的
 `write_confirmed_fact`），与压缩管线的自动晋升无关。
+
+> **2026-12-10 复核**：已由 2026-12-08 节落地（`write_commit` 的 `promotion_count`/`source=
+> "auto_promoted"`，`DXKUMA_PROFILE_PROMOTION_DAYS`），见 [gaps.md](../gaps.md)。
 
 **更严重的是**：docs/design.md 曾把这条从未实现的机制写成"**既有** tentative→confirmed
 促升机制"（否决佐证计数溯源字段那条），主动误述为既成事实，不只是遗漏未标注——已一并纠正

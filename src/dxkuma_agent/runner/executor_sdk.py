@@ -218,12 +218,18 @@ class SdkRoundExecutor:
             if resolved and resolved not in participants:
                 inferred.append(f"event:{resolved}")
         for r in payload.relations:
-            for structural, resolved in (
+            sides = (
                 (r.user_a_id, r.resolved_subject_a),
                 (r.user_b_id, r.resolved_subject_b),
-            ):
-                norm = normalize_subject(resolved)
-                if norm and normalize_subject(structural) is None:
+            )
+            landed = [
+                normalize_subject(structural) or normalize_subject(resolved)
+                for structural, resolved in sides
+            ]
+            if not landed[0] or not landed[1] or landed[0] == landed[1]:
+                continue
+            for (structural, _resolved), norm in zip(sides, landed, strict=True):
+                if normalize_subject(structural) is None and norm:
                     inferred.append(f"relation:{norm}")
         if inferred:
             await tx.audit.write(

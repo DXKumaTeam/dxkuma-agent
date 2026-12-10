@@ -137,10 +137,14 @@ class Settings:
 class RecordingSender(FakeSender):
     def __init__(self) -> None:
         self.sent: list[tuple[str, str | None]] = []
+        self.edited: list[tuple[str, str]] = []
 
     async def send(self, chat: Any, text: str, *, reply_to: str | None = None) -> str:
         self.sent.append((text, reply_to))
         return "m1"
+
+    async def edit(self, message_id: str, text: str) -> None:
+        self.edited.append((message_id, text))
 
 
 async def test_reply_drops_foreign_quote(
@@ -193,6 +197,13 @@ async def test_speech_display_strip_formats_reply(
     assert not result.get("is_error")
     # strip 只剔括号语义，不改发音写法。
     assert sender.sent == [("mai~", None)]
+    # edit 同样走显示格式化。
+    rec = (await tx.sent_log.by_round(r.id))[0]
+    result = await captured["tools"]["edit"].handler(
+        {"handle": rec.key, "text": "【改】好（笑）"}
+    )
+    assert not result.get("is_error")
+    assert sender.edited == [("m1", "好")]
 
 
 def test_bad_speech_display_rejected() -> None:
@@ -463,6 +474,25 @@ async def test_anaphora_audit_skips_known_and_rejected(
         ["event:u4"],
         ["relation:u5"],
     ]
+    # 关系 B 侧解析不出 → write 整条丢弃，不记
+    await commit(
+        {"relations": [{"label": "朋友", "user_a_id": "u11", "user_b_id": "他"}]}
+    )
+    assert len([x for x in audit.rows if x["kind"] == "anaphora_inferred"]) == 3
+    # 规范化后两端相同 → 同样丢弃，不记
+    await commit(
+        {
+            "relations": [
+                {
+                    "label": "朋友",
+                    "user_a_id": "u10",
+                    "user_b_id": "他",
+                    "resolved_subject_b": "u10",
+                }
+            ]
+        }
+    )
+    assert len([x for x in audit.rows if x["kind"] == "anaphora_inferred"]) == 3
     # 超过 5 条只截样本，count 记全量
     await commit(
         {

@@ -27,6 +27,7 @@
 | 0007:43-45 | 冷启动门控收紧/自我介绍/召回解锁 | issue #112 更新节（紧随其后） |
 | 0009:297-322 | occurred_at / 相对时间 / embedding 补扫 | 2026-12-08 节；`memory/relative_time.py`、`event.occurred_at` |
 | 0009:348-360 | archive 接入召回 | 2026-12-08 节；`SqlMemory.archive_recall` |
+| 0009:366-375 | tentative→confirmed 晋升通道 | 2026-12-08 节；`write_commit` 的 `promotion_count`/`auto_promoted` |
 | 0006:356 | 技能向量查重合并 | 2026-12-09 节；`reflection/skills.py::SkillWriter`、`_skill_candidates` |
 | 0008:206-208 | tension 自然衰减读侧 | `memory/relationship.py::decayed_tension`、`SqlMemory.axes` |
 | 0008:285-289 | 三轴衰减裁定 | ADR-0008 2026-12-10 节；`decayed_familiarity`（familiarity 折，trust/affinity 不折） |

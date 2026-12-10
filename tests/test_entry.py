@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import nonebot
@@ -6,12 +7,15 @@ import nonebot
 nonebot.init(driver="~none")
 
 from dxkuma_agent.config import SETTINGS  # noqa: E402
+from dxkuma_agent.domain import ChatKey, Scope  # noqa: E402
 from dxkuma_agent.entry_commands import _on_revoke  # noqa: E402
 from dxkuma_agent.entry_reactive import (  # noqa: E402
     _on_message,
     _on_notice,
+    _tick_path,
     to_onebot12,
 )
+from dxkuma_agent.gating.pipeline import TriggerPath  # noqa: E402
 
 
 class FakeBot:
@@ -629,3 +633,28 @@ async def test_reloadprompt_reloads(monkeypatch) -> None:
         await ec._on_reloadprompt(FakeBot(), FakeEvent(raw))
     assert 1 in calls
     assert "重载" in calls[-1]
+
+
+def test_tick_path_selects_followup_and_skips_group_drive() -> None:
+    now = datetime.now(UTC)
+    past = now - timedelta(seconds=1)
+    future = now + timedelta(seconds=1)
+    private = ChatKey("p", Scope.PRIVATE, "u")
+    group = ChatKey("p", Scope.GROUP, "g")
+    assert (
+        _tick_path(private, {"override_until": past}, [], now)
+        is TriggerPath.IMMEDIATE_FOLLOWUP
+    )
+    assert (
+        _tick_path(private, {"override_until": future}, [], now)
+        is TriggerPath.DRIVE_TICK
+    )
+    assert _tick_path(group, {"override_until": None}, [], now) is None
+    assert (
+        _tick_path(group, {"override_until": None}, [{"id": "i"}], now)
+        is TriggerPath.DRIVE_TICK
+    )
+    assert (
+        _tick_path(group, {"override_until": past}, [], now)
+        is TriggerPath.IMMEDIATE_FOLLOWUP
+    )

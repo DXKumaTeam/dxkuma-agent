@@ -42,6 +42,22 @@ def test_explain_outcome_coverage() -> None:
     assert "i1" in text and "e1" in text
 
 
+def test_explain_outcome_reports_send_failure() -> None:
+    text = explain(
+        {
+            "kind": "outcome",
+            "trigger_path": "drive_tick",
+            "payload": {
+                "sends": 0,
+                "addressed": [],
+                "skipped": ["m1"],
+                "send_failed": 1,
+            },
+        }
+    )
+    assert "发送失败" in text and "1 条发送失败" in text
+
+
 def test_explain_drift_veto_and_reflection_error() -> None:
     text = explain(
         {

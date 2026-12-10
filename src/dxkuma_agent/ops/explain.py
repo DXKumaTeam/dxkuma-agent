@@ -31,7 +31,10 @@ def explain(row: dict) -> str:
         addressed = payload.get("addressed") or []
         skipped = payload.get("skipped") or []
         sends = payload.get("sends", 0)
+        failed = payload.get("send_failed", 0)
         parts = [f"上一回合由 {path} 触发，发出 {sends} 条。"]
+        if failed:
+            parts.append(f"另有 {failed} 条发送失败。")
         if addressed:
             parts.append(f"回应了：{', '.join(map(str, addressed))}。")
         if skipped:

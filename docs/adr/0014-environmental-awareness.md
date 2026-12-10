@@ -286,7 +286,7 @@ grill 时核实：本条与 [issue #180](https://code.srcz.one/ProjectKuma/arise
 
 > **2026-12-10 二轮复核**：入口已部分接入——poke/reaction 经 onebot12 notice →
 > `environment_signal` → `environment_tick`；`AmbientTelemetrySignal` 仍零消费方，见
-> [gaps.md](../gaps.md) 第 6 项。
+> [gaps.md](../gaps.md) 第 5 项。
 
 ## 底物差异（本仓）
 

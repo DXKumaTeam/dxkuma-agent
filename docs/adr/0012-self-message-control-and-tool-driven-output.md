@@ -173,6 +173,9 @@
 加字段要改三处 + 两个行映射（见 `gating.GateEvaluation` 的提示），属
 [ADR-0010](0010-operations.md) 决策快照那条线，留给后续 ticket。
 
+> **2026-12-10 落地**：outcome 快照新增 `send_failed` 计数（`RoundTransaction.failed`），
+> `/why` 把"整批发失败"与模型选择沉默分开表述。
+
 ## 更新（2026-08-12，issue #115）：撤回窗口/速率预算落地，quote_message_id 顺带吸收
 
 §6"硬约束"与"速率预算（主兜底）"这两条此前只是**决策文字，代码没有真正兑现**：

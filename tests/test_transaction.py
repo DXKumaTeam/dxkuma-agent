@@ -29,6 +29,14 @@ async def test_duplicate_reservation() -> None:
         await tx.sent_log.reserve(key, round_id=tx.round.id, chat_id="g:1", content="x")
 
 
+async def test_send_failed_releases_and_records() -> None:
+    tx, r = make()
+    key = await tx.send("a")
+    await tx.send_failed(key)
+    assert tx.failed == {key}
+    assert r.sends == 0
+
+
 async def test_commit_requires_sent_coverage() -> None:
     tx, _ = make()
     key = await tx.send("a")

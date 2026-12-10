@@ -90,6 +90,17 @@ async def test_consent_roundtrip(env) -> None:
     assert await store.enabled("u") is False
 
 
+async def test_revoking_keeps_the_last_pull_time(env) -> None:
+    _, store = env
+    await store.set("u", True)
+    await store.mark("u")
+    before = await store.last("u")
+    assert before is not None
+    await store.set("u", False)
+    assert await store.enabled("u") is False
+    assert await store.last("u") == before
+
+
 async def test_start_writes_profile_and_throttles(env) -> None:
     await env[1].set("u", True)
     p = await build(env)

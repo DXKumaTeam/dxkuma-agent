@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
 from dxkuma_agent.config import SETTINGS
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
 from dxkuma_agent.gating.minimal import MinimalGate
+from dxkuma_agent.gating.pipeline import TriggerPath
 from dxkuma_agent.memory.media import sticker_refs
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.sweep import sweep_embeddings
@@ -516,11 +517,24 @@ async def _linger_loop() -> None:
         await asyncio.sleep(SETTINGS.linger_tick_interval_seconds)
 
 
+def _tick_path(
+    chat: ChatKey, state: dict[str, Any], intents: list, now: datetime
+) -> TriggerPath | None:
+    """到期状态 → 触发路径；群聊无意图的普通 tick 直接跳过。"""
+    path = (
+        TriggerPath.IMMEDIATE_FOLLOWUP
+        if state["override_until"] and state["override_until"] <= now
+        else TriggerPath.DRIVE_TICK
+    )
+    if chat.scope is Scope.GROUP and not intents and path is TriggerPath.DRIVE_TICK:
+        return None
+    return path
+
+
 async def _drive_loop() -> None:
-    from datetime import UTC, datetime
+    from datetime import UTC
 
     from dxkuma_agent.domain import ChatKey, Scope
-    from dxkuma_agent.gating.pipeline import TriggerPath
     from dxkuma_agent.reflection.offset import decay as offset_decay
 
     assert _db is not None and _drive is not None and _service is not None
@@ -573,16 +587,8 @@ async def _drive_loop() -> None:
                     )
                     continue
                 intents = await _drive.due_intents(chat_id, now)
-                path = (
-                    TriggerPath.IMMEDIATE_FOLLOWUP
-                    if state["override_until"] and state["override_until"] <= now
-                    else TriggerPath.DRIVE_TICK
-                )
-                if (
-                    chat.scope is Scope.GROUP
-                    and not intents
-                    and path is TriggerPath.DRIVE_TICK
-                ):
+                path = _tick_path(chat, dict(state), intents, now)
+                if path is None:
                     continue
                 await _service.drive_tick(chat, actor, path, intents)
         except Exception:

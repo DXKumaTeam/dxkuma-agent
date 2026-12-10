@@ -99,8 +99,8 @@ revoke`（`entry_admin.py`）只改 `set_pull_consent(user_id, False)`，不触�
 的交互：两者原则一致——都不删长期沉淀数据，"忘记我"清的是短期 Delta 缓冲，本机制的同意状态与
 画像数据完全是另一回事，无冲突。
 
-> **2026-12-10 二轮复核**：行为在 `storage/pull.py`，但 ADR 点名的回归测试
-> `test_revoking_keeps_the_last_pull_time` 全仓不存在，见 [gaps.md](../gaps.md) 第 15 项。
+> **2026-12-10 更新**：回归测试已补于 `tests/test_pull.py`，撤销只改 `enabled`、保留
+> `last_pulled_at`。
 
 ## 更新（2026-08-21，全ADR设计合理性对抗审查）：两处论证补完/缺口
 

@@ -29,6 +29,7 @@ class RoundTransaction:
         self.max_sends = max_sends
         self._index = 0
         self._degraded = False
+        self.failed: set[str] = set()
         self.payload: CommitPayload | None = None
         self.profiles: list[dict[str, Any]] = []
 
@@ -65,6 +66,7 @@ class RoundTransaction:
     async def send_failed(self, key: str) -> None:
         await self.sent_log.release(key)
         self.round.sends -= 1
+        self.failed.add(key)
         await self.audit.write("send_failed", round_id=self.round.id, key=key)
 
     def queue_profile(self, **fields: Any) -> None:

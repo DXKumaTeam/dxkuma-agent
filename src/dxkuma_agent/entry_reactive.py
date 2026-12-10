@@ -213,6 +213,7 @@ async def _start() -> None:
         episodic=SETTINGS.episodic_collection,
         checkpoint=SETTINGS.checkpoint_collection,
         tension_half_life_seconds=SETTINGS.tension_half_life_seconds,
+        familiarity_half_life_days=SETTINGS.familiarity_half_life_days,
     )
     _memory = memory
     weights = RecallWeights(

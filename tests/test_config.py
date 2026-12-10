@@ -62,3 +62,9 @@ def test_skill_similarity_threshold_range() -> None:
     Settings(skill_similarity_threshold=0.85).validate()
     with pytest.raises(ValueError, match="SKILL_SIMILARITY"):
         Settings(skill_similarity_threshold=1.2).validate()
+
+
+def test_familiarity_half_life_positive() -> None:
+    Settings(familiarity_half_life_days=90).validate()
+    with pytest.raises(ValueError, match="FAMILIARITY_HALF_LIFE"):
+        Settings(familiarity_half_life_days=0).validate()

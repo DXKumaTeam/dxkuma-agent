@@ -8,11 +8,9 @@
 
 1. **资源态 → energy 数据源**（ADR-0005:392）——energy 的资源态输入恒零；**"资源态"具体量
    的口径**从未定义（旧规格文档缺口），需要一句定义才能建 port。
-2. **familiarity/trust/affinity 是否也该衰减**（ADR-0008:285-289）——tension 的读侧衰减
-   已于 2026-12-10 落地（`memory/relationship.py`、`SqlMemory.axes`）；其余三轴仍未裁定。
-3. **复合方程系数标定**（ADR-0005:445）——`DXKUMA_AFFECT_*` 静态 config 已就位、默认保守，
+2. **复合方程系数标定**（ADR-0005:445）——`DXKUMA_AFFECT_*` 静态 config 已就位、默认保守，
    真实数据标定本身未做，同 ADR-0011 的拍后回放流程。
-4. **真实语料检索质量趋势**（ADR-0009:457）——确定性回归样例集已建，真实语料的趋势记录仍开放。
+3. **真实语料检索质量趋势**（ADR-0009:457）——确定性回归样例集已建，真实语料的趋势记录仍开放。
 
 ## 刻意未覆盖（非缺口，等待触发）
 
@@ -31,6 +29,7 @@
 | 0009:348-360 | archive 接入召回 | 2026-12-08 节；`SqlMemory.archive_recall` |
 | 0006:356 | 技能向量查重合并 | 2026-12-09 节；`reflection/skills.py::SkillWriter`、`_skill_candidates` |
 | 0008:206-208 | tension 自然衰减读侧 | `memory/relationship.py::decayed_tension`、`SqlMemory.axes` |
+| 0008:285-289 | 三轴衰减裁定 | ADR-0008 2026-12-10 节；`decayed_familiarity`（familiarity 折，trust/affinity 不折） |
 | 0010:123-129 | 决策快照表、`/why`、`/why_query` | `ops/explain.py`、`ops/why_query.py`、`entry_commands.py` |
 | 0010:391-394 | 健康度信号层 | `ops/health.py`（`Signal`、`/diagnose`） |
 | 0010:395-399 | prompt cache 命中率遥测 | `runner/sdk_text.py::usage_split`（cache_read/cache_creation）、round 列 |

@@ -19,7 +19,9 @@ from dxkuma_agent.memory.recall import (
     visible,
 )
 from dxkuma_agent.memory.relationship import (
+    FAMILIARITY_HALF_LIFE_DAYS,
     TENSION_HALF_LIFE_SECONDS,
+    decayed_familiarity,
     decayed_tension,
 )
 from dxkuma_agent.memory.vectors import VectorStore
@@ -127,12 +129,14 @@ class SqlMemory:
         episodic: str = "episodic",
         checkpoint: str = "checkpoint",
         tension_half_life_seconds: float = TENSION_HALF_LIFE_SECONDS,
+        familiarity_half_life_days: float = FAMILIARITY_HALF_LIFE_DAYS,
     ) -> None:
         self._db = db
         self._vectors = vectors
         self._episodic = episodic
         self._checkpoint = checkpoint
         self._tension_half_life = tension_half_life_seconds
+        self._familiarity_half_life = familiarity_half_life_days
 
     async def profiles(
         self,
@@ -224,9 +228,16 @@ class SqlMemory:
                 .all()
             )
         now = datetime.now(UTC)
+        today = now.date()
         decayed: list[dict[str, Any]] = []
         for row in rows:
             item = dict(row)
+            item["familiarity"] = decayed_familiarity(
+                item["familiarity"],
+                item["last_familiarity_date"],
+                today=today,
+                half_life_days=self._familiarity_half_life,
+            )
             item["tension"] = decayed_tension(
                 item["tension"],
                 item["tension_updated_at"],

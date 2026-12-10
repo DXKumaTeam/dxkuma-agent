@@ -164,6 +164,9 @@ class Settings:
     tension_half_life_seconds: float = _float(
         "DXKUMA_TENSION_HALF_LIFE_SECONDS", 604800.0
     )
+    familiarity_half_life_days: float = _float(
+        "DXKUMA_FAMILIARITY_HALF_LIFE_DAYS", 90.0
+    )
     recall_weight_recency: float = _float("DXKUMA_RECALL_WEIGHT_RECENCY", 0.3)
     recall_weight_importance: float = _float("DXKUMA_RECALL_WEIGHT_IMPORTANCE", 0.3)
     recall_weight_relevance: float = _float("DXKUMA_RECALL_WEIGHT_RELEVANCE", 0.4)
@@ -344,6 +347,8 @@ class Settings:
             )
         if self.tension_half_life_seconds <= 0:
             raise ValueError("DXKUMA_TENSION_HALF_LIFE_SECONDS 必须为正")
+        if self.familiarity_half_life_days <= 0:
+            raise ValueError("DXKUMA_FAMILIARITY_HALF_LIFE_DAYS 必须为正")
         if not 0.0 <= self.skill_similarity_threshold <= 1.0:
             raise ValueError(
                 "DXKUMA_SKILL_SIMILARITY_THRESHOLD 须在 [0,1]："

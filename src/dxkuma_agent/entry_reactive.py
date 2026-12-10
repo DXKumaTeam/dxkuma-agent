@@ -15,7 +15,7 @@ from nonebot.adapters.onebot.v11 import Bot
 
 from dxkuma_agent.adapters.interactions import REGISTRY as INTERACTIONS
 from dxkuma_agent.adapters.interactions import to_interaction
-from dxkuma_agent.adapters.onebot11 import TAGS, OneBot11Sender
+from dxkuma_agent.adapters.onebot11 import CAPABILITIES, TAGS, OneBot11Sender
 from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
 from dxkuma_agent.config import SETTINGS
 from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
@@ -890,10 +890,12 @@ async def _on_notice(bot: Bot, event: Event) -> None:
             )
         return
     if SETTINGS.read_status and chat.scope is Scope.PRIVATE:
-        if notice in {"typing", "input_status"}:
+        if notice in {"typing", "input_status"} and CAPABILITIES.read_typing_status:
             await _service.typing_notice(actor)
             return
-        if notice in {"online", "presence", "friend_online"}:
+        if notice in {"online", "presence", "friend_online"} and (
+            CAPABILITIES.read_online_status
+        ):
             await _service.online_notice(chat)
             return
     signal = environment_signal(raw, bot.self_id)

@@ -32,6 +32,9 @@
   颗粒度先例——poke/poke_send、reaction 收发、quote、profile_like 全部独立开位），某平台缺哪项就整个
   字段在对应机制里缺席，优雅降级。
 
+> **2026-12-10 落地**：two bits 已接线——`_on_notice` 按位拦截 typing/online notice，onebot11
+> 置位为真；`test_status_notices_honor_capability_bits` 覆盖置假时全部丢弃。
+
 ## 拒绝了
 
 - **模型工具调用式 pull**（`probe_status(user_id)`）：用户明确排除——这类信号不该是智能体"主动请求"来的。

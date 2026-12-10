@@ -23,9 +23,7 @@
 9. **有副作用的工具调用可被 `task.cancel()` 中断到一半**（ADR-0019:73-75）——追踪
    issue #189。
 10. **Callback 写入与撤销的已知竞态**（ADR-0020:123-125）——记录在案、暂不修。
-11. **`read_online_status`/`read_typing_status` 能力位无人消费**（ADR-0026:31-33）——
-    字段只在 `adapters/capabilities.py` 声明，onebot11 未置位、机制未读取。
-12. **`MediaKind.file` 未决 + 三处设计空白**（ADR-0028:142-145）——声明粒度、线格式、
+11. **`MediaKind.file` 未决 + 三处设计空白**（ADR-0028:142-145）——声明粒度、线格式、
     降级责任均未定。
 
 ## 刻意未覆盖（非缺口，等待触发）
@@ -69,6 +67,7 @@
 | 0023:13 | 交互注册表取代固定 kind | `adapters/interactions.py:16-45` |
 | 0024:95 | 贴纸习得处置（issue #180） | `config.py:356-357`、`runner/sticker_learner.py:45-51` |
 | 0026:30 | 输入状态消费点 | `service.py:209-217,325-332`、`memory/snapshot.py:95` |
+| 0026:31-33 | presence 能力位接线 | `entry_reactive.py` `_on_notice` 按位拦截；`test_status_notices_honor_capability_bits` |
 | 0029:128 | `/why` 按 quote 归属渲染逐条结果 | `service.py:786-796`、`ops/explain.py:31-38` |
 | 0030:44 | 交互出口不再另开 egress registry | `executor_sdk.py:728-783` |
 | 0032:67-71 | 未接话内容过后即焚 | `service.py:805-810` ephemeral |

@@ -326,6 +326,32 @@ async def test_status_notices_are_private_only(monkeypatch) -> None:
     assert calls == [("typing", "u1"), ("online", "onebot12:private:u1")]
 
 
+async def test_status_notices_honor_capability_bits(monkeypatch) -> None:
+    calls = []
+
+    class Service:
+        sent_log = None
+        presence = None
+
+        async def typing_notice(self, user_id) -> None:
+            calls.append(("typing", user_id))
+
+        async def online_notice(self, chat) -> None:
+            calls.append(("online", str(chat)))
+
+    from dxkuma_agent.adapters.onebot11 import CAPABILITIES
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    monkeypatch.setattr(
+        "dxkuma_agent.entry_reactive.CAPABILITIES",
+        replace(CAPABILITIES, read_typing_status=False, read_online_status=False),
+    )
+    for notice in ("typing", "online"):
+        await _on_notice(FakeBot(), FakeEvent({"notice_type": notice, "user_id": "u1"}))
+    assert calls == []
+    assert CAPABILITIES.read_typing_status and CAPABILITIES.read_online_status
+
+
 async def test_setslowinterrupt_requires_group_admin(monkeypatch) -> None:
     from typing import ClassVar
 

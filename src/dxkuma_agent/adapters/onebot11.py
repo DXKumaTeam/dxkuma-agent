@@ -17,6 +17,8 @@ CAPABILITIES = CapabilitySet(
     voice=True,
     quote=True,
     profile_like=True,
+    read_online_status=True,
+    read_typing_status=True,
     file=True,
 )
 

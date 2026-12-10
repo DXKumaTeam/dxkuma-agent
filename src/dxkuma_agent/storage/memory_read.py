@@ -183,7 +183,14 @@ class SqlMemory:
                     updated_at=row.updated_at,
                 )
             )
-        out.sort(key=lambda f: (f.status != "confirmed", -f.updated_at.timestamp()))
+        out.sort(
+            key=lambda f: (
+                f.status != "confirmed",
+                -f.updated_at.timestamp(),
+                f.key,
+                f.value,
+            )
+        )
         return out
 
     async def knowledge(self, chat_id: str) -> list[RowMapping]:

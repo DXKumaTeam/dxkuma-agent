@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 
 import pytest
 
@@ -27,8 +28,49 @@ def test_rates_negative_guard() -> None:
 def test_bounded_delta_compresses_near_edge() -> None:
     assert apply_bounded_delta(0.0, 0.2) == pytest.approx(0.2)
     assert apply_bounded_delta(0.8, 0.2) == pytest.approx(0.84)
-    assert apply_bounded_delta(0.99, 0.5) == pytest.approx(0.995)
+    assert apply_bounded_delta(0.99, 0.5) == pytest.approx(1.0)
     assert apply_bounded_delta(0.5, -2) == -0.5
+
+
+def test_lock_zone_suppresses_counter_shocks() -> None:
+    # 高位遇挫不减半：0.2 压缩再乘锁定系数
+    assert apply_bounded_delta(0.8, -0.5) == pytest.approx(0.75)
+    # 低位得喜同理
+    assert apply_bounded_delta(-0.8, 0.5) == pytest.approx(-0.75)
+    # 同向冲击不受锁定影响
+    assert apply_bounded_delta(0.8, 0.5) == pytest.approx(0.9)
+
+
+def test_edge_stays_recoverable() -> None:
+    assert apply_bounded_delta(-1.0, 0.5) > -1.0
+    assert apply_bounded_delta(1.0, -0.5) < 1.0
+
+
+def test_low_valence_composite_recovery_is_monotone() -> None:
+    """锁定 + 负性偏差叠加：持续正向输入能从谷底单调爬出，不振荡越界。"""
+    st = AffectState(-0.9, 0, 0)
+    values = []
+    for _ in range(400):
+        st = update_fast(st, slow=AffectState(), valence_delta=0.05, rates=R)
+        values.append(st.valence)
+    assert all(b >= a for a, b in pairwise(values))
+    assert st.valence > 0.2
+
+
+def test_bound_state_recovers_when_slow_also_at_bound() -> None:
+    """快慢同处 -1 时不是吸收态：正向输入必须能把它拉回来。"""
+    fast, slow = AffectState(-1, 0, 0), AffectState(-1, 0, 0)
+    for _ in range(300):
+        fast = update_fast(fast, slow=slow, valence_delta=0.1, rates=R)
+        slow = update_slow_group(slow, fast=fast, k_slow=0.1)
+    assert fast.valence > -0.9
+
+
+def test_high_valence_survives_a_shock_burst() -> None:
+    st = AffectState(0.9, 0, 0)
+    for _ in range(3):
+        st = update_fast(st, slow=AffectState(0, 0, 0), valence_delta=-0.1, rates=R)
+    assert st.valence > 0.6
 
 
 def test_fast_update_decays_toward_slow() -> None:

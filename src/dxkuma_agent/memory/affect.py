@@ -1,4 +1,4 @@
-"""情感态纯函数：三轴、双层、抗溢出/抗刷/负性偏差。"""
+"""情感态纯函数：三轴、双层、抗溢出/抗刷/负性偏差/非对称锁定。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from datetime import datetime
 
 AXIS_BOUND = 1.0
+# 非对称锁定区（ADR-0005 2026-07-08）：高位抑制负向冲击、低位抑制正向冲击。
+LOCK_START = 0.7
+LOCK_FACTOR = 0.5
+# 贴边时压缩趋零，留一点底线防"快慢同处边界"变成吸收态。
+COMPRESSION_FLOOR = 0.02
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +38,9 @@ OUTCOME_DELTA = {"landed": 0.12, "fell_flat": -0.05, "annoyed": -0.15}
 def apply_bounded_delta(
     value: float, delta: float, *, bound: float = AXIS_BOUND
 ) -> float:
-    compression = max(0.0, 1.0 - abs(value) / bound)
+    compression = max(COMPRESSION_FLOOR, 1.0 - abs(value) / bound)
+    if (delta < 0 and value >= LOCK_START) or (delta > 0 and value <= -LOCK_START):
+        compression *= LOCK_FACTOR
     return max(-bound, min(bound, value + delta * compression))
 
 

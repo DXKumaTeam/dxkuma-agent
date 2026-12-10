@@ -749,6 +749,7 @@ class RoundService:
                     "recalled_ids": injected.recalled,
                     "archived_ids": injected.archived,
                 },
+                round_id=rnd.id,
             )
         if extra:
             preamble = preamble + "\n\n" + extra if preamble else extra

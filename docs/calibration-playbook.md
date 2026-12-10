@@ -35,15 +35,17 @@
 ## 4. 采集
 
 1. 选窗口：至少 14 个自然日、覆盖工作日/周末；按 chat 抽样，私聊与群聊分层，最少各 20 个活跃 chat。
-2. 导出：按 `kind` 分文件导出 JSONL（只带 id/数值/时间，不带原文）；`decision` 与 `outcome` 以
-   `round_id` 对齐，缺失 outcome 的 proceed 记"无后续"。
+2. 导出：`uv run python scripts/export_calibration.py out/ --days 14 [--chat <id>]`，从决策快照表
+   生成 `decisions.jsonl`/`outcomes.jsonl`（只带 id/数值/时间，不带原文）；`decision` 与
+   `outcome` 以 `round_id` 对齐，缺失 outcome 的 proceed 记"无后续"。未过门控的 proceed 自动
+   跳过。导出脚本退出 1 表示窗口内没有可回放样本。
 3. 同步导出当次日志的 `send_failed`/`cost_rejected` 计数与成本池用量，作为降级率/成本基线。
 4. 隐私：导出文件不过夜留在开发机之外；敏感 chat 可只保留数值列。
 
 ## 5. 回放
 
-回放工具已建：`src/dxkuma_agent/gating/replay.py` 与 `scripts/replay_calibration.py`。输入导出的
-JSONL，输出指标表与逐条差异：
+回放工具已建：`src/dxkuma_agent/gating/export.py` 从库导出，`gating/replay.py` 与
+`scripts/replay_calibration.py` 离线重算。回放输入导出的 JSONL，输出指标表与逐条差异：
 
 ```bash
 uv run python scripts/replay_calibration.py decisions.jsonl \

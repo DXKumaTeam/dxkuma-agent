@@ -52,7 +52,9 @@ class SqlDecisions:
                 )
         return decision_id
 
-    async def merge_payload(self, decision_id: str, patch: dict[str, Any]) -> None:
+    async def merge_payload(
+        self, decision_id: str, patch: dict[str, Any], *, round_id: str | None = None
+    ) -> None:
         async with self._db.session() as s:
             current = (
                 await s.execute(
@@ -61,10 +63,13 @@ class SqlDecisions:
             ).scalar_one_or_none()
             if current is None:
                 return
+            values: dict[str, Any] = {"payload": {**current, **patch}}
+            if round_id is not None:
+                values["round_id"] = round_id
             await s.execute(
                 decision_t.update()
                 .where(decision_t.c.id == decision_id)
-                .values(payload={**current, **patch})
+                .values(**values)
             )
 
     async def latest(self, chat_id: str) -> dict | None:

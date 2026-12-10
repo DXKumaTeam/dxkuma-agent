@@ -609,7 +609,7 @@ class SdkRoundExecutor:
                     + f"\n…（已截断，原文 {len(content)} 字）"
                 )
             query = str(args.get("query", "")).strip()
-            rows, vector_used = await self._skill_candidates(query)
+            rows, vector_used = await self._skill_candidates(query, str(round.chat_id))
             if not rows:
                 return ok("没有匹配的技能")
             lines = [
@@ -1607,7 +1607,9 @@ class SdkRoundExecutor:
     async def _over(self, pool: str, cap: int) -> bool:
         return cap > 0 and self._cost is not None and await self._cost.over(pool, cap)
 
-    async def _skill_candidates(self, query: str) -> tuple[list[tuple[str, str]], bool]:
+    async def _skill_candidates(
+        self, query: str, chat_id: str = ""
+    ) -> tuple[list[tuple[str, str]], bool]:
         """返回 (候选, 是否向量检索)。失败或无 query 退回字面。"""
         if not query:
             return (
@@ -1626,7 +1628,9 @@ class SdkRoundExecutor:
                 with embed_meter() as meter:
                     vector = (await self._embedder.embed([query]))[0]
                 if meter[0] and self._cost is not None:
-                    await self._cost.add("embedding", amount=0.0, tokens=meter[0])
+                    await self._cost.add(
+                        "embedding", amount=0.0, tokens=meter[0], chat_id=chat_id
+                    )
                 hits = await self._vectors.search(
                     self._cfg.skill_collection, vector, limit=self._cfg.skill_list_limit
                 )

@@ -6,15 +6,13 @@
 
 ## 仍缺
 
-1. **技能检索的向量查重合并**（ADR-0006:356 底物差异）——当前 `SkillStorage` 只有 PG
-   `ILIKE` 确定性匹配，未接 Qdrant 向量/相似度阈值，ADR 原文的查重合并语义未兑现。
+1. **资源态 → energy 数据源**（ADR-0005:392）——energy 的资源态输入恒零；**"资源态"具体量
+   的口径**从未定义（旧规格文档缺口），需要一句定义才能建 port。
 2. **familiarity/trust/affinity 是否也该衰减**（ADR-0008:285-289）——tension 的读侧衰减
    已于 2026-12-10 落地（`memory/relationship.py`、`SqlMemory.axes`）；其余三轴仍未裁定。
-3. **资源态 → energy 数据源**（ADR-0005:392）——energy 的资源态输入恒零；**"资源态"具体量
-   的口径**从未定义（旧规格文档缺口），需要一句定义才能建 port。
-4. **复合方程系数标定**（ADR-0005:445）——`DXKUMA_AFFECT_*` 静态 config 已就位、默认保守，
+3. **复合方程系数标定**（ADR-0005:445）——`DXKUMA_AFFECT_*` 静态 config 已就位、默认保守，
    真实数据标定本身未做，同 ADR-0011 的拍后回放流程。
-5. **真实语料检索质量趋势**（ADR-0009:457）——确定性回归样例集已建，真实语料的趋势记录仍开放。
+4. **真实语料检索质量趋势**（ADR-0009:457）——确定性回归样例集已建，真实语料的趋势记录仍开放。
 
 ## 刻意未覆盖（非缺口，等待触发）
 
@@ -31,6 +29,7 @@
 | 0007:43-45 | 冷启动门控收紧/自我介绍/召回解锁 | issue #112 更新节（紧随其后） |
 | 0009:297-322 | occurred_at / 相对时间 / embedding 补扫 | 2026-12-08 节；`memory/relative_time.py`、`event.occurred_at` |
 | 0009:348-360 | archive 接入召回 | 2026-12-08 节；`SqlMemory.archive_recall` |
+| 0006:356 | 技能向量查重合并 | 2026-12-09 节；`reflection/skills.py::SkillWriter`、`_skill_candidates` |
 | 0008:206-208 | tension 自然衰减读侧 | `memory/relationship.py::decayed_tension`、`SqlMemory.axes` |
 | 0010:123-129 | 决策快照表、`/why`、`/why_query` | `ops/explain.py`、`ops/why_query.py`、`entry_commands.py` |
 | 0010:391-394 | 健康度信号层 | `ops/health.py`（`Signal`、`/diagnose`） |

@@ -56,3 +56,9 @@ def test_speech_display_values() -> None:
     Settings(speech_display="strip").validate()
     with pytest.raises(ValueError, match="SPEECH_DISPLAY"):
         Settings(speech_display="voice").validate()
+
+
+def test_skill_similarity_threshold_range() -> None:
+    Settings(skill_similarity_threshold=0.85).validate()
+    with pytest.raises(ValueError, match="SKILL_SIMILARITY"):
+        Settings(skill_similarity_threshold=1.2).validate()

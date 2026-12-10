@@ -344,6 +344,11 @@ class Settings:
             )
         if self.tension_half_life_seconds <= 0:
             raise ValueError("DXKUMA_TENSION_HALF_LIFE_SECONDS 必须为正")
+        if not 0.0 <= self.skill_similarity_threshold <= 1.0:
+            raise ValueError(
+                "DXKUMA_SKILL_SIMILARITY_THRESHOLD 须在 [0,1]："
+                f"{self.skill_similarity_threshold}"
+            )
         if self.environment == "prod":
             if not self.pg_dsn.startswith("postgresql"):
                 raise ValueError("prod 环境的 DXKUMA_PG_DSN 必须是 PostgreSQL")

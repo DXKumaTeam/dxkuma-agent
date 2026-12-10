@@ -355,7 +355,8 @@ Knowledge 一侧升级为同轮 LLM 差异化融合，继续停留在"新内容�
   否则维持 light context。
 - **底物差异**：技能检索用 PG `ILIKE` 的确定性匹配，尚未实现 ADR 原文的 Qdrant 向量查重合并。
 
-> **2026-12-10 复核**：仍缺，见 [gaps.md](../gaps.md)。
+> **2026-12-10 复核**：已由紧邻的 2026-12-09 节落地（`reflection/skills.py`、`_skill_candidates`
+> 向量检索与 ILIKE 回退），见 [gaps.md](../gaps.md)。
 
 ## 落点
 

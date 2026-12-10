@@ -26,6 +26,8 @@ from dxkuma_agent.memory.sweep import sweep_embeddings
 from dxkuma_agent.memory.vectors import QdrantStore, SqliteVecStore
 from dxkuma_agent.ops.health import collect as collect_health
 from dxkuma_agent.ops.health_digest import digest as build_health_digest
+from dxkuma_agent.presence.resource import HostResourceProbe, ResourceProbe
+from dxkuma_agent.presence.resource import energy_delta as resource_energy_delta
 from dxkuma_agent.presence.unanswered import crossed
 from dxkuma_agent.reflection.offset import on_outcome
 from dxkuma_agent.runner.callback_scan import scan as scan_callbacks
@@ -109,6 +111,7 @@ _audit: SqlAudit | None = None
 _bot_streak: dict[str, int] = {}
 _ambient: SqlAmbient | None = None
 _affect: SqlAffect | None = None
+_resource: ResourceProbe | None = None
 _chat_settings: SqlChatSettings | None = None
 _tool_registry: ToolRegistry | None = None
 _executor: SdkRoundExecutor | None = None
@@ -202,6 +205,11 @@ async def _start() -> None:
     _audit = audit
     _ambient = SqlAmbient(_db)
     _affect = SqlAffect(_db, params=SETTINGS.affect)
+    _resource = (
+        HostResourceProbe(interval_seconds=SETTINGS.resource_interval_seconds)
+        if SETTINGS.resource_probe
+        else None
+    )
     _guardians = SqlGuardians(_db)
     await _guardians.seed(SETTINGS.admin_ids.split(","))
     _trial = SqlTrialWhitelist(_db)
@@ -786,6 +794,19 @@ async def _ambient_beat(chat_id: str) -> None:
         limit=SETTINGS.ambient_limit,
     )
     await _affect.apply_ambient(chat_id, delta=nudge)
+    if _resource is not None:
+        try:
+            sample = await _resource.sample()
+        except Exception:
+            sample = None
+        if sample is not None:
+            delta = resource_energy_delta(
+                sample,
+                baseline=SETTINGS.resource_energy_baseline,
+                scale=SETTINGS.resource_energy_scale,
+            )
+            if delta:
+                await _affect.apply_ambient(chat_id, delta=delta)
 
 
 def _note_source(chat_id: str, is_bot: bool) -> bool:

@@ -6,11 +6,9 @@
 
 ## 仍缺
 
-1. **资源态 → energy 数据源**（ADR-0005:392）——energy 的资源态输入恒零；**"资源态"具体量
-   的口径**从未定义（旧规格文档缺口），需要一句定义才能建 port。
-2. **复合方程系数标定**（ADR-0005:445）——`DXKUMA_AFFECT_*` 静态 config 已就位、默认保守，
+1. **复合方程系数标定**（ADR-0005:445）——`DXKUMA_AFFECT_*` 静态 config 已就位、默认保守，
    真实数据标定本身未做，同 ADR-0011 的拍后回放流程。
-3. **真实语料检索质量趋势**（ADR-0009:457）——确定性回归样例集已建，真实语料的趋势记录仍开放。
+2. **真实语料检索质量趋势**（ADR-0009:457）——确定性回归样例集已建，真实语料的趋势记录仍开放。
 
 ## 刻意未覆盖（非缺口，等待触发）
 
@@ -28,6 +26,7 @@
 | 0009:297-322 | occurred_at / 相对时间 / embedding 补扫 | 2026-12-08 节；`memory/relative_time.py`、`event.occurred_at` |
 | 0009:348-360 | archive 接入召回 | 2026-12-08 节；`SqlMemory.archive_recall` |
 | 0009:366-375 | tentative→confirmed 晋升通道 | 2026-12-08 节；`write_commit` 的 `promotion_count`/`auto_promoted` |
+| 0005:390-398 | 资源态口径与 energy 数据源 | ADR-0005 2026-12-10 节；`presence/resource.py`、ambient beat 接线 |
 | 0006:356 | 技能向量查重合并 | 2026-12-09 节；`reflection/skills.py::SkillWriter`、`_skill_candidates` |
 | 0008:206-208 | tension 自然衰减读侧 | `memory/relationship.py::decayed_tension`、`SqlMemory.axes` |
 | 0008:285-289 | 三轴衰减裁定 | ADR-0008 2026-12-10 节；`decayed_familiarity`（familiarity 折，trust/affinity 不折） |

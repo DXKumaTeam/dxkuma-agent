@@ -204,6 +204,10 @@ class Settings:
         )
     )
     speech_display: str = os.environ.get("DXKUMA_SPEECH_DISPLAY", "raw")
+    resource_probe: bool = os.environ.get("DXKUMA_RESOURCE_PROBE", "1") != "0"
+    resource_energy_baseline: float = _float("DXKUMA_RESOURCE_ENERGY_BASELINE", 0.5)
+    resource_energy_scale: float = _float("DXKUMA_RESOURCE_ENERGY_SCALE", 0.2)
+    resource_interval_seconds: float = _float("DXKUMA_RESOURCE_INTERVAL_SECONDS", 30.0)
     tension_half_life_seconds: float = _float(
         "DXKUMA_TENSION_HALF_LIFE_SECONDS", TENSION_HALF_LIFE_SECONDS
     )
@@ -393,6 +397,12 @@ class Settings:
             raise ValueError("DXKUMA_TENSION_HALF_LIFE_SECONDS 必须为正")
         if self.familiarity_half_life_days <= 0:
             raise ValueError("DXKUMA_FAMILIARITY_HALF_LIFE_DAYS 必须为正")
+        if not 0.0 <= self.resource_energy_baseline <= 1.0:
+            raise ValueError("DXKUMA_RESOURCE_ENERGY_BASELINE 须在 [0,1]")
+        if self.resource_energy_scale < 0:
+            raise ValueError("DXKUMA_RESOURCE_ENERGY_SCALE 不能为负")
+        if self.resource_interval_seconds <= 0:
+            raise ValueError("DXKUMA_RESOURCE_INTERVAL_SECONDS 必须为正")
         if not 0.0 <= self.skill_similarity_threshold <= 1.0:
             raise ValueError(
                 "DXKUMA_SKILL_SIMILARITY_THRESHOLD 须在 [0,1]："

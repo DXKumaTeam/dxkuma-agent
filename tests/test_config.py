@@ -68,3 +68,13 @@ def test_familiarity_half_life_positive() -> None:
     Settings(familiarity_half_life_days=90).validate()
     with pytest.raises(ValueError, match="FAMILIARITY_HALF_LIFE"):
         Settings(familiarity_half_life_days=0).validate()
+
+
+def test_resource_energy_bounds() -> None:
+    Settings().validate()
+    with pytest.raises(ValueError, match="RESOURCE_ENERGY_BASELINE"):
+        Settings(resource_energy_baseline=1.2).validate()
+    with pytest.raises(ValueError, match="RESOURCE_ENERGY_SCALE"):
+        Settings(resource_energy_scale=-1).validate()
+    with pytest.raises(ValueError, match="RESOURCE_INTERVAL"):
+        Settings(resource_interval_seconds=0).validate()

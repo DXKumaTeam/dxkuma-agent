@@ -14,6 +14,7 @@ from dxkuma_agent.memory.sent_log import InMemorySentLog
 from dxkuma_agent.ops.audit import MemoryAudit
 from dxkuma_agent.runner import executor_sdk
 from dxkuma_agent.runner.executor_sdk import ExecutorConfig, SdkRoundExecutor
+from dxkuma_agent.runner.speech import SpeechFormatter
 from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.storage.decision import SqlDecisions
@@ -164,6 +165,48 @@ async def test_reply_drops_foreign_quote(
     assert not result.get("is_error")
     # 不属于本会话的引用丢掉裸发；属于的保留（ADR-0012）。
     assert sender.sent == [("在呢", None), ("好", "m1")]
+
+
+async def test_speech_display_strip_formats_reply(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = capture_tools(monkeypatch)
+    sender = RecordingSender()
+    executor = SdkRoundExecutor(
+        lambda _t: sender,
+        config=ExecutorConfig(
+            cc_bin="claude",
+            model=None,
+            wall_seconds=5,
+            max_turns=2,
+            speech=SpeechFormatter([["mai", "mai1"]]),
+            speech_display="strip",
+        ),
+    )
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    e = InboundEvent(
+        message_id="m1", chat=CHAT, sender_id="u1", sender_name="u", text="hi"
+    )
+    await executor.execute(r, [e], tx, unlock=0.0)
+    result = await captured["tools"]["reply"].handler({"text": "【想】mai~（歪头）"})
+    assert not result.get("is_error")
+    # strip 只剔括号语义，不改发音写法。
+    assert sender.sent == [("mai~", None)]
+
+
+def test_bad_speech_display_rejected() -> None:
+    with pytest.raises(ValueError, match="SPEECH_DISPLAY"):
+        SdkRoundExecutor(
+            lambda _t: FakeSender(),
+            config=ExecutorConfig(
+                cc_bin="claude",
+                model=None,
+                wall_seconds=5,
+                max_turns=2,
+                speech_display="voice",
+            ),
+        )
 
 
 async def test_layer2_denial_marks_braked(

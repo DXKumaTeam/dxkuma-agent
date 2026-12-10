@@ -49,3 +49,10 @@ def test_workspace_root_required_when_isolated() -> None:
     with pytest.raises(ValueError, match="WORKSPACE"):
         Settings(workspace_isolation=True, workspace_root=" ").validate()
     Settings(workspace_isolation=False, workspace_root=" ").validate()
+
+
+def test_speech_display_values() -> None:
+    Settings(speech_display="raw").validate()
+    Settings(speech_display="strip").validate()
+    with pytest.raises(ValueError, match="SPEECH_DISPLAY"):
+        Settings(speech_display="voice").validate()

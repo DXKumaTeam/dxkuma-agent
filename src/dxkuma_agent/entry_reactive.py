@@ -323,6 +323,7 @@ async def _start() -> None:
                 if item.get("model")
             ],
             speech=speech,
+            speech_display=SETTINGS.speech_display,
             tts_cap=SETTINGS.cost_cap_tts,
             embedding_cap=SETTINGS.cost_cap_embedding,
             multimodal_cap=SETTINGS.cost_cap_multimodal,

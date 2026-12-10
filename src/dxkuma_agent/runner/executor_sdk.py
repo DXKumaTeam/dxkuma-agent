@@ -121,6 +121,7 @@ class ExecutorConfig:
     delegate_preemptible: bool = True
     tags: Any = None
     speech: SpeechFormatter | None = None
+    speech_display: str = "raw"
 
 
 class SdkRoundExecutor:
@@ -167,6 +168,10 @@ class SdkRoundExecutor:
         self._tts = tts
         self._media_kinds = config.media_kinds or set()
         self._speech = config.speech or SpeechFormatter()
+        if config.speech_display not in {"raw", "strip"}:
+            raise ValueError(
+                f"DXKUMA_SPEECH_DISPLAY 须是 raw/strip：{config.speech_display}"
+            )
         self._audit = audit
         kinds = config.fallback_media_kinds or set()
         self._fallbacks = config.fallback_chain or (
@@ -331,6 +336,8 @@ class SdkRoundExecutor:
             text = str(args.get("text", "")).strip()
             if not text:
                 return fail("text 为空")
+            if self._cfg.speech_display == "strip":
+                text = self._speech.render_display(text)
             quote = args.get("quote_message_id")
             quote_id = str(quote).strip() if quote else None
             if quote_id and not await target_ok(
@@ -445,6 +452,8 @@ class SdkRoundExecutor:
             text = str(args.get("text", "")).strip()
             if not handle or not text:
                 return fail("handle / text 为空")
+            if self._cfg.speech_display == "strip":
+                text = self._speech.render_display(text)
             rec = await owned(handle)
             if rec is None or rec.message_id is None:
                 return fail("handle 不属于本会话或尚未发出")

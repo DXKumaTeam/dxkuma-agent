@@ -39,6 +39,25 @@ def test_only_markers_fall_back_to_original() -> None:
     assert SpeechFormatter().render("（）【】") == "（）【】"
 
 
-def test_plain_text_untouched_and_malformed_pairs_skipped() -> None:
-    f = SpeechFormatter([["a"], ["", "x"], ["滴蜡熊", "迪拉熊"]])
-    assert f.render("滴蜡熊来了  a b") == "迪拉熊来了 a b"
+def test_plain_text_spacing_collapsed_and_fixes_applied() -> None:
+    assert SpeechFormatter(FIXES).render("滴蜡熊来了  哈") == "迪拉熊来了 哈"
+
+
+def test_display_strips_marks_but_keeps_pronunciation() -> None:
+    f = SpeechFormatter(FIXES)
+    assert f.render_display("【好难】这个本熊不懂mai~（歪头）") == "这个本熊不懂mai~"
+    assert f.render_display("【在吗") == "在吗"
+    assert f.render_display("（）【】") == "（）【】"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [["a"]],
+        [["", "x"]],
+        [["ok", "x"], ["a", "b", "c"]],
+    ],
+)
+def test_malformed_pairs_fail_fast(bad: list[list[str]]) -> None:
+    with pytest.raises(ValueError, match="SPEECH_FIXES"):
+        SpeechFormatter(bad)  # type: ignore[arg-type]

@@ -160,6 +160,7 @@ class Settings:
             "DXKUMA_SPEECH_FIXES", [["滴蜡熊", "迪拉熊"], ["mai", "mai1"]]
         )
     )
+    speech_display: str = os.environ.get("DXKUMA_SPEECH_DISPLAY", "raw")
     recall_weight_recency: float = _float("DXKUMA_RECALL_WEIGHT_RECENCY", 0.3)
     recall_weight_importance: float = _float("DXKUMA_RECALL_WEIGHT_IMPORTANCE", 0.3)
     recall_weight_relevance: float = _float("DXKUMA_RECALL_WEIGHT_RELEVANCE", 0.4)
@@ -334,6 +335,10 @@ class Settings:
             )
         if self.health_digest_interval_seconds <= 0:
             raise ValueError("DXKUMA_HEALTH_DIGEST_INTERVAL_SECONDS 必须为正")
+        if self.speech_display not in {"raw", "strip"}:
+            raise ValueError(
+                f"DXKUMA_SPEECH_DISPLAY 只能是 raw/strip：{self.speech_display}"
+            )
         if self.environment == "prod":
             if not self.pg_dsn.startswith("postgresql"):
                 raise ValueError("prod 环境的 DXKUMA_PG_DSN 必须是 PostgreSQL")

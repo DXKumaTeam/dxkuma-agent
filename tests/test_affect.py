@@ -3,6 +3,7 @@ from itertools import pairwise
 
 import pytest
 
+from dxkuma_agent.config import affect_params_from_env
 from dxkuma_agent.memory.affect import (
     AffectParams,
     AffectState,
@@ -29,6 +30,7 @@ def test_rates_negative_guard() -> None:
 def test_params_defaults_match_conservative_constants() -> None:
     p = AffectParams()
     assert (p.lock_start, p.lock_factor, p.compression_floor) == (0.7, 0.5, 0.02)
+    assert p.slow_rate == 0.02
     assert p.outcome_delta["landed"] == 0.12
 
 
@@ -47,9 +49,10 @@ def test_params_from_env_partial_merge(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DXKUMA_AFFECT_COMPRESSION_FLOOR", "0.1")
     monkeypatch.setenv("DXKUMA_AFFECT_RATES", '{"k_energy": 0.4}')
     monkeypatch.setenv("DXKUMA_AFFECT_OUTCOME_DELTA", '{"landed": 0.2}')
-    p = AffectParams.from_env()
+    monkeypatch.setenv("DXKUMA_AFFECT_SLOW_RATE", "0.05")
+    p = affect_params_from_env()
     assert p.lock_start == 0.5 and p.lock_factor == 0.25
-    assert p.compression_floor == 0.1
+    assert p.compression_floor == 0.1 and p.slow_rate == 0.05
     assert p.rates.k_energy == 0.4 and p.rates.k_dominance == 0.1
     assert p.outcome_delta["landed"] == 0.2 and p.outcome_delta["annoyed"] == -0.15
     # 阈值随 config 走：默认参数下 0.6 未进锁定区，改成 0.5 后进。
@@ -62,7 +65,7 @@ def test_params_from_env_rejects_unknown_rate_key(
 ) -> None:
     monkeypatch.setenv("DXKUMA_AFFECT_RATES", '{"k_bogus": 1}')
     with pytest.raises(ValueError, match="k_bogus"):
-        AffectParams.from_env()
+        affect_params_from_env()
 
 
 def test_outcome_delta_follows_params() -> None:

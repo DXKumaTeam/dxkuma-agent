@@ -201,7 +201,7 @@ async def _start() -> None:
     audit = SqlAudit(_db)
     _audit = audit
     _ambient = SqlAmbient(_db)
-    _affect = SqlAffect(_db)
+    _affect = SqlAffect(_db, params=SETTINGS.affect)
     _guardians = SqlGuardians(_db)
     await _guardians.seed(SETTINGS.admin_ids.split(","))
     _trial = SqlTrialWhitelist(_db)
@@ -378,7 +378,7 @@ async def _start() -> None:
         vectors=_vectors,
         db=_db,
         presence=SqlPresence(_db),
-        affect=SqlAffect(_db),
+        affect=SqlAffect(_db, params=SETTINGS.affect),
         memory=memory,
         schedule=_schedule,
         decisions=_decisions,
@@ -481,7 +481,7 @@ async def _escalation_loop() -> None:
 
     assert _db is not None
     presence = SqlPresence(_db)
-    affect = SqlAffect(_db)
+    affect = SqlAffect(_db, params=SETTINGS.affect)
     while True:
         try:
             now = datetime.now(UTC)
@@ -516,7 +516,7 @@ async def _drive_loop() -> None:
     from dxkuma_agent.reflection.offset import decay as offset_decay
 
     assert _db is not None and _drive is not None and _service is not None
-    affect = SqlAffect(_db)
+    affect = SqlAffect(_db, params=SETTINGS.affect)
     while True:
         try:
             now = datetime.now(UTC)

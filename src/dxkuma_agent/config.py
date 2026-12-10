@@ -7,7 +7,50 @@ import os
 from dataclasses import dataclass, field
 from typing import Any
 
-from dxkuma_agent.memory.affect import AffectParams
+from dxkuma_agent.memory.affect import (
+    COMPRESSION_FLOOR,
+    LOCK_FACTOR,
+    LOCK_START,
+    OUTCOME_DELTA,
+    AffectParams,
+    FastRates,
+)
+from dxkuma_agent.memory.relationship import (
+    FAMILIARITY_HALF_LIFE_DAYS,
+    TENSION_HALF_LIFE_SECONDS,
+)
+from dxkuma_agent.runner.speech import DISPLAY_MODES
+
+_AFFECT_RATE_KEYS = (
+    "k_valence_positive",
+    "k_valence_negative",
+    "k_energy",
+    "k_dominance",
+)
+
+
+def affect_params_from_env() -> AffectParams:
+    """情感方程系数（ADR-0011 静态 config）；缺省即保守默认。"""
+    rates = FastRates()
+    raw = os.environ.get("DXKUMA_AFFECT_RATES")
+    if raw:
+        data = json.loads(raw)
+        unknown = set(data) - set(_AFFECT_RATE_KEYS)
+        if unknown:
+            raise ValueError(f"DXKUMA_AFFECT_RATES 含未知键：{sorted(unknown)}")
+        rates = FastRates(**{k: float(v) for k, v in data.items()})
+    delta = dict(OUTCOME_DELTA)
+    raw = os.environ.get("DXKUMA_AFFECT_OUTCOME_DELTA")
+    if raw:
+        delta.update({str(k): float(v) for k, v in json.loads(raw).items()})
+    return AffectParams(
+        lock_start=_float("DXKUMA_AFFECT_LOCK_START", LOCK_START),
+        lock_factor=_float("DXKUMA_AFFECT_LOCK_FACTOR", LOCK_FACTOR),
+        compression_floor=_float("DXKUMA_AFFECT_COMPRESSION_FLOOR", COMPRESSION_FLOOR),
+        slow_rate=_float("DXKUMA_AFFECT_SLOW_RATE", 0.02),
+        rates=rates,
+        outcome_delta=delta,
+    )
 
 
 def _int(name: str, default: int) -> int:
@@ -93,7 +136,7 @@ class Settings:
     )
     brake_layer1: int = _int("DXKUMA_BRAKE_LAYER1", 6)
     brake_layer2: int = _int("DXKUMA_BRAKE_LAYER2", 10)
-    affect: AffectParams = field(default_factory=AffectParams.from_env)
+    affect: AffectParams = field(default_factory=affect_params_from_env)
     loop_breaker_threshold: int = _int("DXKUMA_LOOP_BREAKER_THRESHOLD", 5)
     max_turns_safety: int = _int("DXKUMA_MAX_TURNS_SAFETY", 50)
     debounce_seconds: float = _float("DXKUMA_DEBOUNCE_SECONDS", 0.8)
@@ -162,10 +205,10 @@ class Settings:
     )
     speech_display: str = os.environ.get("DXKUMA_SPEECH_DISPLAY", "raw")
     tension_half_life_seconds: float = _float(
-        "DXKUMA_TENSION_HALF_LIFE_SECONDS", 604800.0
+        "DXKUMA_TENSION_HALF_LIFE_SECONDS", TENSION_HALF_LIFE_SECONDS
     )
     familiarity_half_life_days: float = _float(
-        "DXKUMA_FAMILIARITY_HALF_LIFE_DAYS", 90.0
+        "DXKUMA_FAMILIARITY_HALF_LIFE_DAYS", FAMILIARITY_HALF_LIFE_DAYS
     )
     recall_weight_recency: float = _float("DXKUMA_RECALL_WEIGHT_RECENCY", 0.3)
     recall_weight_importance: float = _float("DXKUMA_RECALL_WEIGHT_IMPORTANCE", 0.3)
@@ -341,9 +384,10 @@ class Settings:
             )
         if self.health_digest_interval_seconds <= 0:
             raise ValueError("DXKUMA_HEALTH_DIGEST_INTERVAL_SECONDS 必须为正")
-        if self.speech_display not in {"raw", "strip"}:
+        if self.speech_display not in DISPLAY_MODES:
             raise ValueError(
-                f"DXKUMA_SPEECH_DISPLAY 只能是 raw/strip：{self.speech_display}"
+                f"DXKUMA_SPEECH_DISPLAY 只能是 {'/'.join(sorted(DISPLAY_MODES))}："
+                f"{self.speech_display}"
             )
         if self.tension_half_life_seconds <= 0:
             raise ValueError("DXKUMA_TENSION_HALF_LIFE_SECONDS 必须为正")

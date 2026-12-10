@@ -10,6 +10,7 @@ import json
 from dataclasses import dataclass
 from typing import Protocol
 
+from dxkuma_agent.coerce import as_bool
 from dxkuma_agent.ops.audit import AuditSink
 from dxkuma_agent.reflection.parse import strip_fence
 from dxkuma_agent.reflection.prompt import judge_prompt
@@ -41,10 +42,7 @@ class _Result:
 
 
 def _as_flag(value: object) -> bool:
-    """容忍模型把布尔写成字符串（"false" 不能被 bool() 当成真）。"""
-    if isinstance(value, str):
-        return value.strip().lower() not in {"", "false", "0", "no", "null"}
-    return bool(value)
+    return as_bool(value, unknown=True)
 
 
 class DriftGuard:

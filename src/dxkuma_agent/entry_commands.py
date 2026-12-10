@@ -415,7 +415,7 @@ async def _on_why_query(bot: Bot, event: Event) -> None:
         except ValueError:
             mood = None
     if mood is None and er._db is not None:
-        state = await SqlAffect(er._db).effective_fast(
+        state = await SqlAffect(er._db, params=er.SETTINGS.affect).effective_fast(
             str(inbound.chat),
             start_hour=er.SETTINGS.circadian_start_hour,
             end_hour=er.SETTINGS.circadian_end_hour,

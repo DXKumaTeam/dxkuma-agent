@@ -30,14 +30,14 @@ from dxkuma_agent.memory.media import route
 from dxkuma_agent.memory.recall import RecallWeights
 from dxkuma_agent.memory.trigger import sanitize_query
 from dxkuma_agent.memory.vectors import VectorStore
-from dxkuma_agent.memory.write import resolve_subject
+from dxkuma_agent.memory.write import normalize_subject, resolve_subject
 from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.reflection.drift import DriftCandidate, DriftGuard
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.interactions import target_ok
 from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_split
 from dxkuma_agent.runner.self_control import RateBudget
-from dxkuma_agent.runner.speech import SpeechFormatter
+from dxkuma_agent.runner.speech import DISPLAY_MODES, SpeechFormatter
 from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.runner.workspace import ensure as ensure_workspace
@@ -168,9 +168,10 @@ class SdkRoundExecutor:
         self._tts = tts
         self._media_kinds = config.media_kinds or set()
         self._speech = config.speech or SpeechFormatter()
-        if config.speech_display not in {"raw", "strip"}:
+        if config.speech_display not in DISPLAY_MODES:
             raise ValueError(
-                f"DXKUMA_SPEECH_DISPLAY 须是 raw/strip：{config.speech_display}"
+                f"DXKUMA_SPEECH_DISPLAY 须是 {'/'.join(sorted(DISPLAY_MODES))}："
+                f"{config.speech_display}"
             )
         self._audit = audit
         kinds = config.fallback_media_kinds or set()
@@ -198,15 +199,8 @@ class SdkRoundExecutor:
         )
 
     @staticmethod
-    def _subject(value: str | None) -> str | None:
-        try:
-            return resolve_subject(value or "")
-        except ValueError:
-            return None
-
-    @classmethod
     async def _audit_anaphora(
-        cls, tx: RoundTransaction, round: Round, payload: CommitPayload
+        tx: RoundTransaction, round: Round, payload: CommitPayload
     ) -> None:
         """记录本轮靠代词推断落库的主体，供 /audit 观测（ADR-0016 #187）。
 
@@ -215,12 +209,12 @@ class SdkRoundExecutor:
         """
         inferred: list[str] = []
         for f in payload.facts:
-            resolved = cls._subject(f.resolved_subject)
-            if resolved and cls._subject(f.user_id) is None:
+            resolved = normalize_subject(f.resolved_subject)
+            if resolved and normalize_subject(f.user_id) is None:
                 inferred.append(f"fact:{resolved}")
         for e in payload.events:
-            resolved = cls._subject(e.resolved_subject)
-            participants = {cls._subject(p) for p in e.participants}
+            resolved = normalize_subject(e.resolved_subject)
+            participants = {normalize_subject(p) for p in e.participants}
             if resolved and resolved not in participants:
                 inferred.append(f"event:{resolved}")
         for r in payload.relations:
@@ -228,8 +222,8 @@ class SdkRoundExecutor:
                 (r.user_a_id, r.resolved_subject_a),
                 (r.user_b_id, r.resolved_subject_b),
             ):
-                norm = cls._subject(resolved)
-                if norm and cls._subject(structural) is None:
+                norm = normalize_subject(resolved)
+                if norm and normalize_subject(structural) is None:
                     inferred.append(f"relation:{norm}")
         if inferred:
             await tx.audit.write(
@@ -239,6 +233,11 @@ class SdkRoundExecutor:
                 count=len(inferred),
                 samples=inferred[:5],
             )
+
+    def _display_text(self, text: str) -> str:
+        if self._cfg.speech_display == "strip":
+            return self._speech.render_display(text)
+        return text
 
     async def _screen_knowledge(
         self,
@@ -336,8 +335,7 @@ class SdkRoundExecutor:
             text = str(args.get("text", "")).strip()
             if not text:
                 return fail("text 为空")
-            if self._cfg.speech_display == "strip":
-                text = self._speech.render_display(text)
+            text = self._display_text(text)
             quote = args.get("quote_message_id")
             quote_id = str(quote).strip() if quote else None
             if quote_id and not await target_ok(
@@ -452,8 +450,7 @@ class SdkRoundExecutor:
             text = str(args.get("text", "")).strip()
             if not handle or not text:
                 return fail("handle / text 为空")
-            if self._cfg.speech_display == "strip":
-                text = self._speech.render_display(text)
+            text = self._display_text(text)
             rec = await owned(handle)
             if rec is None or rec.message_id is None:
                 return fail("handle 不属于本会话或尚未发出")

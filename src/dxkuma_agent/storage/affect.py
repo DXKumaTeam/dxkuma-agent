@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import replace
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -12,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.affect import (
+    DEFAULT_PARAMS,
     AffectParams,
     AffectState,
     FastRates,
@@ -21,6 +21,7 @@ from dxkuma_agent.memory.affect import (
     update_fast,
     update_slow_group,
     update_slow_user,
+    with_rates,
 )
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import affect_fast as fast_t
@@ -46,9 +47,9 @@ async def _scope(
 
 
 class SqlAffect:
-    def __init__(self, db: Database, *, params: AffectParams | None = None) -> None:
+    def __init__(self, db: Database, *, params: AffectParams = DEFAULT_PARAMS) -> None:
         self._db = db
-        self._params = params or AffectParams.from_env()
+        self._params = params
 
     async def _fast(
         self, s, chat_id: str
@@ -146,15 +147,13 @@ class SqlAffect:
         repeat_factor: float = 0.3,
         polarity_scale: float = 0.3,
         rates: FastRates | None = None,
-        params: AffectParams | None = None,
-        slow_rate: float = 0.02,
+        slow_rate: float | None = None,
         now: datetime | None = None,
         session: AsyncSession | None = None,
     ) -> AffectState:
         now = now or datetime.now(UTC)
-        params = params or self._params
-        if rates is not None:
-            params = replace(params, rates=rates)
+        params = with_rates(self._params, rates)
+        rate = slow_rate if slow_rate is not None else params.slow_rate
         async with _scope(self._db, session) as s:
             fast, last_label, last_time = await self._fast(s, chat_id)
             repeat = is_repeat(
@@ -178,7 +177,6 @@ class SqlAffect:
                 slow=slow,
                 valence_delta=delta,
                 energy_delta=delta,
-                rates=rates,
                 params=params,
             )
             await self._write_fast(s, chat_id, updated, label)
@@ -187,7 +185,7 @@ class SqlAffect:
                     s,
                     "group",
                     chat_id,
-                    update_slow_group(slow, fast=updated, k_slow=slow_rate),
+                    update_slow_group(slow, fast=updated, params=params, k_slow=rate),
                 )
                 if speaker_id:
                     personal = await self._slow(s, "user", speaker_id)
@@ -199,7 +197,7 @@ class SqlAffect:
                             personal,
                             valence_delta=delta,
                             energy_delta=delta,
-                            k_slow=slow_rate,
+                            k_slow=rate,
                             params=params,
                         ),
                     )
@@ -212,7 +210,7 @@ class SqlAffect:
                         await self._slow(s, "user", speaker_id or chat_id),
                         valence_delta=delta,
                         energy_delta=delta,
-                        k_slow=slow_rate,
+                        k_slow=rate,
                         params=params,
                     ),
                 )
@@ -225,11 +223,8 @@ class SqlAffect:
         dv: float,
         de: float,
         rates: FastRates | None = None,
-        params: AffectParams | None = None,
     ) -> None:
-        params = params or self._params
-        if rates is not None:
-            params = replace(params, rates=rates)
+        params = with_rates(self._params, rates)
         async with self._db.session() as s:
             fast, _, _ = await self._fast(s, chat_id)
             is_group = ChatKey.is_group(chat_id)

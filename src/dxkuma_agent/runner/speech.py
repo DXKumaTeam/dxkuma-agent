@@ -16,6 +16,8 @@ _ACTION = re.compile(r"（[^（）]*）")
 _MARKER = re.compile(r"[【】（）]")
 _SPACES = re.compile(r"[ \t]{2,}")
 
+DISPLAY_MODES = frozenset({"raw", "strip"})
+
 
 def _unspoken(text: str) -> str:
     inner = _INNER.sub("", text)

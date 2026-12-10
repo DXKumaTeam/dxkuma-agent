@@ -212,7 +212,9 @@ class SqlMemory:
             )
         return list(rows)
 
-    async def axes(self, user_ids: list[str]) -> list[dict[str, Any]]:
+    async def axes(
+        self, user_ids: list[str], *, now: datetime | None = None
+    ) -> list[dict[str, Any]]:
         if not user_ids:
             return []
         async with self._db.session() as s:
@@ -227,7 +229,7 @@ class SqlMemory:
                 .mappings()
                 .all()
             )
-        now = datetime.now(UTC)
+        now = now or datetime.now(UTC)
         today = now.date()
         decayed: list[dict[str, Any]] = []
         for row in rows:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import os
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
@@ -37,22 +35,15 @@ class FastRates:
 
 OUTCOME_DELTA = {"landed": 0.12, "fell_flat": -0.05, "annoyed": -0.15}
 
-_RATE_KEYS = ("k_valence_positive", "k_valence_negative", "k_energy", "k_dominance")
-_RATES_ENV = "DXKUMA_AFFECT_RATES"
-_DELTA_ENV = "DXKUMA_AFFECT_OUTCOME_DELTA"
-
-
-def _env_float(name: str, default: float) -> float:
-    return float(os.environ.get(name, default))
-
 
 @dataclass(frozen=True, slots=True)
 class AffectParams:
-    """方程系数（静态 config，ADR-0011）；默认保守，标定后由 env 覆盖。"""
+    """方程系数（静态 config，ADR-0011）；默认保守，env 解析在 config.py。"""
 
     lock_start: float = LOCK_START
     lock_factor: float = LOCK_FACTOR
     compression_floor: float = COMPRESSION_FLOOR
+    slow_rate: float = 0.02
     rates: FastRates = field(default_factory=FastRates)
     outcome_delta: dict[str, float] = field(default_factory=lambda: dict(OUTCOME_DELTA))
 
@@ -63,34 +54,15 @@ class AffectParams:
             raise ValueError("DXKUMA_AFFECT_LOCK_FACTOR 须在 [0,1]")
         if not 0.0 <= self.compression_floor <= 1.0:
             raise ValueError("DXKUMA_AFFECT_COMPRESSION_FLOOR 须在 [0,1]")
-
-    @classmethod
-    def from_env(cls) -> AffectParams:
-        """读静态 config；env 缺省即保守默认。"""
-        rates = FastRates()
-        raw = os.environ.get(_RATES_ENV)
-        if raw:
-            data = json.loads(raw)
-            unknown = set(data) - set(_RATE_KEYS)
-            if unknown:
-                raise ValueError(f"{_RATES_ENV} 含未知键：{sorted(unknown)}")
-            rates = FastRates(**{k: float(v) for k, v in data.items()})
-        delta = dict(OUTCOME_DELTA)
-        raw = os.environ.get(_DELTA_ENV)
-        if raw:
-            delta.update({str(k): float(v) for k, v in json.loads(raw).items()})
-        return cls(
-            lock_start=_env_float("DXKUMA_AFFECT_LOCK_START", LOCK_START),
-            lock_factor=_env_float("DXKUMA_AFFECT_LOCK_FACTOR", LOCK_FACTOR),
-            compression_floor=_env_float(
-                "DXKUMA_AFFECT_COMPRESSION_FLOOR", COMPRESSION_FLOOR
-            ),
-            rates=rates,
-            outcome_delta=delta,
-        )
+        if not 0.0 < self.slow_rate <= 1.0:
+            raise ValueError("DXKUMA_AFFECT_SLOW_RATE 须在 (0,1]")
 
 
 DEFAULT_PARAMS = AffectParams()
+
+
+def with_rates(params: AffectParams, rates: FastRates | None) -> AffectParams:
+    return replace(params, rates=rates) if rates is not None else params
 
 
 def apply_bounded_delta(
@@ -139,8 +111,7 @@ def update_fast(
     params: AffectParams = DEFAULT_PARAMS,
     rates: FastRates | None = None,
 ) -> AffectState:
-    if rates is not None:
-        params = replace(params, rates=rates)
+    params = with_rates(params, rates)
     v = apply_bounded_delta(current.valence, valence_delta, params=params)
     rate = params.rates.k_valence_negative if v < 0 else params.rates.k_valence_positive
     valence = decay_toward(v, slow.valence, rate=rate)
@@ -166,12 +137,17 @@ def update_fast(
 
 
 def update_slow_group(
-    current: AffectState, *, fast: AffectState, k_slow: float = 0.02
+    current: AffectState,
+    *,
+    fast: AffectState,
+    params: AffectParams = DEFAULT_PARAMS,
+    k_slow: float | None = None,
 ) -> AffectState:
+    rate = k_slow if k_slow is not None else params.slow_rate
     return AffectState(
-        decay_toward(current.valence, fast.valence, rate=k_slow),
-        decay_toward(current.energy, fast.energy, rate=k_slow),
-        decay_toward(current.dominance, fast.dominance, rate=k_slow),
+        decay_toward(current.valence, fast.valence, rate=rate),
+        decay_toward(current.energy, fast.energy, rate=rate),
+        decay_toward(current.dominance, fast.dominance, rate=rate),
     )
 
 
@@ -181,19 +157,20 @@ def update_slow_user(
     valence_delta: float = 0.0,
     energy_delta: float = 0.0,
     outcome: str | None = None,
-    k_slow: float = 0.02,
+    k_slow: float | None = None,
     params: AffectParams = DEFAULT_PARAMS,
 ) -> AffectState:
+    rate = k_slow if k_slow is not None else params.slow_rate
     return AffectState(
         decay_toward(
             apply_bounded_delta(current.valence, valence_delta, params=params),
             0.0,
-            rate=k_slow,
+            rate=rate,
         ),
         decay_toward(
             apply_bounded_delta(current.energy, energy_delta, params=params),
             0.0,
-            rate=k_slow,
+            rate=rate,
         ),
         decay_toward(
             apply_bounded_delta(
@@ -202,7 +179,7 @@ def update_slow_user(
                 params=params,
             ),
             0.0,
-            rate=k_slow,
+            rate=rate,
         ),
     )
 

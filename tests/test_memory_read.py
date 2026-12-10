@@ -214,14 +214,14 @@ async def test_axes_decays_tension_from_timestamp(db: Database) -> None:
             )
         )
     mem = SqlMemory(db, Vecs())
-    rows = {r["user_id"]: r for r in await mem.axes(["u1", "u2", "u3"])}
+    rows = {r["user_id"]: r for r in await mem.axes(["u1", "u2", "u3"], now=now)}
     assert rows["u1"]["tension"] == pytest.approx(0.4, rel=1e-6)
     assert rows["u2"]["tension"] == 0.8
     assert rows["u3"]["familiarity"] == pytest.approx(0.3, rel=1e-6)
     assert rows["u3"]["trust"] == 0.5
     # 半衰期可配：一天半衰时同一条 7 天前记录只剩约 0.00625。
     fast = SqlMemory(db, Vecs(), tension_half_life_seconds=86400)
-    row = (await fast.axes(["u1"]))[0]
+    row = (await fast.axes(["u1"], now=now))[0]
     assert row["tension"] == pytest.approx(0.8 / 128, rel=1e-6)
 
 

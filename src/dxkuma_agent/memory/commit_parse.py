@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from typing import Any
 
+from dxkuma_agent.coerce import as_bool
 from dxkuma_agent.memory.commit import (
     ActionEntry,
     AliasEntry,
@@ -46,12 +47,7 @@ def _sens(value: Any) -> Sensitivity:
 
 
 def _bool(value: Any, default: bool = False) -> bool:
-    """容忍模型把布尔写成字符串（"false" 不能被 bool() 当成真）。"""
-    if value is None:
-        return default
-    if isinstance(value, str):
-        return value.strip().lower() in {"true", "1", "yes"}
-    return bool(value)
+    return as_bool(value, default)
 
 
 def _mood(value: Any) -> tuple[float, float] | None:

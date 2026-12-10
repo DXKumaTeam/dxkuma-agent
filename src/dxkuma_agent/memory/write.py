@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from dxkuma_agent.config import SETTINGS
 from dxkuma_agent.memory.commit import CommitPayload, KnowledgeEntry, Sensitivity
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import (
@@ -105,8 +106,12 @@ def _resolve(value: str | None) -> str | None:
     return text
 
 
+def normalize_subject(value: str | None) -> str | None:
+    return _resolve(value)
+
+
 def _subject(structural: str | None, resolved: str | None) -> str | None:
-    return _resolve(structural) or _resolve(resolved)
+    return normalize_subject(structural) or normalize_subject(resolved)
 
 
 def resolve_subject(value: str) -> str:
@@ -593,7 +598,7 @@ async def write_commit(
         if payload.interaction_polarity:
             from dxkuma_agent.storage.affect import SqlAffect
 
-            await SqlAffect(db).apply_polarity(
+            await SqlAffect(db, params=SETTINGS.affect).apply_polarity(
                 chat_id,
                 polarity=payload.interaction_polarity,
                 speaker_id=senders[-1][0] if senders else None,

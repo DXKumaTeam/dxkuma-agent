@@ -7,6 +7,7 @@
 - **可执行契约（reef）**：[`docs/contract-cli.md`](docs/contract-cli.md)
 - **状态**：门 0–6 验收记录见 [`docs/gate0-acceptance.md`](docs/gate0-acceptance.md) 起各文件（门 6 进行中，真机 QQ 待接入）
 - **未实现留痕**：[`docs/gaps.md`](docs/gaps.md)（ADR 未实现标记的核实清单）
+- **标定**：[`docs/calibration-playbook.md`](docs/calibration-playbook.md)（门控/情感参数回放标定流程）
 
 ## 开发
 

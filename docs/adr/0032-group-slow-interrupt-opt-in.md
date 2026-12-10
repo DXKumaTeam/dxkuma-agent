@@ -11,6 +11,9 @@ issue #37 AC7 当初设想"慢中断"：被交互后一段时间窗内，对非 
 （`gating.py`），显式不新增监听群内非 @ 消息的入口——模块文档原话："接入这类消息是新增消息接收面/
 成本面的独立决定，留给会真正消费它的后续 ticket 按需评估"。此后全仓零调用方。
 
+> **2026-12-10 二轮复核**：重建后文件为 `gating/pipeline.py`，模块文档已重写，所引原话不在；
+> 消费方已按本 ADR 接上（见文末）。
+
 issue #108 grill Q5 核实现状：旧实现完全不接收群内非 @ 消息（唯一反应式入口
 `on_message(rule=to_me())`），Drive Tick 也显式跳过所有群聊
 （`entry_drive_tick.py` `if not is_private_chat_id(key): continue`）。用户在该轮明确选择

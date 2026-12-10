@@ -94,6 +94,9 @@ interaction 事件）。核实现状：两条路径确实各自独立——判�
 ids`/`skipped_message_ids` 由 `RuntimeLoop` 侧从本轮是否发送、`quote_message_id` 引用了
 哪些历史消息 id 推导"——实际计算完全不读 `quote_message_id`，只看"是否发送"这一个布尔值。
 
+> **2026-12-10 二轮复核**：重建后文件为 `gating/pipeline.py`，模块文档已重写，上述不实句
+> 不复存在。
+
 本节只如实标注现状（CONTEXT.md/design.md 的"不要求逐条覆盖"措辞已同步改为准确描述），
 不决定"要不要现在把逐条判断真正实现出来"——留给单独的评估/开票。
 

@@ -1,16 +1,38 @@
-# 未实现留痕清单（2026-12-10 复核）
+# 未实现留痕清单（2026-12-10 第二轮复核）
 
-方法：全量 grep `docs/adr/` 里的"尚未实现/未实现/未做/未接"等标记，逐条对照当前代码核实。
-历史更新节不重写，只在原处加一行指向本节；已落地的从"仍缺"移出，仍缺的在此列清。
-本清单只记录事实与证据，不排期。
+方法：分三段全量 grep `docs/adr/` 里的"尚未实现/未实现/未做/未接/未建/待建/待定/留给/留待"
+标记，逐条对照当前代码核实。历史更新节不重写，只在原处加一行指向本节；已落地的从"仍缺"
+移出，仍缺的在此列清。本清单只记录事实与证据，不排期。
 
 ## 仍缺
 
-1. **复合方程系数标定**（ADR-0005:445）——`DXKUMA_AFFECT_*` 静态 config 已就位、默认保守，
+1. **复合方程系数标定**（ADR-0005:463）——`DXKUMA_AFFECT_*` 静态 config 已就位、默认保守，
    [标定 playbook](calibration-playbook.md)、决策导出与回放工具链已建；缺真实部署数据与一次
    真实回放。
-2. **真实语料检索质量趋势**（ADR-0009:457）——确定性回归样例集与趋势记录工具
+2. **真实语料检索质量趋势**（ADR-0009:468）——确定性回归样例集与趋势记录工具
    （`memory/trend.py`、`scripts/retrieval_trend.py`）已建，缺真实部署运行数据。
+3. **向量库降级路径**（ADR-0009:428）——"向量必备"决策不变，需不需要降级路径仍待评估。
+4. **periodic/即刻追问的独立解锁门槛**（ADR-0011:269）——tier-2 有独立门槛，这两条没有；
+   是否补门槛还是改缩放覆盖范围待 grill。
+5. **决策快照缺"发送失败"事实**（ADR-0012:174）——整批发失败与模型选择沉默不可区分，
+   `/why` 会答成"它选择没理你"。
+6. **`AmbientTelemetrySignal` 零消费方**（ADR-0014:285-286）——poke/reaction 已由 onebot12
+   notice 接入 `environment_tick`；遥测分型本身还没有真实事件源。
+7. **同一事件多个模糊指代**（ADR-0016:85-90）——`resolved_subject` 是标量，第二个及以上
+   消解命中被漏掉。
+8. **event_id 半消解**（ADR-0016:107-115）——无 `current_events` 上下文、无事件关联字段。
+9. **回指消解自报置信度无独立校验**（ADR-0016:146）——追踪 issue #187，待评估。
+10. **有副作用的工具调用可被 `task.cancel()` 中断到一半**（ADR-0019:73-75）——追踪
+    issue #189。
+11. **Callback 写入与撤销的已知竞态**（ADR-0020:123-125）——记录在案、暂不修。
+12. **即刻追问缺不依赖 `asyncio.sleep` 的可测入口**（ADR-0025:67）——现有测试只覆盖
+    `level1_score`，没有 `expects_reply` 调度用例。
+13. **`read_online_status`/`read_typing_status` 能力位无人消费**（ADR-0026:31-33）——
+    字段只在 `adapters/capabilities.py` 声明，onebot11 未置位、机制未读取。
+14. **`MediaKind.file` 未决 + 三处设计空白**（ADR-0028:142-145）——声明粒度、线格式、
+    降级责任均未定。
+15. **ADR 点名的回归测试不存在**（ADR-0027:98）——`test_revoking_keeps_the_last_pull_time`
+    全仓零命中，行为本身在 `storage/pull.py`。
 
 ## 刻意未覆盖（非缺口，等待触发）
 
@@ -18,27 +40,45 @@
   facts 都是"用户明确陈述/纠正"的直接转录，与反思产出的推理类候选不同风险层级；ADR 明确
   "不要凭直觉预先覆盖，等真实偏离案例"。现状与这条裁定一致。`screen` 的实际调用点：
   反思 profile/skill、commit Knowledge、习得贴纸、跨平台拉取。
+- **DeltaCompressor 不接 `MediaRef`**（ADR-0015:171）——媒体路由边界在 ADR-0028，刻意不碰。
+- **决策快照不带跳过原因**（ADR-0017:112）——ADR 明写"非本决策必需"，按需再加。
+- **生成回复事实一致性核查**（ADR-0021:87-89）——已评估否决，等真实投诉再开离线校验。
+- **按难度自动路由模型**（ADR-0020:74）——越出委托分支，另开 grill。
+- **部署可选追加安全段**（ADR-0022:55）——无需求不预设。
+- **`/why` 记录 `search_memory`**（ADR-0031:65）——明写"按需加"。
+- **poke 不撤销沉默窗口**（ADR-0030:127）——行为已定，只是还没开跟踪票。
+- **等真实数据标定**：延迟曲线/三档 ceiling（ADR-0017:108-110）、距上次交互低阈与时段粒度
+  （ADR-0018:82-84）、跨平台拉取触发频率（ADR-0027:90）。
 
 ## 已落地，历史"尚未实现"节已过时
 
 | ADR | 事项 | 落地证据 |
 | --- | --- | --- |
 | 0003:81-94 | 文本格式化器 | `runner/speech.py`；2026-12-09 节 + 2026-12-10 显示模式 |
+| 0005:319 | per-user 慢层 energy 有产出方 | `storage/affect.py:199,212` 传 `energy_delta` |
 | 0007:43-45 | 冷启动门控收紧/自我介绍/召回解锁 | issue #112 更新节（紧随其后） |
 | 0009:297-322 | occurred_at / 相对时间 / embedding 补扫 | 2026-12-08 节；`memory/relative_time.py`、`event.occurred_at` |
 | 0009:348-360 | archive 接入召回 | 2026-12-08 节；`SqlMemory.archive_recall` |
 | 0009:366-375 | tentative→confirmed 晋升通道 | 2026-12-08 节；`write_commit` 的 `promotion_count`/`auto_promoted` |
-| 0005:390-398 | 资源态口径与 energy 数据源 | ADR-0005 2026-12-10 节；`presence/resource.py`、ambient beat 接线 |
-| 0006:356 | 技能向量查重合并 | 2026-12-09 节；`reflection/skills.py::SkillWriter`、`_skill_candidates` |
-| 0008:206-208 | tension 自然衰减读侧 | `memory/relationship.py::decayed_tension`、`SqlMemory.axes` |
-| 0008:285-289 | 三轴衰减裁定 | ADR-0008 2026-12-10 节；`decayed_familiarity`（familiarity 折，trust/affinity 不折） |
-| 0010:123-129 | 决策快照表、`/why`、`/why_query` | `ops/explain.py`、`ops/why_query.py`、`entry_commands.py` |
-| 0010:391-394 | 健康度信号层 | `ops/health.py`（`Signal`、`/diagnose`） |
-| 0010:395-399 | prompt cache 命中率遥测 | `runner/sdk_text.py::usage_split`（cache_read/cache_creation）、round 列 |
-| 0011:288-294 | 同维度换模型滚动重嵌 | 2026-12-09 节（`embed_model`，迁移 0022） |
-| 0012:204-210 | `self_recall`/`edit` 决策快照 | `executor_sdk.py` 两工具内的 `decision()` 调用 |
-| 0013:101-104 | 请求级单一 DB 事务 | `service.py:818` 的 `db.transaction()` 包住整段写入 |
-| 0015:173-181 | 日期临近触发 | `memory/trigger.py::_near`、`KnowledgeEntry.date` |
+| 0013:56 | `economic_hook` | `executor_sdk.py:151,1335`；`test_executor_relations.py:274` |
+| 0014:145 | `InteractionEvent.is_bot` | `domain.py:51`；`adapters/interactions.py:70,85` |
+| 0015:173-181 | 日期临近触发 | `commit.py:81`、`trigger.py:21,46` |
+| 0016:119 | relations 同类代词兜底 | `executor_sdk.py:891-893`、`commit_parse.py:104` |
+| 0018:10,55 | 成长感（技能自改进复用查重合并） | `docs/adr/0006:108`、`reflection/skills.py` |
+| 0019:66-71 | 工具调用超时上界 | `executor_sdk.py:119`、`wrap_tool(timeout_seconds=...)` |
+| 0020:88-90 | 六成本池 | `storage/cost.py:13-21`（含 `delegate`） |
+| 0020:113-114 | 委托任务落库 | `delegator.py:98`；`recovery.py:32` |
+| 0022:100-102 | facts 来源角色限定 | `executor_sdk.py:793` commit 指令 |
+| 0023:13 | 交互注册表取代固定 kind | `adapters/interactions.py:16-45` |
+| 0024:95 | 贴纸习得处置（issue #180） | `config.py:356-357`、`runner/sticker_learner.py:45-51` |
+| 0026:30 | 输入状态消费点 | `service.py:209-217,325-332`、`memory/snapshot.py:95` |
+| 0029:128 | `/why` 按 quote 归属渲染逐条结果 | `service.py:786-796`、`ops/explain.py:31-38` |
+| 0030:44 | 交互出口不再另开 egress registry | `executor_sdk.py:728-783` |
+| 0032:67-71 | 未接话内容过后即焚 | `service.py:805-810` ephemeral |
+| 0034:29 | 测试白名单存储未就绪时 fail-closed | `entry_commands.py:59-67` |
+| 0035:23 | `/forget` 删目录、30 天 prune | `entry_commands.py:115-116`、`runner/workspace.py:33-46` |
 
-另：ADR-0004:76 的 `probe()` 是措辞问题（静态能力集，非缺口），已有订正节；ADR-0004:122-127
-的"能力抽象从未被第二平台检验"是风险不是缺口。
+路径漂移：旧 ADR 引用的 `gating.py` 现为 `gating/pipeline.py`（另见 0016:160、0029:93、
+0032:11,111）；0028:107-110 引用的 `multimodal.py`/`runtime_loop.py` 现为 `memory/media.py`、
+`executor_sdk.py`。ADR-0004:122-127"能力抽象从未被第二平台检验"是风险不是缺口；
+ADR-0006:275 所指 `gating.py:144` 的模块文档不实已随重写消失。

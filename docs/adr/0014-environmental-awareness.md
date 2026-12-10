@@ -284,6 +284,10 @@ grill 时核实：本条与 [issue #180](https://code.srcz.one/ProjectKuma/arise
 先建采集面只有空转成本。ADR 保留全文作为接入与将来恢复的参考；门 4 验收从“环境信号未接”细化成
 “平台信号入口未接”，不再把平行感知算作遗留。
 
+> **2026-12-10 二轮复核**：入口已部分接入——poke/reaction 经 onebot12 notice →
+> `environment_signal` → `environment_tick`；`AmbientTelemetrySignal` 仍零消费方，见
+> [gaps.md](../gaps.md) 第 6 项。
+
 ## 底物差异（本仓）
 
 - _`EnvironmentSignal`/`AmbientTelemetrySignal` 的分型与 tier-1/tier-2 语义不变_；产出通道改为既有事件入口，不写 postprocessor 平行感知（2026-12-08 裁，见上）。

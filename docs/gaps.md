@@ -18,11 +18,10 @@
    notice 接入 `environment_tick`；遥测分型本身还没有真实事件源。
 6. **同一事件多个模糊指代**（ADR-0016:85-90）——`resolved_subject` 是标量，第二个及以上
    消解命中被漏掉。
-7. **event_id 半消解**（ADR-0016:107-115）——无 `current_events` 上下文、无事件关联字段。
-8. **回指消解自报置信度无独立校验**（ADR-0016:146）——追踪 issue #187，待评估。
-9. **有副作用的工具调用可被 `task.cancel()` 中断到一半**（ADR-0019:73-75）——追踪
+7. **回指消解自报置信度无独立校验**（ADR-0016:151）——追踪 issue #187，待评估。
+8. **有副作用的工具调用可被 `task.cancel()` 中断到一半**（ADR-0019:73-75）——追踪
    issue #189。
-10. **Callback 写入与撤销的已知竞态**（ADR-0020:123-125）——记录在案、暂不修。
+9. **Callback 写入与撤销的已知竞态**（ADR-0020:123-125）——记录在案、暂不修。
 
 ## 刻意未覆盖（非缺口，等待触发）
 
@@ -54,7 +53,8 @@
 | 0013:56 | `economic_hook` | `executor_sdk.py:151,1335`；`test_executor_relations.py:274` |
 | 0014:145 | `InteractionEvent.is_bot` | `domain.py:51`；`adapters/interactions.py:70,85` |
 | 0015:173-181 | 日期临近触发 | `commit.py:81`、`trigger.py:21,46` |
-| 0016:119 | relations 同类代词兜底 | `executor_sdk.py:891-893`、`commit_parse.py:104` |
+| 0016:124 | relations 同类代词兜底 | `executor_sdk.py:891-893`、`commit_parse.py:104` |
+| 0016:107-115 | event_id 旁挂引用 | 迁移 0023、`commit_memory` schema、快照 `（id=…）`；`test_event_stores_reference` |
 | 0018:10,55 | 成长感（技能自改进复用查重合并） | `docs/adr/0006:108`、`reflection/skills.py` |
 | 0019:66-71 | 工具调用超时上界 | `executor_sdk.py:119`、`wrap_tool(timeout_seconds=...)` |
 | 0020:88-90 | 六成本池 | `storage/cost.py:13-21`（含 `delegate`） |

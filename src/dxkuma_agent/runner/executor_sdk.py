@@ -790,7 +790,8 @@ class SdkRoundExecutor:
         @tool(
             "commit_memory",
             "回合结束前必须调用。sent 必须覆盖本回合全部 message_id。"
-            "knowledge 只记用户说过或明确提供的内容，不要从你先前的回复里反向抽取。",
+            "knowledge 只记用户说过或明确提供的内容，不要从你先前的回复里反向抽取。"
+            "events 若是对快照里已有事件的再次提及，填其 event_id。",
             {
                 "type": "object",
                 "properties": {
@@ -807,6 +808,13 @@ class SdkRoundExecutor:
                                 "resolved_subject": {
                                     "type": ["string", "null"],
                                     "description": "代词可确定时填 user_id，否则 null",
+                                },
+                                "event_id": {
+                                    "type": ["string", "null"],
+                                    "description": (
+                                        "再次提及快照已有事件时填它的 id"
+                                        "（见事件行 id=）"
+                                    ),
                                 },
                                 "description": {"type": "string"},
                                 "occurred_at": {

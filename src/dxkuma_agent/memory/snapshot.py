@@ -107,7 +107,8 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
     if data.recent_events and w.section("近期事件："):
         for e in data.recent_events:
             if not w.line(
-                f"- [{_time(e.occurred_at)}] {_clip(e.description, 400)}", 450
+                f"-（id={e.id}）[{_time(e.occurred_at)}] {_clip(e.description, 400)}",
+                450,
             ):
                 break
             for q in e.quotes[:2]:
@@ -119,7 +120,7 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
                 break
     if data.recalled and w.section("想起的相关事情："):
         for e in data.recalled:
-            if not w.line(f"- {_clip(e.description, 400)}", 450):
+            if not w.line(f"-（id={e.id}）{_clip(e.description, 400)}", 450):
                 break
     if data.archived and w.section("更早的对话原文："):
         for a in data.archived:

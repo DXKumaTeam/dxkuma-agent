@@ -73,6 +73,7 @@ def parse_payload(
                 description=str(e.get("description", "")),
                 occurred_at=_time(e.get("occurred_at"), now),
                 resolved_subject=e.get("resolved_subject") or fallback,
+                event_id=e.get("event_id"),
                 quotes=[str(q) for q in e.get("quotes", [])],
                 importance=int(e.get("importance", 5)),
                 sensitivity=_sens(e.get("sensitivity")),

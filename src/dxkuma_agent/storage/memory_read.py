@@ -70,6 +70,7 @@ class EventRow:
     sensitivity: str
     mood: tuple[float, float] | None
     occurred_at: datetime
+    event_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -106,6 +107,7 @@ def _event(row) -> EventRow:
         sensitivity=row.sensitivity,
         mood=(float(mood[0]), float(mood[1])) if mood else None,
         occurred_at=row.occurred_at,
+        event_id=row.event_id,
     )
 
 

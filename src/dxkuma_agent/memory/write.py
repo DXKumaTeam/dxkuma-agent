@@ -322,6 +322,7 @@ async def write_commit(
                     source_ctx=chat_id,
                     mood=list(e.mood) if e.mood else None,
                     occurred_at=occurs,
+                    event_id=e.event_id,
                     round_id=round_id,
                     archived=False,
                     embedded=False,

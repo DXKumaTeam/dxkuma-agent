@@ -103,6 +103,7 @@ def test_snapshot_sections_order_and_tentative() -> None:
     )
     assert out.index("已知画像") < out.index("未结事项") < out.index("近期事件")
     assert out.index("近期事件") < out.index("你最近发过的话") < out.index("想起")
+    assert "（id=e1）" in out
     assert out.index("想起") < out.index("更早的对话原文") < out.index("触发注入")
     assert "住: x（待确认）" in out
     assert "引用：原话" in out

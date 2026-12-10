@@ -82,6 +82,15 @@ def test_parse_payload_defaults_and_sent_content() -> None:
     assert isinstance(p.events[0].occurred_at, datetime)
 
 
+def test_parse_payload_event_id() -> None:
+    p = parse_payload(
+        {"events": [{"description": "续上次", "event_id": "e0"}]},
+        chat_id=str(CHAT),
+        sent_ids={},
+    )
+    assert p.events[0].event_id == "e0"
+
+
 def test_parse_payload_sensitive_and_bad_time() -> None:
     p = parse_payload(
         {

@@ -22,6 +22,7 @@ class EventEntry:
     occurred_at: datetime
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     resolved_subject: str | None = None
+    event_id: str | None = None
     quotes: list[str] = field(default_factory=list)
     importance: int = 5
     sensitivity: Sensitivity = Sensitivity.NORMAL

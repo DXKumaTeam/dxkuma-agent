@@ -55,6 +55,27 @@ async def test_event_appends_resolved_participant(db: Database) -> None:
     assert row["participants"] == ["u1", "u2"]
 
 
+async def test_event_stores_reference(db: Database) -> None:
+    rep = await write_commit(
+        db,
+        CommitPayload(
+            events=[
+                EventEntry(
+                    participants=["u1"],
+                    description="续上次",
+                    occurred_at=datetime.now(UTC),
+                    event_id="e0",
+                )
+            ]
+        ),
+        "c",
+    )
+    assert rep.events == 1
+    async with db.session() as s:
+        row = (await s.execute(select(event_t))).mappings().one()
+    assert row["event_id"] == "e0"
+
+
 async def test_event_resolved_only_and_dropped(db: Database) -> None:
     rep = await write_commit(
         db,

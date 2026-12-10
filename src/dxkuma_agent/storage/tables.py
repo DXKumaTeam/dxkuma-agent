@@ -75,6 +75,7 @@ event = Table(
     Column("source_ctx", String(128), nullable=False),
     Column("mood", JSONType),
     Column("occurred_at", DateTime(timezone=True), nullable=False),
+    Column("event_id", String(32), index=True),
     Column("round_id", String(32), index=True),
     Column("archived", Boolean, nullable=False, default=False),
     Column("embedded", Boolean, nullable=False, default=False),

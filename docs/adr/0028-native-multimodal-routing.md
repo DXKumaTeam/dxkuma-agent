@@ -164,6 +164,21 @@ Claude Code 及其使用的 Anthropic Messages API 只接受文本与图像输�
 - 兜底模型从单值改为 `DXKUMA_MULTIMODAL_FALLBACKS` 有序链，逐条媒体取声明顺序里第一个支持者
   （原 ADR 更新节本就要求"按 config 声明顺序"，此前实现只有单模型）。
 
+## 更新（2026-12-10，定案）：`MediaKind.file` 落地
+
+issue #100 留的三处空白按以下裁决补齐，不再悬置：
+
+- **声明粒度**：仍按 kind 声明，`file` 是一个独立 kind，可出现在主模型/兜底 kind 集合；
+  不建 "kind × 格式" 矩阵——provider 支持哪种文档格式是该实现自己的事，core 不探测、不拆解。
+- **线格式**：`MediaRef` 增 `name`；kind=`file`、`mime_type` 取段上的值（缺省
+  `application/octet-stream`），`file` 段的 `url`/`file` 字段进 `url`。媒体行渲染为
+  `[文件 {name}] {url}`（无 name 则 `[文件]`），本轮 prompt 的占位段同形。
+- **降级责任**：当前底物只吃文本与图像（2026-12-08），故 `file` 不走原生、也不进兜底描述，
+  恒落占位并带地址与文件名；适配器若要把它变成可读内容，转成 `image` 段即可，core 不加新
+  port 方法，也不改变"逐条媒体独立判断"。
+- 实现：`domain.MediaRef.name`、`onebot12._media` 的 file 映射、`segments.media_line`、
+  executor 占位渲染；测试覆盖提取、媒体行、路由恒占位。
+
 ## 底物差异（本仓）
 
 - 媒体以 UniMessage 段到达并落盘；主模型支持则给文件路径，不支持则一次兜底描述调用，再不行文本占位。

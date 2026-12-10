@@ -87,6 +87,14 @@ def test_media_refs_extracted() -> None:
             {"type": "image", "data": {"url": "http://x/a.png"}},
             {"type": "record", "data": {"file": "http://x/a.amr"}},
             {"type": "video", "data": {"url": "http://x/a.mp4"}},
+            {
+                "type": "file",
+                "data": {
+                    "url": "http://x/a.pdf",
+                    "name": "a.pdf",
+                    "mime_type": "application/pdf",
+                },
+            },
             {"type": "text", "data": {"text": "看"}},
         ],
     }
@@ -96,7 +104,10 @@ def test_media_refs_extracted() -> None:
         ("image", "http://x/a.png"),
         ("audio", "http://x/a.amr"),
         ("video", "http://x/a.mp4"),
+        ("file", "http://x/a.pdf"),
     ]
+    file = event.media[-1]
+    assert file.name == "a.pdf" and file.mime_type == "application/pdf"
 
 
 async def test_onebot11_sender_react() -> None:

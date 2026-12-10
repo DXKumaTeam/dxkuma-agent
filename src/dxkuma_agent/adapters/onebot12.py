@@ -20,6 +20,7 @@ MEDIA_KINDS = {
     "image": ("image", "image/png"),
     "record": ("audio", "audio/amr"),
     "video": ("video", "video/mp4"),
+    "file": ("file", "application/octet-stream"),
 }
 
 
@@ -39,6 +40,7 @@ def _media(segments: list[dict[str, Any]]) -> list[MediaRef]:
                     mime_type=str(data.get("mime_type") or pair[1]),
                     url=str(url) if url else None,
                     data_base64=str(raw_b64) if raw_b64 else None,
+                    name=str(data["name"]) if data.get("name") else None,
                 )
             )
     return refs

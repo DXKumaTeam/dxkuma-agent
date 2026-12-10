@@ -125,12 +125,14 @@ def test_render_media_lines() -> None:
             {"type": "image", "data": {"url": "http://x/a.png"}},
             {"type": "record", "data": {"file": "http://x/a.amr"}},
             {"type": "video", "data": {"url": "http://x/a.mp4"}},
+            {"type": "file", "data": {"url": "http://x/a.pdf", "name": "a.pdf"}},
         ],
     )
     text = render_batch([event])
     assert "[图片] http://x/a.png" in text
     assert "[语音] http://x/a.amr" in text
     assert "[视频] http://x/a.mp4" in text
+    assert "[文件 a.pdf] http://x/a.pdf" in text
 
 
 async def test_concurrency_gate(store: SqlStickers) -> None:
@@ -216,3 +218,6 @@ def test_route_media() -> None:
     # 底物只支持文本与图像：语音/视频声明了原生也只降级
     vid2 = MediaRef("video", "video/mp4", url="http://z")
     assert route([vid2], {"video"}, [("vm", {"video"})]) == ([], [], [vid2])
+    # file 即使在主模型声明也走占位，名称随 ref 保留
+    doc = MediaRef("file", "application/pdf", url="http://d", name="a.pdf")
+    assert route([doc], {"file"}, [("vm", {"file"})]) == ([], [], [doc])

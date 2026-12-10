@@ -45,4 +45,7 @@ def media_line(seg: dict[str, Any]) -> str | None:
         return f"[视频] {url}"
     if kind in STICKER_TYPES and data.get("summary"):
         return f"[贴纸] {data['summary']}"
+    if kind == "file" and url:
+        label = f"[文件 {data['name']}]" if data.get("name") else "[文件]"
+        return f"{label} {url}"
     return None

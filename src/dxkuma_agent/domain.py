@@ -58,6 +58,7 @@ class MediaRef:
     mime_type: str
     url: str | None = None
     data_base64: str | None = None
+    name: str | None = None
 
 
 @dataclass(slots=True)

@@ -1558,7 +1558,10 @@ class SdkRoundExecutor:
                     chat_id=str(events[-1].chat),
                 )
             for m in placeholder:
-                extra.append(f"[{m.kind}] {m.url or '（无地址）'}")
+                if m.kind == "file":
+                    extra.append(f"[文件 {m.name or ''}] {m.url or '（无地址）'}")
+                else:
+                    extra.append(f"[{m.kind}] {m.url or '（无地址）'}")
             for m in native:
                 if m.kind != "image":
                     extra.append(f"[{m.kind}] {m.url or '（无地址）'}")

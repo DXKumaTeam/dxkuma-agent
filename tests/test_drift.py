@@ -117,6 +117,26 @@ async def test_judge_failure_denies_all_and_records(
     assert all(r["payload"]["judge_failed"] for r in rows)
 
 
+async def test_string_booleans_are_parsed(env: SqlDecisions) -> None:
+    class Strings(Fake):
+        async def judge(self, prompt: str) -> object:
+            return json.dumps(
+                {
+                    "verdicts": [
+                        {"index": 0, "conflict": "false", "fabricated": "false"},
+                        {"index": 1, "conflict": "false", "fabricated": "false"},
+                        {"index": 2, "conflict": "false", "fabricated": "true"},
+                    ]
+                }
+            )
+
+    assert await guard(env, Strings()).screen("c", CANDIDATES) == [
+        True,
+        True,
+        False,
+    ]
+
+
 async def test_tokens_charged(env: SqlDecisions) -> None:
     costs = Costs()
     await guard(env, Fake({"count": CANDIDATES}), cost=costs).screen("c", CANDIDATES)

@@ -151,10 +151,54 @@ async def test_reply_then_edit_resends() -> None:
         transport=object(),
     )
     await executor.execute(r, [event], tx, None)
-    assert sender.sent == [("在呢", None), ("在呢在呢", None)]
+    assert [text for text, _ in sender.sent] == ["在呢", "在呢在呢"]
+    assert all(quote in (None, "in4") for _, quote in sender.sent)
     assert sender.deleted == ["m1"]
     records = await tx.sent_log.by_round(r.id)
     assert len(records) == 2 and records[0].recalled and records[0].edit_count == 1
+
+
+async def test_reply_quoting_batch_message() -> None:
+    sender = FakeSender()
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), MemoryAudit())
+    executor = SdkRoundExecutor(
+        lambda _t: sender,
+        config=ExecutorConfig(
+            cc_bin=cast(str, BIN),
+            model=os.environ.get("DXKUMA_MODEL") or None,
+            wall_seconds=120,
+            max_turns=12,
+        ),
+    )
+    events = [
+        InboundEvent(
+            message_id="in6",
+            chat=CHAT,
+            sender_id="u1",
+            sender_name="甲",
+            text="今晚吃火锅吗？",
+            transport=object(),
+        ),
+        InboundEvent(
+            message_id="in7",
+            chat=CHAT,
+            sender_id="u2",
+            sender_name="乙",
+            text="随便。",
+            transport=object(),
+        ),
+    ]
+    await executor.execute(
+        r,
+        events,
+        tx,
+        None,
+        "引用 in6 那条回一句“收到”，然后 commit_memory。",
+    )
+    assert sender.sent == [("收到", "in6")]
+    records = await tx.sent_log.by_round(r.id)
+    assert records[0].quote_message_id == "in6"
 
 
 async def test_inject_skill_then_commit() -> None:
@@ -193,7 +237,8 @@ async def test_inject_skill_then_commit() -> None:
     finally:
         await db.dispose()
     assert sender.files and sender.files[0][0] == "长技能.md"
-    assert sender.sent == [("看到", None)]
+    assert [text for text, _ in sender.sent] == ["看到"]
+    assert sender.sent[0][1] in (None, "in5")
     assert r.committed
 
 

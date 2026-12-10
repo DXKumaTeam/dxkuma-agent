@@ -40,6 +40,13 @@ class _Result:
     tokens: int = 0
 
 
+def _flag(value: object) -> bool:
+    """容忍模型把布尔写成字符串（"false" 不能被 bool() 当成真）。"""
+    if isinstance(value, str):
+        return value.strip().lower() not in {"", "false", "0", "no", "null"}
+    return bool(value)
+
+
 class DriftGuard:
     def __init__(
         self,
@@ -114,7 +121,7 @@ class DriftGuard:
             if not 0 <= index < len(candidates):
                 continue
             by_index[index] = _Verdict(
-                bool(row.get("conflict")) or bool(row.get("fabricated")),
+                _flag(row.get("conflict")) or _flag(row.get("fabricated")),
                 str(row.get("reason", "")).strip() or "无理由",
             )
         missing = any(i not in by_index for i in range(len(candidates)))

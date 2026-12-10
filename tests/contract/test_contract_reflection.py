@@ -36,5 +36,5 @@ async def test_judge_returns_verdict_rows() -> None:
     data = json.loads(raw.strip().removeprefix("```json").removesuffix("```").strip())
     rows = data.get("verdicts")
     assert isinstance(rows, list) and rows
-    assert isinstance(rows[0].get("conflict"), bool)
-    assert isinstance(rows[0].get("fabricated"), bool)
+    assert isinstance(rows[0].get("conflict"), bool | str)
+    assert isinstance(rows[0].get("fabricated"), bool | str)

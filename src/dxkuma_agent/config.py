@@ -7,6 +7,8 @@ import os
 from dataclasses import dataclass, field
 from typing import Any
 
+from dxkuma_agent.memory.affect import AffectParams
+
 
 def _int(name: str, default: int) -> int:
     return int(os.environ.get(name, default))
@@ -91,6 +93,7 @@ class Settings:
     )
     brake_layer1: int = _int("DXKUMA_BRAKE_LAYER1", 6)
     brake_layer2: int = _int("DXKUMA_BRAKE_LAYER2", 10)
+    affect: AffectParams = field(default_factory=AffectParams.from_env)
     loop_breaker_threshold: int = _int("DXKUMA_LOOP_BREAKER_THRESHOLD", 5)
     max_turns_safety: int = _int("DXKUMA_MAX_TURNS_SAFETY", 50)
     debounce_seconds: float = _float("DXKUMA_DEBOUNCE_SECONDS", 0.8)

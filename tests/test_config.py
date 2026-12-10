@@ -1,6 +1,14 @@
 import pytest
 
 from dxkuma_agent.config import Settings
+from dxkuma_agent.memory.affect import AffectParams
+
+
+def test_settings_affect_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DXKUMA_AFFECT_LOCK_START", "0.6")
+    s = Settings()
+    assert isinstance(s.affect, AffectParams)
+    assert s.affect.lock_start == 0.6
 
 
 def test_prod_requires_postgres() -> None:

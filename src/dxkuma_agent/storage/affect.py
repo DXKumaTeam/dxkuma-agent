@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.memory.affect import (
+    AffectParams,
     AffectState,
     FastRates,
     circadian_nudge,
@@ -44,8 +46,9 @@ async def _scope(
 
 
 class SqlAffect:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, *, params: AffectParams | None = None) -> None:
         self._db = db
+        self._params = params or AffectParams.from_env()
 
     async def _fast(
         self, s, chat_id: str
@@ -143,12 +146,15 @@ class SqlAffect:
         repeat_factor: float = 0.3,
         polarity_scale: float = 0.3,
         rates: FastRates | None = None,
+        params: AffectParams | None = None,
         slow_rate: float = 0.02,
         now: datetime | None = None,
         session: AsyncSession | None = None,
     ) -> AffectState:
         now = now or datetime.now(UTC)
-        rates = rates or FastRates()
+        params = params or self._params
+        if rates is not None:
+            params = replace(params, rates=rates)
         async with _scope(self._db, session) as s:
             fast, last_label, last_time = await self._fast(s, chat_id)
             repeat = is_repeat(
@@ -173,6 +179,7 @@ class SqlAffect:
                 valence_delta=delta,
                 energy_delta=delta,
                 rates=rates,
+                params=params,
             )
             await self._write_fast(s, chat_id, updated, label)
             if is_group:
@@ -193,6 +200,7 @@ class SqlAffect:
                             valence_delta=delta,
                             energy_delta=delta,
                             k_slow=slow_rate,
+                            params=params,
                         ),
                     )
             else:
@@ -205,20 +213,33 @@ class SqlAffect:
                         valence_delta=delta,
                         energy_delta=delta,
                         k_slow=slow_rate,
+                        params=params,
                     ),
                 )
             return updated
 
     async def apply_escalation(
-        self, chat_id: str, *, dv: float, de: float, rates: FastRates | None = None
+        self,
+        chat_id: str,
+        *,
+        dv: float,
+        de: float,
+        rates: FastRates | None = None,
+        params: AffectParams | None = None,
     ) -> None:
-        rates = rates or FastRates()
+        params = params or self._params
+        if rates is not None:
+            params = replace(params, rates=rates)
         async with self._db.session() as s:
             fast, _, _ = await self._fast(s, chat_id)
             is_group = ChatKey.is_group(chat_id)
             slow = await self._slow(s, "group", chat_id) if is_group else AffectState()
             updated = update_fast(
-                fast, slow=slow, valence_delta=dv, energy_delta=de, rates=rates
+                fast,
+                slow=slow,
+                valence_delta=dv,
+                energy_delta=de,
+                params=params,
             )
             await self._write_fast(s, chat_id, updated)
 
@@ -226,7 +247,9 @@ class SqlAffect:
         """结局只动快层 dominance（gate 3 口径）。"""
         async with self._db.session() as s:
             fast, _, _ = await self._fast(s, chat_id)
-            updated = update_fast(fast, slow=AffectState(), outcome=outcome)
+            updated = update_fast(
+                fast, slow=AffectState(), outcome=outcome, params=self._params
+            )
             await self._write_fast(s, chat_id, updated)
 
     async def apply_ambient(self, chat_id: str, *, delta: float) -> None:
@@ -244,6 +267,7 @@ class SqlAffect:
                 slow=slow,
                 valence_delta=0.0,
                 energy_delta=delta,
+                params=self._params,
             )
             await self._write_fast(s, chat_id, updated)
 

@@ -3,9 +3,9 @@
 以旧规格重建的 nonebot2 harness，Claude Agent SDK 的回合为运行底物。
 
 - **设计**：[`docs/design.md`](docs/design.md)（验收基准）
-- **ADR**：[`docs/adr/README.md`](docs/adr/README.md)（保留 16／改形 13／重写 1／作废 2／新增 2）
+- **ADR**：[`docs/adr/README.md`](docs/adr/README.md)（保留 16／改形 13／重写 1／作废 2／新增 3）
 - **可执行契约（reef）**：[`docs/contract-cli.md`](docs/contract-cli.md)
-- **状态**：门 0 骨架验收通过（真机 QQ 待接入）；见 [`docs/gate0-acceptance.md`](docs/gate0-acceptance.md)
+- **状态**：门 0–6 验收记录见 [`docs/gate0-acceptance.md`](docs/gate0-acceptance.md) 起各文件（门 6 进行中，真机 QQ 待接入）
 
 ## 开发
 

@@ -1,6 +1,6 @@
 # dxkuma-agent 设计文档 v1
 
-> **状态**：v1（2026-12-05）。来源＝旧规格设计文档＋32 条 ADR 逐条定性（保留 16／改形 13／重写 1／作废 2）。本文档是验收基准：任何实现与本文件冲突，先改文档再改码。
+> **状态**：v1（2026-12-05）。来源＝旧规格设计文档＋35 条 ADR 逐条定性（保留 16／改形 13／重写 1／作废 2／新增 3）。本文档是验收基准：任何实现与本文件冲突，先改文档再改码。
 > **一句话**：把旧规格的社会行为搬到 Claude Agent SDK 的回合底物上；nonebot 是唯一运行框架，适配器不限。
 
 ## 1. 定位与范围
@@ -18,7 +18,7 @@
 - **运行**：Python 3.15；`claude-agent-sdk`；`ClaudeAgentOptions(cli_path=DXKUMA_CC_BIN)` 选可执行文件，v1 指 `claude`，reef 后换。禁止直接调用 CLI 入口、交互会话与任何通道。
 - **可执行契约**：`docs/contract-cli.md` 列出 SDK 下发的全部 flag、stdio 控制消息、SDK MCP 桥、权限回调与会话镜像；CI 对 claude 与 reef 各跑一套冒烟。任何新特性先进契约或做能力探测。
 - **隔离**：`setting_sources=[]`；系统 `~/.claude`、项目 CLAUDE.md、技能、hooks 一概不读；`--settings` 每回合全量携带 apiKeyHelper／autoMode／sandbox／permissions。技能若需，走显式 `plugins`。
-- **进程**：单进程单容器；入口、调度、runner、记忆全在一个 asyncio 进程；SDK 子进程为 worker。`HarnessService` 边界留给将来拆。
+- **进程**：单进程单容器；入口、调度、runner、记忆全在一个 asyncio 进程；SDK 子进程为 worker。服务边界收在 `RoundService`，留给将来拆。
 
 ## 3. 回合生命周期
 
@@ -44,7 +44,7 @@ flowchart TD
 ```
 
 - **阶段固定**：`gate → delay → assemble → sdk（内含工具/发送循环）→ commit → embed → archive`。不允许旁路插入额外模型调用（恢复/压缩除外）。
-- **刹车**：实质轮计数，只含 reply/send/贴纸/语音/文件/打字/自撤编辑/点赞/Agent 派发/commit/工具搜索的轮不计。6 轮由 `UserPromptSubmit` 钩子尾注提醒一次；10 轮 `PreToolUse` 拒绝除 reply/commit 外的调用并回文案"只剩 reply/commit，请收尾"；命中标 `braked`。墙钟 120 秒 interrupt；`max_turns=50` 仅安全网。模型不回复是预期，机制不代发。
+- **刹车**：实质轮计数，只含 reply/send/贴纸/语音/文件/打字/自撤编辑/点赞/Agent 派发/commit/工具搜索的轮不计。6 轮起下一次 `PreToolUse` 附加一句"复杂工作请委托，尽快 reply 或 commit"（只提醒一次，阈值 `DXKUMA_BRAKE_LAYER1`）；10 起 `PreToolUse` 拒绝除 reply/commit 外的调用并回文案"只剩 reply/commit，请收尾"（阈值 `DXKUMA_BRAKE_LAYER2`）；命中标 `braked`。墙钟 `DXKUMA_ROUND_WALL_SECONDS`（默认 120 秒）interrupt；`DXKUMA_MAX_TURNS_SAFETY`（默认 50）仅安全网。模型不回复是预期，机制不代发。
 - **发送**：`reply`/`send` 等多态工具；每回合硬顶 `MAX_SENDS_PER_TURN`（默认 4，config）；速率预算兜底；失败下轮回灌。
   文本内 `@all`/`@user:<id>`/`@face:<id>` 由 core `inline_tags` 解析、适配器注册渲染器，未注册/渲染失败整体剔除；schema 用法提示按注册表动态生成（ADR-0003）。
 - **Commit 闸**：`Stop` 钩子检查最后一条发送之后已有成功 commit；没有则阻塞补一轮；连续失败标 `ingest_degraded`，下一回合延迟开启直到恢复。模型不回复也必须 commit。
@@ -59,7 +59,7 @@ flowchart TD
 - **记录类型**：`event`（参与者/时间/描述/选择性原话引用/importance 1-10/敏感桶/情绪标签）、`fact`（画像键值/置信度/敏感桶）、`relation`（四轴/知情/证据）、`knowledge`（关键词/内容/per-chat）、`skill`、`affect`、`intent`、`callback`、`action`（工具名/参数蒸馏/结果摘要）、`sent`（助理原话/句柄）、`round`（触发/参与者/结果/决策引用）。
 - **无 message 表、无摘要块。** 引用是处理过的证据；`sent` 必须留原话，否则接不上自己。
 - **Commit**：模型在回合内调 `commit_memory`，负载含 importance、情绪、`resolved_subject`（回指解析，二元，`null` fail-closed）、敏感分桶；可多次，以最后一次为准，必须覆盖本轮全部发送。校验失败回错误让它重试。
-- **注入**：人格系统提示固定不变；本轮快照按序渲染画像/关系/情感态/距上次交互/未结 intent/提醒 → 近期 event（recency×importance，含引用）→ 最近 10 条 `sent` → 召回命中 → 触发注入；上限 4k token。批次消息附在最后。
+- **注入**：人格系统提示固定不变；本轮快照按序渲染画像/关系/情感态/距上次交互/未结 intent/提醒 → 近期 event（recency×importance，含引用）→ 最近 10 条 `sent` → 召回命中 → 触发注入；上限 `DXKUMA_SNAPSHOT_MAX_CHARS`（默认 6000 字）。批次消息附在最后。
 - **召回**：四因子 `recency×importance×relevance×mood_congruence`；向量必备；`search_memory` 可绕过快照。
 - **敏感**：fail-closed 打标＋类目硬覆盖；敏感条目封 source_ctx＋用户私聊；关系边带 `knowing`。
 - **遗忘**：低 importance＋高 age 自然降权；`/forget` 清短期记录；长期走曲线。
@@ -96,11 +96,11 @@ flowchart TD
 - **降级**（ADR-0004）：无 edit→撤回重发；无 voice→文本；无 quote→裸发；无贴纸→文本；无 typing→省略；`file` 走发送预算。
 - **交互原语**（ADR-0030）：kind 开放；`target_is_self` 由适配器判；入站渲染表未登记即丢；出站由 MCP 工具承载。
 - **媒体**（ADR-0028）：`UniMessage` 段→落盘；主模型支持则路径，不支持则一次兜底描述，再不行占位；媒体不进记忆管线。
-- **命令**：alconna 解析；`/setmodel /settool /setsticker /reloadprompt /diagnose /cost /why /why_query /setslowinterrupt /forget /consent /revoke`；群管理动作不映射。
+- **命令**：alconna 解析；`/setmodel /settool /setsticker /reloadprompt /diagnose /audit /admin /trial /cost /why /why_query /setslowinterrupt /forget /consent /revoke`；群管理动作不映射。
 
 ## 8. 治理与安全
 
-- **权限**：`permission_mode=auto`；`permission_prompts=none`；无 `allowedTools` 白名单；只停用原生 Cron 三件。被模型问到的调用（沙盒外写、非沙盒重试、`curl|bash` 等）一律自动拒绝，模型自行降级或说"弄不了"。无监护、无超时、无先答生效。
+- **权限**：`permission_mode=auto`；`permission_prompts=none`；`allowedTools` 只收窄可见工具集、不承担权限放行；只停用原生 Cron 三件。被模型问到的调用（沙盒外写、非沙盒重试、`curl|bash` 等）一律自动拒绝，模型自行降级或说"弄不了"。无监护、无超时、无先答生效。
 - **沙盒**：`sandbox.enabled`、`failIfUnavailable`、`autoAllowBashIfSandboxed`、`enableWeakerNestedSandbox`、网络白名单＋`strictAllowlist`；容器 `security_opt: seccomp=unconfined`。
 - **会话工作目录**：每 chat 一个 `data/workspaces/<sha256>` 目录作为回合/委托/拉取的 cwd，沙盒写入边界跟随；`/forget` 删除，30 天 prune；`DXKUMA_WORKSPACE_ISOLATION=0` 可关（ADR-0035）。
 - **Auto mode 分类器**：`CLAUDE_CODE_AUTO_MODE_MODEL=deepseek-flash`、`CLAUDE_CODE_AUTO_MODE_SERVER=0`；不可用时回落 Manual＋全拒绝。
@@ -118,7 +118,7 @@ flowchart TD
 
 ## 10. 存储
 
-- **Postgres 表**：`chat`、`event`、`event_participants`、`fact`、`relation`、`relationship_axes`、`alias`、`affect_fast`、`affect_slow`、`knowledge`、`skill`、`action`、`archive`、`archive_failure`、`callback`、`intent`、`sent`、`round`、`decision`、`audit`、`ingest_job`、`cost`、`scheduled_job`、`silence_budget`、`chat_unlock`、`chat_activity`、`recall_state`、`typing_status`、`slow_interrupt`、`pull_consent`、`sticker_learning`、`learned_sticker`、`delegate_task`、`reflection_state`、`proactivity_offset`、`proactive_attempt`、`unanswered`。
+- **Postgres 表**：`chat`、`event`、`event_participants`、`fact`、`relation`、`relationship_axes`、`alias`、`affect_fast`、`affect_slow`、`knowledge`、`skill`、`action`、`archive`、`archive_failure`、`callback`、`intent`、`sent`、`round`、`decision`、`audit`、`ingest_job`、`cost`、`scheduled_job`、`silence_budget`、`chat_unlock`、`chat_activity`、`recall_state`、`typing_status`、`slow_interrupt`、`pull_consent`、`sticker_learning`、`learned_sticker`、`delegate_task`、`reflection_state`、`proactivity_offset`、`proactive_attempt`、`unanswered`、`guardian`、`trial_whitelist`、`chat_setting`。
 - **Qdrant**：episodic 与 checkpoint 两 collection；维度建库冻结，换 embedding＝全量 re-index。
 - **迁移**：Alembic；schema 变更必须带 down。
 - **清理作业**：30 天非必要清理、审计同 30 天；embedding 补批量扫描。
@@ -146,4 +146,4 @@ flowchart TD
 
 ## 13. ADR
 
-32 条全部落纸，索引与定性见 [`docs/adr/README.md`](adr/README.md)。新决策一律开新 ADR；实现与 ADR 冲突先改 ADR。
+35 条全部落纸，索引与定性见 [`docs/adr/README.md`](adr/README.md)。新决策一律开新 ADR；实现与 ADR 冲突先改 ADR。

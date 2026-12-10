@@ -265,6 +265,30 @@ async def test_commit_knowledge_veto_leaves_trace(
     assert row["payload"]["name"] == "生日"
 
 
+async def test_commit_audits_inferred_subjects(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = capture_tools(monkeypatch)
+    audit = MemoryAudit()
+    executor = SdkRoundExecutor(
+        lambda _t: FakeSender(),
+        config=ExecutorConfig(cc_bin="claude", model=None, wall_seconds=5, max_turns=2),
+        memory=SqlMemory(db, FakeVectors()),
+    )
+    r = Round(chat_id=str(CHAT), trigger=TriggerKind.MESSAGE)
+    tx = RoundTransaction(r, InMemorySentLog(), audit)
+    e = InboundEvent(
+        message_id="m1", chat=CHAT, sender_id="u1", sender_name="u", text="他叫我老猫"
+    )
+    await executor.execute(r, [e], tx, unlock=0.0)
+    result = await captured["tools"]["commit_memory"].handler(
+        {"facts": [{"key": "称呼", "value": "老猫", "resolved_subject": "u2"}]}
+    )
+    assert not result.get("is_error")
+    row = next(x for x in audit.rows if x["kind"] == "anaphora_inferred")
+    assert row["count"] == 1 and row["samples"] == ["fact:u2"]
+
+
 class FakeDelegator:
     def __init__(self) -> None:
         self.started: list[bool] = []

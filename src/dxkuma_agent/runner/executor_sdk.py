@@ -192,6 +192,38 @@ class SdkRoundExecutor:
             cost=cost,
         )
 
+    @staticmethod
+    async def _audit_anaphora(
+        tx: RoundTransaction, round: Round, payload: CommitPayload
+    ) -> None:
+        """记录本轮靠代词推断落库的主体，供 /audit 观测（ADR-0016 #187）。"""
+        inferred = [
+            f"fact:{f.resolved_subject}"
+            for f in payload.facts
+            if f.resolved_subject and not f.user_id
+        ]
+        inferred += [
+            f"event:{e.resolved_subject}" for e in payload.events if e.resolved_subject
+        ]
+        inferred += [
+            f"relation:{r.resolved_subject_a}"
+            for r in payload.relations
+            if r.resolved_subject_a and not r.user_a_id
+        ]
+        inferred += [
+            f"relation:{r.resolved_subject_b}"
+            for r in payload.relations
+            if r.resolved_subject_b and not r.user_b_id
+        ]
+        if inferred:
+            await tx.audit.write(
+                "anaphora_inferred",
+                round_id=round.id,
+                chat_id=round.chat_id,
+                count=len(inferred),
+                samples=inferred[:5],
+            )
+
     async def _screen_knowledge(
         self,
         chat_id: str,
@@ -975,6 +1007,7 @@ class SdkRoundExecutor:
                 payload = parse_payload(args, chat_id=round.chat_id, sent_ids=sent_ids)
             except ValueError as exc:
                 return fail(str(exc))
+            await self._audit_anaphora(tx, round, payload)
             may_be_empty = bool(payload.knowledge)
             if may_be_empty:
                 await self._screen_knowledge(round.chat_id, events, payload)

@@ -45,6 +45,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = [
   "contract: 需要真实可执行文件的契约测试",
   "integration: 需要真实 Postgres/Qdrant 的验收测试",

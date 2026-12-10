@@ -2,7 +2,8 @@
 
 只导经过门控的样本（`proceed`/`silent`）；未过门控的 `proceed`（payload `gate` 为
 null）在部署侧不参与级一标定，跳过并计数。`outcome` 按 `round_id` 单独导出，
-由回放侧对齐。敏感 chat 可先用 `--chat` 过滤或只保留数值列。
+由回放侧对齐。silent 决策在 round 创建前返回，天然没有 `round_id`，按级一已过参与
+回放、不需要 outcome。敏感 chat 可先用 `--chat` 过滤或只保留数值列。
 """
 
 from __future__ import annotations
@@ -16,10 +17,17 @@ from typing import Any
 
 from sqlalchemy import select
 
+from dxkuma_agent.gating.replay import GATE_KINDS
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import decision as decision_t
 
-GATE_KINDS = ("proceed", "silent")
+
+def _is_gated(row: dict[str, Any]) -> bool:
+    """生产侧未过门控的 proceed 显式带 `"gate": None`；silent 一律经过级一。"""
+    payload = row["payload"]
+    return (
+        row["kind"] == "silent" or "gate" not in payload or payload["gate"] is not None
+    )
 
 
 async def _fetch(
@@ -83,11 +91,7 @@ async def export(
 ) -> dict[str, int]:
     """写 decisions.jsonl / outcomes.jsonl，返回各计数与跳过的未门控样本数。"""
     gates = await _fetch(db, kinds=GATE_KINDS, since=since, until=until, chats=chats)
-    gated = [
-        r
-        for r in gates
-        if r["kind"] == "silent" or r["payload"].get("gate", False) is not None
-    ]
+    gated = [r for r in gates if _is_gated(r)]
     outcomes = await _fetch(
         db, kinds=("outcome",), since=since, until=until, chats=chats
     )

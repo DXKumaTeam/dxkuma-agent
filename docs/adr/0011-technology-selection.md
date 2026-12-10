@@ -86,7 +86,8 @@ TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是�
 
 > **2026-12-10**：流程产物已写，见 [docs/calibration-playbook.md](../calibration-playbook.md)；导出
 > `gating/export.py` + `scripts/export_calibration.py`、回放 `gating/replay.py` + `scripts/replay_calibration.py`
-> 已建（合成 fixture 测试），门控快照在 round 创建后回填 `round_id` 供对齐；真实数据仍缺，数字未产出前保持保守默认。
+> 已建（合成 fixture 测试），proceed 门控快照在 round 创建后回填 `round_id` 供 outcome 对齐；
+> silent 在 round 之前就返回、本无 round，按级一已过参与回放。真实数据仍缺，数字未产出前保持保守默认。
 
 ## 拒绝了
 

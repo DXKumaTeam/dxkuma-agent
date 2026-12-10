@@ -7,7 +7,7 @@
 ## 仍缺
 
 1. **复合方程系数标定**（ADR-0005:445）——`DXKUMA_AFFECT_*` 静态 config 已就位、默认保守，
-   [标定 playbook](calibration-playbook.md) 已写；回放工具与真实数据本身未做。
+   [标定 playbook](calibration-playbook.md) 与回放骨架已建；缺真实数据与真实快照回放。
 2. **真实语料检索质量趋势**（ADR-0009:457）——确定性回归样例集已建，真实语料的趋势记录仍开放。
 
 ## 刻意未覆盖（非缺口，等待触发）

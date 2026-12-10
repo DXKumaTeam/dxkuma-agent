@@ -1,6 +1,6 @@
 # 阈值与系数标定 playbook（ADR-0011 §7 产物）
 
-> 状态：流程文档已写，**回放工具与真实数据未就绪**（零部署）。在此之前所有参数保持保守默认，
+> 状态：流程文档与回放骨架已就绪，**真实数据未就绪**（零部署）。在此之前所有参数保持保守默认，
 > 禁止凭直觉改数。研究材料（Hermes/OpenClaw）里的具体数字只作方向参照，不作来源。
 
 ## 1. 目的
@@ -42,14 +42,25 @@
 
 ## 5. 回放
 
-回放工具（待建）输入导出的 JSONL，输出指标表与逐条 diff：
+回放工具已建：`src/dxkuma_agent/gating/replay.py` 与 `scripts/replay_calibration.py`。输入导出的
+JSONL，输出指标表与逐条差异：
+
+```bash
+uv run python scripts/replay_calibration.py decisions.jsonl \
+  --outcomes outcomes.jsonl --overrides '{"familiarity_weight": 0.4}'
+```
+
+实现边界：只回放级一门（分数/阈值），沉默预算依赖当时 presence 状态，不重算；录制为
+`silent_budget` 的样本按级一已过参与对比。覆盖字段限 `level1_base`、`followup_bonus`、
+`familiarity_weight`、`threshold_base`。步骤：
 
 1. 用快照里的触发、familiarity、unlock、offset、affect 重建 `GateInput`。
 2. 以候选参数重算 `level1_score`/`threshold`/`verdict`，与录制 verdict 对比得混淆矩阵。
 3. 对 `proceed` 样本按 outcome 判"主动是否白说"：`sends == 0` 或无任何 addressed 记误触发。
-4. 召回类样本用同一 query 重跑 `recall.score`/`visible`，按录制排序算 precision@k / MRR。
+4. 召回类样本用同一 query 重跑 `recall.score`/`visible`，按录制排序算 precision@k / MRR（工具未
+   覆盖，需单独脚本）。
 5. 降级率 = `send_failed + cost_rejected` / 尝试数；情感轨迹按相邻快照差分重建，验证锁定/衰减
-   方向不反。
+   方向不反（均属人工核对）。
 
 指标三个：**主动误触发率**（主）、**召回 precision@k**、**降级率**（护栏，不显著变差才算过）。
 

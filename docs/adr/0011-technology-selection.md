@@ -84,8 +84,8 @@ TTS 非 core 硬约束——是**可选能力**（能力 port `probe()` 报是�
 召回 precision@k / 降级率）→ 指定子集在界内在线自调。产物：带保守默认的 `thresholds` 参考 config + 一页标定 playbook。
 **Hermes/OpenClaw 研究里的具体数字明令禁用为来源**（有幻觉嫌疑）。
 
-> **2026-12-10**：流程产物已写，见 [docs/calibration-playbook.md](../calibration-playbook.md)；回放工具与
-> 真实数据仍缺（零部署），数字未产出前保持保守默认。
+> **2026-12-10**：流程产物已写，见 [docs/calibration-playbook.md](../calibration-playbook.md)；回放骨架
+> `gating/replay.py` + `scripts/replay_calibration.py` 已建（合成 fixture 测试），真实数据仍缺，数字未产出前保持保守默认。
 
 ## 拒绝了
 

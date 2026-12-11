@@ -19,9 +19,7 @@
 6. **同一事件多个模糊指代**（ADR-0016:85-90）——`resolved_subject` 是标量，第二个及以上
    消解命中被漏掉。
 7. **回指消解自报置信度无独立校验**（ADR-0016:151）——追踪 issue #187，待评估。
-8. **有副作用的工具调用可被 `task.cancel()` 中断到一半**（ADR-0019:73-75）——追踪
-   issue #189。
-9. **Callback 写入与撤销的已知竞态**（ADR-0020:123-125）——记录在案、暂不修。
+8. **Callback 写入与撤销的已知竞态**（ADR-0020:123-125）——记录在案、暂不修。
 
 ## 刻意未覆盖（非缺口，等待触发）
 
@@ -57,6 +55,7 @@
 | 0016:107-115 | event_id 旁挂引用 | 迁移 0023、`commit_memory` schema、快照 `（id=…）`；`test_event_stores_reference` |
 | 0018:10,55 | 成长感（技能自改进复用查重合并） | `docs/adr/0006:108`、`reflection/skills.py` |
 | 0019:66-71 | 工具调用超时上界 | `executor_sdk.py:119`、`wrap_tool(timeout_seconds=...)` |
+| 0019:73-75 | 副作用工具 cancel 保护 | `executor_sdk.shielded` + `tests/test_side_effect_shield.py` |
 | 0020:88-90 | 六成本池 | `storage/cost.py:13-21`（含 `delegate`） |
 | 0020:113-114 | 委托任务落库 | `delegator.py:98`；`recovery.py:32` |
 | 0025:67 | 即刻追问无 sleep 可测入口 | `_tick_path` + `test_entry.py::test_tick_path_selects_followup_and_skips_group_drive` |

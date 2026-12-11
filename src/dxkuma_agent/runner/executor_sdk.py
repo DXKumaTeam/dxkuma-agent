@@ -49,6 +49,38 @@ MCP_SERVER = "agent"
 MAIN_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch"]
 logger = logging.getLogger(__name__)
 
+# 外部副作用工具：被 cancel 时等它跑完，避免半途中断（ADR-0019 #189）。
+SIDE_EFFECT_TOOLS = frozenset(
+    {
+        "reply",
+        "commit_memory",
+        "self_recall",
+        "edit",
+        "react",
+        "poke",
+        "like_profile",
+        "send_sticker",
+        "send_voice",
+    }
+)
+
+
+def shielded(handler: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """cancel 到达后仍等内层副作用完成，再让 CancelledError 继续上抛。"""
+
+    async def run(args: Any) -> Any:
+        task = asyncio.ensure_future(handler(args))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            try:
+                await task
+            except Exception:
+                logger.warning("side-effect tool failed after cancel", exc_info=True)
+            raise
+
+    return run
+
 
 def tool_context(trigger: TriggerKind) -> str:
     if trigger in {TriggerKind.DRIVE, TriggerKind.FOLLOWUP, TriggerKind.SLOW_INTERRUPT}:
@@ -1427,6 +1459,10 @@ class SdkRoundExecutor:
         ):
             tools.append(search_memory)
             allowed.append(f"mcp__{MCP_SERVER}__search_memory")
+
+        for t in tools:
+            if t.name in SIDE_EFFECT_TOOLS:
+                t.handler = shielded(t.handler)
 
         if self._tool_registry is not None:
             disabled = (

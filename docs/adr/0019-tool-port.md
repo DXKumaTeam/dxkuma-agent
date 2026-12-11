@@ -70,9 +70,13 @@ reactive轮次无限期挂起。这与[ADR-0020](0020-deep-task-delegation.md)�
 执行，但工具port本身缺失超时上界，意味着红线1在源头就没有被真正保障。**处置：开修复票，
 追踪于 [issue #183](https://code.srcz.one/ProjectKuma/arise/issues/183)。**
 
-**② 有副作用的工具调用可能被task.cancel()中断到一半**：与[ADR-0020](0020-deep-task-delegation.md)
+**② 有副作用的工具调用可能被task.cancel()中断到一半**：与[ADR-0020](0020-deep-delegation.md)
 "取消是真中断"这条决策共同涉及，详见该ADR对应更新节，追踪于
 [issue #189](https://code.srcz.one/ProjectKuma/arise/issues/189)。
+
+> **2026-12-11 落地**：`executor_sdk.shielded` 对 `SIDE_EFFECT_TOOLS`（reply/commit/撤回/
+> 编辑/戳/赞/贴纸/语音）生效——cancel 到达后先等副作用跑完再上抛；失败仅记日志。
+> 测试：`tests/test_side_effect_shield.py`。
 
 ## 底物差异（本仓）
 

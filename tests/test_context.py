@@ -191,6 +191,15 @@ def test_parse_event_multiple_subjects() -> None:
         sent_ids={},
     )
     assert legacy.events[0].resolved_subjects == ["u3"]
+    empty = parse_payload(
+        {
+            "resolved_subject": "u4",
+            "events": [{"description": "d", "resolved_subjects": [""]}],
+        },
+        chat_id="c",
+        sent_ids={},
+    )
+    assert empty.events[0].resolved_subjects == ["u4"]
 
 
 def test_parse_entry_subject_overrides_fallback() -> None:

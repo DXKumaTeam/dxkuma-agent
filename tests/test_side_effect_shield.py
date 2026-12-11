@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
-from dxkuma_agent.runner.executor_sdk import SIDE_EFFECT_TOOLS, shielded
+from dxkuma_agent.domain import MediaRef
+from dxkuma_agent.runner.executor_sdk import (
+    SIDE_EFFECT_TOOLS,
+    media_placeholder,
+    protected,
+    shielded,
+)
 
 
 async def test_shielded_handler_finishes_after_cancel() -> None:
@@ -57,3 +64,27 @@ async def test_shielded_handler_failure_still_cancels() -> None:
 
 def test_side_effect_set_covers_critical_tools() -> None:
     assert {"reply", "commit_memory", "self_recall", "edit"} <= SIDE_EFFECT_TOOLS
+
+
+async def test_protected_wraps_only_listed_tools(caplog) -> None:
+    calls: list[object] = []
+
+    async def handler(args: object) -> dict[str, object]:
+        calls.append(args)
+        return {}
+
+    reply = SimpleNamespace(name="reply", handler=handler)
+    other = SimpleNamespace(name="other", handler=handler)
+    protected([reply, other])
+    assert reply.handler is not handler
+    assert other.handler is handler
+    assert "无对应工具" in caplog.text
+    assert await reply.handler("x") == {}
+    assert calls == ["x"]
+
+
+def test_file_placeholder_with_and_without_name() -> None:
+    named = MediaRef("file", "application/pdf", url="http://d", name="a.pdf")
+    unnamed = MediaRef("file", "application/pdf", url="http://d")
+    assert media_placeholder(named) == "[文件 a.pdf] http://d"
+    assert media_placeholder(unnamed) == "[文件] http://d"

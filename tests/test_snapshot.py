@@ -63,7 +63,7 @@ def fact(key: str, value: str, status: str = "confirmed") -> FactRow:
     )
 
 
-def event(desc: str) -> EventRow:
+def event(desc: str, event_id: str | None = None) -> EventRow:
     return EventRow(
         id="e1",
         chat_id="g:1",
@@ -74,6 +74,7 @@ def event(desc: str) -> EventRow:
         sensitivity="normal",
         mood=None,
         occurred_at=datetime.now(UTC),
+        event_id=event_id,
     )
 
 
@@ -109,6 +110,15 @@ def test_snapshot_sections_order_and_tentative() -> None:
     assert "引用：原话" in out
     assert "对方：更早的原话" in out
     assert "我：我发过" in out
+
+
+def test_snapshot_event_reference_marker() -> None:
+    out = render_snapshot(
+        SnapshotData(recent_events=[event("续上次", "e0")], recalled=[event("旧事")])
+    )
+    assert "id=e1，续 e0" in out
+    recalled_line = out.split("想起的相关事情：\n", 1)[1]
+    assert recalled_line.startswith("-（id=e1）")
 
 
 def test_snapshot_budget_truncates() -> None:

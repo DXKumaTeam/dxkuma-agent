@@ -33,7 +33,7 @@ async def test_send_failed_releases_and_records() -> None:
     tx, r = make()
     key = await tx.send("a")
     await tx.send_failed(key)
-    assert tx.failed == {key}
+    assert tx.failed_keys == {key}
     assert r.sends == 0
 
 

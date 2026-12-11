@@ -120,9 +120,9 @@ subject` 语义上是这批解析里"通过代词/模糊指代上下文推断出
 ## 更新（2026-12-11，落地）：event_id 半消解
 
 - 快照的"近期事件"与"想起的相关事情"行加 `（id=…）`，模型据此可回填 event_id。
-- `commit_memory` 事件 schema、`EventEntry`、`event` 表（迁移 0023）新增 `event_id`；
+- `commit_memory` 事件 schema、`EventEntry`、`event` 表（迁移 0024）新增 `event_id`；
   落库为旁挂引用，不做合并——合并语义仍待独立设计。
-- 仍不做：event_id 有效性校验（填了不存在也只是悬空引用）、多指代标量限制（上文第 6 项）。
+- 仍不做：event_id 有效性校验（填了不存在也只是悬空引用）。
 
 ## 更新（2026-08-17，issue #144 评估拍板 + issue #146 实现期）：`relations` 补齐第四个写入目标，回指消解四类写入目标全部落地
 

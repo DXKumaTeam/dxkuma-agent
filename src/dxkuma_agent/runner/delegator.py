@@ -86,6 +86,18 @@ class Delegator:
     def _lock(self, chat_id: str) -> asyncio.Lock:
         return self._locks.setdefault(chat_id, asyncio.Lock())
 
+    def _forget(
+        self, chat_id: str, task: asyncio.Task[None]
+    ) -> Callable[[asyncio.Task[None]], None]:
+        def done(finished: asyncio.Task[None]) -> None:
+            if self._tasks.get(chat_id) is finished:
+                self._tasks.pop(chat_id, None)
+            lock = self._locks.get(chat_id)
+            if lock is not None and not lock.locked() and not lock._waiters:
+                self._locks.pop(chat_id, None)
+
+        return done
+
     def busy(self, chat_id: str) -> bool:
         task = self._tasks.get(chat_id)
         return task is not None and not task.done()
@@ -106,7 +118,7 @@ class Delegator:
         self._tasks[chat_id] = task
         self._ids[chat_id] = task_id
         self._preemptible[chat_id] = preemptible
-        task.add_done_callback(lambda _t: self._tasks.pop(chat_id, None))
+        task.add_done_callback(self._forget(chat_id, task))
         return task_id
 
     async def preempt(self, chat_id: str) -> bool:
@@ -134,33 +146,34 @@ class Delegator:
                 await task
             except asyncio.CancelledError:
                 pass
-            # 完成临界段先拿到锁时，回调已写入，不再改写成 cancelled。
+            # 完成临界段先拿到锁时回调已写入；未被调度就取消的任务由这里补写。
             if task.cancelled() and task_id:
                 await self._db.finish(task_id, state="cancelled", result=None)
             return True
 
     async def _work(self, chat_id: str, task_id: str, prompt: str) -> None:
-        async with self._sem:
-            try:
-                result = await self._run(prompt, chat_id)
-            except asyncio.CancelledError:
-                await self._db.finish(task_id, state="cancelled", result=None)
-                raise
-            except Exception as exc:
-                async with self._lock(chat_id):
-                    await self._db.finish(task_id, state="failed", result=None)
-                    await self._callbacks.add(
-                        chat_id, content=f"（深挖失败：{type(exc).__name__}）"
+        try:
+            async with self._sem:
+                try:
+                    result = await self._run(prompt, chat_id)
+                except Exception as exc:
+                    async with self._lock(chat_id):
+                        await self._db.finish(task_id, state="failed", result=None)
+                        await self._callbacks.add(
+                            chat_id, content=f"（深挖失败：{type(exc).__name__}）"
+                        )
+                    return
+                text = result.strip()[: self._result_chars] or "（没有产出结果）"
+                if self._cost is not None and getattr(result, "tokens", 0):
+                    await self._cost.add(
+                        "delegate",
+                        amount=0.0,
+                        tokens=getattr(result, "tokens", 0),
+                        chat_id=chat_id,
                     )
-                return
-            text = result.strip()[: self._result_chars] or "（没有产出结果）"
-            if self._cost is not None and getattr(result, "tokens", 0):
-                await self._cost.add(
-                    "delegate",
-                    amount=0.0,
-                    tokens=getattr(result, "tokens", 0),
-                    chat_id=chat_id,
-                )
-            async with self._lock(chat_id):
-                await self._db.finish(task_id, state="done", result=text)
-                await self._callbacks.add(chat_id, content=text)
+                async with self._lock(chat_id):
+                    await self._db.finish(task_id, state="done", result=text)
+                    await self._callbacks.add(chat_id, content=text)
+        except asyncio.CancelledError:
+            await self._db.finish(task_id, state="cancelled", result=None)
+            raise

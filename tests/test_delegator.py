@@ -31,6 +31,8 @@ async def test_success_creates_callback(env) -> None:
     d = Delegator(store, calls, run)
     task_id = await d.start("c", "查成绩")
     await drain(d)
+    await asyncio.sleep(0)
+    assert d._locks == {}
     assert task_id is not None
     row = await store.by_id(task_id)
     assert row is not None and row["state"] == "done" and row["result"] == "结果:查成绩"

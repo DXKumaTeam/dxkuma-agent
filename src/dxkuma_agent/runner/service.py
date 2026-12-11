@@ -973,7 +973,7 @@ class RoundService:
                     "addressed": sorted(addressed),
                     "skipped": sorted(skipped),
                     "sends": len(records),
-                    "send_failed": len(tx.failed),
+                    "send_failed": len(tx.failed_keys),
                     "intents": injected.intents,
                     "recalled_ids": injected.recalled,
                     "archived_ids": injected.archived,

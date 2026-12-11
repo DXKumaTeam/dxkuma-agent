@@ -44,13 +44,13 @@
 | 0009:297-322 | occurred_at / 相对时间 / embedding 补扫 | 2026-12-08 节；`memory/relative_time.py`、`event.occurred_at` |
 | 0009:348-360 | archive 接入召回 | 2026-12-08 节；`SqlMemory.archive_recall` |
 | 0009:366-375 | tentative→confirmed 晋升通道 | 2026-12-08 节；`write_commit` 的 `promotion_count`/`auto_promoted` |
-| 0012:174 | outcome 快照带 `send_failed` | `transaction.py` 的 `failed` 集；`service.py` outcome payload |
+| 0012:174 | outcome 快照带 `send_failed` | `transaction.py` 的 `failed_keys` 集；`service.py` outcome payload |
 | 0013:56 | `economic_hook` | `executor_sdk.py:151,1335`；`test_executor_relations.py:274` |
 | 0014:145 | `InteractionEvent.is_bot` | `domain.py:51`；`adapters/interactions.py:70,85` |
 | 0015:173-181 | 日期临近触发 | `commit.py:81`、`trigger.py:21,46` |
 | 0016:85-90 | 多指代列表化 | `EventEntry.resolved_subjects`、`_subjects`、`test_event_merges_multiple_resolved_subjects` |
 | 0016:126 | relations 同类代词兜底 | `executor_sdk.py:891-893`、`commit_parse.py:104` |
-| 0016:107-115 | event_id 旁挂引用 | 迁移 0023、`commit_memory` schema、快照 `（id=…）`；`test_event_stores_reference` |
+| 0016:107-115 | event_id 旁挂引用 | 迁移 0024、`commit_memory` schema、快照 `（id=…）`；`test_event_stores_reference` |
 | 0018:10,55 | 成长感（技能自改进复用查重合并） | `docs/adr/0006:108`、`reflection/skills.py` |
 | 0019:66-71 | 工具调用超时上界 | `executor_sdk.py:119`、`wrap_tool(timeout_seconds=...)` |
 | 0019:73-75 | 副作用工具 cancel 保护 | `executor_sdk.shielded` + `tests/test_side_effect_shield.py` |

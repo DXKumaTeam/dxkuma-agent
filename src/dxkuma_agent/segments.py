@@ -20,6 +20,10 @@ def _data(seg: dict[str, Any]) -> dict[str, Any]:
     return seg.get("data") or {}
 
 
+def file_label(name: object) -> str:
+    return f"[文件 {name}]" if name else "[文件]"
+
+
 def text_of(seg: dict[str, Any]) -> str:
     kind = seg.get("type", "")
     template = SEGMENT_TEXT.get(kind)
@@ -29,7 +33,7 @@ def text_of(seg: dict[str, Any]) -> str:
     if kind == "text":
         return str(data.get("text", ""))
     if kind == "file" and data.get("name"):
-        return f"[文件 {data['name']}]"
+        return file_label(data["name"])
     return template.format(name=data.get("name", data.get("id", "")))
 
 
@@ -46,6 +50,5 @@ def media_line(seg: dict[str, Any]) -> str | None:
     if kind in STICKER_TYPES and data.get("summary"):
         return f"[贴纸] {data['summary']}"
     if kind == "file" and url:
-        label = f"[文件 {data['name']}]" if data.get("name") else "[文件]"
-        return f"{label} {url}"
+        return f"{file_label(data.get('name'))} {url}"
     return None

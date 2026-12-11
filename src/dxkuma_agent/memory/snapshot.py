@@ -106,8 +106,10 @@ def render_snapshot(data: SnapshotData, max_chars: int = 6000) -> str:
                 break
     if data.recent_events and w.section("近期事件："):
         for e in data.recent_events:
+            ref = f"，续 {e.event_id}" if e.event_id else ""
             if not w.line(
-                f"-（id={e.id}）[{_time(e.occurred_at)}] {_clip(e.description, 400)}",
+                f"-（id={e.id}{ref}）[{_time(e.occurred_at)}] "
+                f"{_clip(e.description, 400)}",
                 450,
             ):
                 break

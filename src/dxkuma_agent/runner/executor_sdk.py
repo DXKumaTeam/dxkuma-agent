@@ -41,6 +41,7 @@ from dxkuma_agent.runner.speech import DISPLAY_MODES, SpeechFormatter
 from dxkuma_agent.runner.state import Round, TriggerKind
 from dxkuma_agent.runner.transaction import RoundTransaction
 from dxkuma_agent.runner.workspace import ensure as ensure_workspace
+from dxkuma_agent.segments import file_label
 from dxkuma_agent.storage.memory_read import SqlMemory
 from dxkuma_agent.tools.port import ToolRegistry, wrap_tool
 
@@ -61,6 +62,7 @@ SIDE_EFFECT_TOOLS = frozenset(
         "like_profile",
         "send_sticker",
         "send_voice",
+        "inject_skills",
     }
 )
 
@@ -120,6 +122,22 @@ class ReplySender(Protocol):
     async def like(self, user_id: str) -> None: ...
 
     async def send_file(self, chat: ChatKey, text: str, *, filename: str) -> None: ...
+
+
+def media_placeholder(m: Any) -> str:
+    if m.kind == "file":
+        return f"{file_label(m.name)} {m.url or '（无地址）'}"
+    return f"[{m.kind}] {m.url or '（无地址）'}"
+
+
+def protected(tools: list[Any]) -> None:
+    """给副作用工具套 cancel 保护；名单没匹配上的工具名打日志。"""
+    missing = SIDE_EFFECT_TOOLS - {t.name for t in tools}
+    if missing:
+        logger.warning("SIDE_EFFECT_TOOLS 无对应工具：%s", sorted(missing))
+    for t in tools:
+        if t.name in SIDE_EFFECT_TOOLS:
+            t.handler = shielded(t.handler)
 
 
 @dataclass(slots=True)
@@ -1464,9 +1482,7 @@ class SdkRoundExecutor:
             tools.append(search_memory)
             allowed.append(f"mcp__{MCP_SERVER}__search_memory")
 
-        for t in tools:
-            if t.name in SIDE_EFFECT_TOOLS:
-                t.handler = shielded(t.handler)
+        protected(tools)
 
         if self._tool_registry is not None:
             disabled = (
@@ -1606,10 +1622,7 @@ class SdkRoundExecutor:
                     chat_id=str(events[-1].chat),
                 )
             for m in placeholder:
-                if m.kind == "file":
-                    extra.append(f"[文件 {m.name or ''}] {m.url or '（无地址）'}")
-                else:
-                    extra.append(f"[{m.kind}] {m.url or '（无地址）'}")
+                extra.append(media_placeholder(m))
             for m in native:
                 if m.kind != "image":
                     extra.append(f"[{m.kind}] {m.url or '（无地址）'}")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -518,7 +519,7 @@ async def _linger_loop() -> None:
 
 
 def _tick_path(
-    chat: ChatKey, state: dict[str, Any], intents: list, now: datetime
+    chat: ChatKey, state: Mapping[str, Any], intents: list, now: datetime
 ) -> TriggerPath | None:
     """到期状态 → 触发路径；群聊无意图的普通 tick 直接跳过。"""
     path = (
@@ -587,7 +588,7 @@ async def _drive_loop() -> None:
                     )
                     continue
                 intents = await _drive.due_intents(chat_id, now)
-                path = _tick_path(chat, dict(state), intents, now)
+                path = _tick_path(chat, state, intents, now)
                 if path is None:
                     continue
                 await _service.drive_tick(chat, actor, path, intents)

@@ -342,13 +342,16 @@ async def test_status_notices_honor_capability_bits(monkeypatch) -> None:
     from dxkuma_agent.adapters.onebot11 import CAPABILITIES
 
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
-    monkeypatch.setattr(
-        "dxkuma_agent.entry_reactive.CAPABILITIES",
-        replace(CAPABILITIES, read_typing_status=False, read_online_status=False),
-    )
+    target = "dxkuma_agent.entry_reactive.CAPABILITIES"
+    monkeypatch.setattr(target, replace(CAPABILITIES, read_typing_status=False))
     for notice in ("typing", "online"):
         await _on_notice(FakeBot(), FakeEvent({"notice_type": notice, "user_id": "u1"}))
-    assert calls == []
+    assert calls == [("online", "onebot12:private:u1")]
+    calls.clear()
+    monkeypatch.setattr(target, replace(CAPABILITIES, read_online_status=False))
+    for notice in ("typing", "online"):
+        await _on_notice(FakeBot(), FakeEvent({"notice_type": notice, "user_id": "u1"}))
+    assert calls == [("typing", "u1")]
     assert CAPABILITIES.read_typing_status and CAPABILITIES.read_online_status
 
 

@@ -14,7 +14,14 @@ ENV PYTHONUNBUFFERED=1 \
 COPY --from=uv /uv /uvx /bin/
 
 RUN dnf install -y --setopt=install_weak_deps=False \
-        ca-certificates curl git ripgrep tini gcc glibc-devel \
+        ca-certificates curl git gcc glibc-devel \
+    && curl -fsSL -o /usr/bin/tini \
+        https://github.com/krallin/tini/releases/download/v0.19.0/tini-static-amd64 \
+    && chmod +x /usr/bin/tini \
+    && curl -fsSL \
+        https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz \
+        | tar -xz -C /usr/local/bin --strip-components=1 \
+            ripgrep-14.1.1-x86_64-unknown-linux-musl/rg \
     && uv python install 3.15 \
     && dnf clean all
 

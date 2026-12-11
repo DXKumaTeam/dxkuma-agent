@@ -43,8 +43,9 @@ class QdrantStore:
         checkpoint: str,
         dim: int,
         skill: str = "skill",
+        key: str | None = None,
     ) -> None:
-        self._client = AsyncQdrantClient(url=url)
+        self._client = AsyncQdrantClient(url=url, api_key=key)
         self._collections = (episodic, checkpoint, skill)
         self._dim = dim
 

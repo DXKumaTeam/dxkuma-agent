@@ -146,6 +146,7 @@ class Settings:
     environment: str = ENVIRONMENT
     pg_dsn: str = os.environ.get("DXKUMA_PG_DSN") or _DEFAULT_PG_DSN
     qdrant_url: str = os.environ.get("DXKUMA_QDRANT_URL") or _DEFAULT_QDRANT_URL
+    qdrant_key: str | None = os.environ.get("DXKUMA_QDRANT_KEY") or None
     vec_db_path: str = os.environ.get("DXKUMA_VEC_DB_PATH", "data/dxkuma-vec.db")
     workspace_root: str = os.environ.get("DXKUMA_WORKSPACE_ROOT", "data/workspaces")
     workspace_isolation: bool = os.environ.get("DXKUMA_WORKSPACE_ISOLATION", "1") != "0"

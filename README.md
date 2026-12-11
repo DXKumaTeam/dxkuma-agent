@@ -39,8 +39,9 @@ cp .env.example .env   # 至少填 ONEBOT_V11_ACCESS_TOKEN、ANTHROPIC_AUTH_TOKE
 docker compose up -d --build
 ```
 
-compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提供 `DXKUMA_PG_DSN`
-（`postgresql+asyncpg://`）与 `DXKUMA_QDRANT_URL`，并把 `PORT` 暴露给 OneBot 反向 WS。
+compose 默认连接 `.env` 里的已有 PG/Qdrant；`--profile bundled` 才一并起 Postgres 19 与 Qdrant
+1.20.3。生产单独跑镜像时须提供 `DXKUMA_PG_DSN`（`postgresql+asyncpg://`）与
+`DXKUMA_QDRANT_URL`（开鉴权另配 `DXKUMA_QDRANT_KEY`），并把 `PORT` 暴露给 OneBot 反向 WS。
 远程生产（拉 GHCR 镜像、试运行闸门、备份/回滚）见 [`docs/deploy-production.md`](docs/deploy-production.md)。
 
 ## 环境
@@ -48,7 +49,7 @@ compose 一并起 Postgres 19 与 Qdrant 1.20.3。生产单独跑镜像时须提
 - Python 3.15
 - 存储：`DXKUMA_ENV` 默认 `dev`——结构化库用 `data/dxkuma.db`（SQLite，启动自动建表），向量用
   `data/dxkuma-vec.db`（sqlite-vec）；`DXKUMA_ENV=prod` 强制 `DXKUMA_PG_DSN` 为 PostgreSQL 且必须设
-  `DXKUMA_QDRANT_URL`。dev 下也可显式设 `DXKUMA_PG_DSN`／`DXKUMA_QDRANT_URL` 单独切回外部服务；
+  `DXKUMA_QDRANT_URL`（开鉴权时配 `DXKUMA_QDRANT_KEY`）。dev 下也可显式设 `DXKUMA_PG_DSN`／`DXKUMA_QDRANT_URL` 单独切回外部服务；
   `DXKUMA_VEC_DB_PATH` 可改本地向量库路径。SQLite 依赖在 dev 组。
 - 会话隔离：`DXKUMA_WORKSPACE_ROOT`（默认 `data/workspaces`）下每 chat 一个 cwd，
   沙盒写入边界跟随；`DXKUMA_WORKSPACE_ISOLATION=0` 回退进程 cwd；`/forget` 删目录、

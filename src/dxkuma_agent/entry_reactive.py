@@ -165,6 +165,7 @@ async def _start() -> None:
             checkpoint=SETTINGS.checkpoint_collection,
             skill=SETTINGS.skill_collection,
             dim=SETTINGS.embedding_dim,
+            key=SETTINGS.qdrant_key,
         )
     else:
         _vectors = SqliteVecStore(

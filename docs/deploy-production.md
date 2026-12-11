@@ -6,6 +6,8 @@
 ## 0. 前提
 
 - 生产主机：Linux amd64，Docker Engine + Compose v2，能出网到 GHCR 与模型网关。
+- **已有 PostgreSQL 19 与 Qdrant 1.20.3**（推荐），用 `.env` 的 `DXKUMA_PG_DSN`/
+  `DXKUMA_QDRANT_URL` 指向；没有才用 compose 的 `--profile bundled` 自带。
 - OneBot 11 实现（NapCat／Lagrange 等）与 bot QQ 已就绪；**优先放同一台机/同一 compose 网络**，
   端口不必对公网开放。
 - 一个管理员 QQ 写 `DXKUMA_ADMIN_IDS`；一个测试群用于白名单。
@@ -37,7 +39,6 @@ DRIVER=~fastapi
 HOST=0.0.0.0
 PORT=8080
 ONEBOT_V11_ACCESS_TOKEN=<随机长串>
-POSTGRES_PASSWORD=<随机长串>
 DXKUMA_ADMIN_IDS=<管理员QQ>
 DXKUMA_TRIAL_MODE=1
 ANTHROPIC_BASE_URL=<网关或官方>
@@ -45,6 +46,13 @@ ANTHROPIC_AUTH_TOKEN=<token>
 DXKUMA_SIDE_MODEL=<旁路模型>
 DXKUMA_EMBEDDING_URL=<embedding api_base>
 DXKUMA_EMBEDDING_API_KEY=<key>
+# 已有 PG/Qdrant：填实际地址；不填则用 bundled 自带
+DXKUMA_PG_DSN=postgresql+asyncpg://<user>:<pass>@<host>:5432/<db>
+DXKUMA_QDRANT_URL=http://<host>:6333
+# Qdrant 开鉴权时
+# DXKUMA_QDRANT_KEY=<key>
+# 仅 bundled 模式使用；外部 PG 可留空
+POSTGRES_PASSWORD=<随机长串>
 # 试运行期的有限上限（1 次=1 点，1k tokens=1 点；0 为无限）
 DXKUMA_COST_CAP_REPLY=200
 DXKUMA_COST_CAP_PROACTIVE=50
@@ -52,6 +60,10 @@ DXKUMA_COST_CAP_REFLECTION=40
 DXKUMA_COST_CAP_DELEGATE=40
 DXKUMA_COST_CAP_EMBEDDING=500
 ```
+
+- 外部 PG 需提前建库并授予该账号建表权限；容器入口会按 `DXKUMA_PG_DSN` 自动迁移。
+- 外部 Qdrant 在另一台机时，bot 容器要能路由到它（Linux 用主机 IP/内网，Docker Desktop 用
+  `host.docker.internal`）；Qdrant 开了鉴权时填 `DXKUMA_QDRANT_KEY`。
 
 - 自定义人格：把文件放主机，compose 里挂载并设 `DXKUMA_PERSONA_PATH`；不设用镜像内默认。
 - 网关不是 `api.anthropic.com` 时，沙盒默认严格白名单会挡住 Bash 出网，需用 `DXKUMA_SANDBOX`
@@ -67,7 +79,10 @@ compose 会把 `PORT` 发布到主机。OneBot 在不同主机时，只对该来
 ## 4. 首次启动
 
 ```bash
+# 已有 PG/Qdrant（.env 已填 DSN）
 docker compose up -d --no-build bot
+# 或 bundled 自带后端
+docker compose --profile bundled up -d
 docker compose logs -f bot     # 等 "Application startup complete"
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
 ```
@@ -90,8 +105,9 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
 
 ## 7. 备份与恢复
 
-- 每日 `pg_dump -U dxkuma dxkuma` 到异地；Qdrant 卷 `qdrant-data` 与 `bot-data`
-  同步快照。恢复顺序：先 PG，再 Qdrant/数据卷，最后起 bot。
+- 外部 PG/Qdrant 走已有的备份策略，先确认备份覆盖 `dxkuma` 库与所用 collection。
+- bundled 模式每日 `pg_dump -U dxkuma dxkuma` 到异地，Qdrant 卷 `qdrant-data` 与
+  `bot-data` 同步快照。恢复顺序：先 PG，再 Qdrant/数据卷，最后起 bot。
 - 审计 30 天自动清理；需要长期留存就先导出 JSONL 再清理。
 
 ## 8. 更新与回滚
@@ -110,3 +126,4 @@ docker compose pull bot && docker compose up -d --no-build bot
 - 在线/输入 notice 依赖 OneBot 实现推送；不推时对应状态无数据。
 - 首次真实平台链路即生产浸泡，协议细节问题按冒烟清单记录，不预先假定通过。
 - 单机 compose 是当前推荐形状；多副本需 `DXKUMA_SKIP_MIGRATE=1` 与共享 PG/Qdrant。
+- 外部 PG 版本须 19（迁移按此验证）；Qdrant 须 1.20.3。

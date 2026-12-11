@@ -1,7 +1,9 @@
-# 单机部署示例：bot + Postgres + Qdrant。
+# 部署示例：默认连已有 Postgres/Qdrant（在 .env 设 DXKUMA_PG_DSN/DXKUMA_QDRANT_URL）；
+# 需要自带走 `--profile bundled`。
 # 先 cp .env.example .env，至少填 ONEBOT_V11_ACCESS_TOKEN 与 ANTHROPIC_AUTH_TOKEN。
 services:
   postgres:
+    profiles: ["bundled"]
     image: postgres:19
     environment:
       POSTGRES_USER: dxkuma
@@ -16,6 +18,7 @@ services:
       retries: 10
 
   qdrant:
+    profiles: ["bundled"]
     image: qdrant/qdrant:v1.20.3
     volumes:
       - qdrant-data:/qdrant/storage
@@ -33,8 +36,8 @@ services:
     environment:
       DXKUMA_ENV: prod
       HOST: 0.0.0.0
-      DXKUMA_PG_DSN: postgresql+asyncpg://dxkuma:${POSTGRES_PASSWORD:-dxkuma}@postgres:5432/dxkuma
-      DXKUMA_QDRANT_URL: http://qdrant:6333
+      DXKUMA_PG_DSN: ${DXKUMA_PG_DSN:-postgresql+asyncpg://dxkuma:${POSTGRES_PASSWORD:-dxkuma}@postgres:5432/dxkuma}
+      DXKUMA_QDRANT_URL: ${DXKUMA_QDRANT_URL:-http://qdrant:6333}
     ports:
       - "${PORT:-8080}:${PORT:-8080}"
     volumes:
@@ -43,8 +46,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+        required: false
       qdrant:
         condition: service_healthy
+        required: false
 
 volumes:
   pg-data:

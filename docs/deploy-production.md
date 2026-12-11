@@ -13,18 +13,22 @@
 - 一个管理员 QQ 写 `DXKUMA_ADMIN_IDS`；一个测试群用于白名单。
 - 仓库包为私有：生产主机需要能读 `packages` 的 GitHub PAT，先 `docker login ghcr.io`。
 
-## 1. 取代码与镜像
+## 1. 登录并拉镜像（不必取代码）
 
 ```bash
-git clone https://github.com/DXkumaTeam/dxkuma-agent.git
-cd dxkuma-agent
 echo "$GHCR_PAT" | docker login ghcr.io -u <github-user> --password-stdin
 export DXKUMA_IMAGE_TAG=sha-<7位>   # 固定到某个 main 构建，不要用 latest 漂移
-docker compose pull bot
+docker pull ghcr.io/dxkumateam/dxkuma-agent:$DXKUMA_IMAGE_TAG
 ```
 
-镜像 `linux/amd64`、非 root `dxkuma`、启动前自动 `alembic upgrade head`；多副本时除一个外
-设 `DXKUMA_SKIP_MIGRATE=1`。
+需要 compose 时只取这一个文件（仓库私有，用已登录的 `gh`）：
+
+```bash
+gh api repos/DXkumaTeam/dxkuma-agent/contents/docker-compose.yml \
+  -H "Accept: application/vnd.github.raw" > docker-compose.yml
+```
+
+不用 compose 也可以（外部 PG/Qdrant 时推荐），见第 4 节 `docker run`。
 
 ## 2. 配置 `.env`（600 权限，不入库）
 
@@ -78,12 +82,22 @@ compose 会把 `PORT` 发布到主机。OneBot 在不同主机时，只对该来
 
 ## 4. 首次启动
 
+镜像 `linux/amd64`、非 root `dxkuma`、启动前按 DSN 自动 `alembic upgrade head`；多副本时除一个外
+设 `DXKUMA_SKIP_MIGRATE=1`。
+
 ```bash
-# 已有 PG/Qdrant（.env 已填 DSN）
+# 不用 compose（外部 PG/Qdrant）
+docker run -d --name dxkuma --restart unless-stopped \
+  --env-file .env -e DXKUMA_ENV=prod -e HOST=0.0.0.0 \
+  -p "${PORT:-8080}:${PORT:-8080}" \
+  -v dxkuma-data:/app/data -v dxkuma-claude:/home/dxkuma/.claude \
+  ghcr.io/dxkumateam/dxkuma-agent:$DXKUMA_IMAGE_TAG
+
+# 或 compose：外部后端只用 bot；bundled 自带后端
 docker compose up -d --no-build bot
-# 或 bundled 自带后端
 docker compose --profile bundled up -d
-docker compose logs -f bot     # 等 "Application startup complete"
+
+docker logs -f dxkuma          # 或 docker compose logs -f bot，等 "Application startup complete"
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
 ```
 
@@ -107,7 +121,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
 
 - 外部 PG/Qdrant 走已有的备份策略，先确认备份覆盖 `dxkuma` 库与所用 collection。
 - bundled 模式每日 `pg_dump -U dxkuma dxkuma` 到异地，Qdrant 卷 `qdrant-data` 与
-  `bot-data` 同步快照。恢复顺序：先 PG，再 Qdrant/数据卷，最后起 bot。
+  `bot-data`/`dxkuma-data` 同步快照。恢复顺序：先 PG，再 Qdrant/数据卷，最后起 bot。
 - 审计 30 天自动清理；需要长期留存就先导出 JSONL 再清理。
 
 ## 8. 更新与回滚

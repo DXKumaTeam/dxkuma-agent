@@ -285,8 +285,24 @@ grill 时核实：本条与 [issue #180](https://code.srcz.one/ProjectKuma/arise
 “平台信号入口未接”，不再把平行感知算作遗留。
 
 > **2026-12-10 二轮复核**：入口已部分接入——poke/reaction 经 onebot12 notice →
-> `environment_signal` → `environment_tick`；`AmbientTelemetrySignal` 仍零消费方，见
-> [gaps.md](../gaps.md) 第 5 项。
+> `environment_signal` → `environment_tick`；`AmbientTelemetrySignal` 零消费方，见
+> [gaps.md](../gaps.md) 第 5 项。**2026-12-11 已收口**，见下节。
+
+## 更新（2026-12-11）：遥测接真实入口（私聊状态 notice）
+
+不再等外部 VLM/设备源：能真实到达入口的私聊 `typing`/`input_status` 与 `online`/`presence`/
+`friend_online` notice 先按遥测分型接上，同时兑现 tier-1/tier-2 两档语义。
+
+- `onebot12.ambient_telemetry` 只在无 `group_id` 时构 `AmbientTelemetrySignal`；`typing`/
+  `input_status` 记 `significant=False`，只喂 tier-1 速率；三种上线名记显著，照样进 tier-2
+  drive 候选。群内状态 notice 不算遥测（状态注入仍按 [ADR-0026](0026-realtime-presence-status.md)
+  的私聊限定）。
+- 类型补 `platform` 字段：重建版 chat key 是 `platform:scope:native_id`，没有旧版
+  `f"{user_id}.p"` 约定；目标私聊仍由消费方按 `platform`+`user_id` 机械推导，来源不传 chat。
+- 消费在 `entry_reactive._telemetry_tick`：恒 `_ambient_beat`，显著才
+  `service.telemetry_tick`；`is_bot=True` 整条跳过（与群内真人源规则一致），仍不计入熔断
+  （2026-12-08 节末）。
+- 受 `DXKUMA_READ_STATUS` 总开关约束；capability 位只关状态注入，不关遥测。
 
 ## 底物差异（本仓）
 

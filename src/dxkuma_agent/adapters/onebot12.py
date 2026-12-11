@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from dxkuma_agent.domain import (
+    AmbientTelemetrySignal,
     ChatKey,
     EnvironmentSignal,
     InboundEvent,
@@ -111,3 +112,34 @@ def environment_signal(raw: dict[str, Any], self_id: str) -> EnvironmentSignal |
             chat, str(actor), "reaction", text="[表情回应]", is_bot=is_bot(raw)
         )
     return None
+
+
+TELEMETRY_KINDS = {
+    "typing": ("typing", False, "[正在输入]"),
+    "input_status": ("typing", False, "[正在输入]"),
+    "online": ("online", True, "[上线]"),
+    "presence": ("online", True, "[上线]"),
+    "friend_online": ("online", True, "[上线]"),
+}
+
+
+def ambient_telemetry(raw: dict[str, Any]) -> AmbientTelemetrySignal | None:
+    """per-user 遥测 notice → 分型信号；群内 notice 不算遥测。
+
+    输入态只喂 tier-1 速率，上线算显著候选进 tier-2。
+    """
+    if raw.get("group_id"):
+        return None
+    actor = raw.get("user_id")
+    kind = TELEMETRY_KINDS.get(str(raw.get("notice_type")))
+    if not actor or kind is None:
+        return None
+    name, significant, text = kind
+    return AmbientTelemetrySignal(
+        PLATFORM,
+        str(actor),
+        name,
+        significant=significant,
+        is_bot=is_bot(raw),
+        text=text,
+    )

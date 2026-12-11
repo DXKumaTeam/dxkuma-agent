@@ -14,9 +14,7 @@
 3. **向量库降级路径**（ADR-0009:428）——"向量必备"决策不变，需不需要降级路径仍待评估。
 4. **periodic/即刻追问的独立解锁门槛**（ADR-0011:269）——tier-2 有独立门槛，这两条没有；
    是否补门槛还是改缩放覆盖范围待 grill。
-5. **`AmbientTelemetrySignal` 零消费方**（ADR-0014:285-286）——poke/reaction 已由 onebot12
-   notice 接入 `environment_tick`；遥测分型本身还没有真实事件源。
-6. **回指消解自报置信度无独立校验**（ADR-0016:153）——追踪 issue #187，待评估。
+5. **回指消解自报置信度无独立校验**（ADR-0016:153）——追踪 issue #187，待评估。
 
 ## 刻意未覆盖（非缺口，等待触发）
 
@@ -47,6 +45,7 @@
 | 0012:174 | outcome 快照带 `send_failed` | `transaction.py` 的 `failed_keys` 集；`service.py` outcome payload |
 | 0013:56 | `economic_hook` | `executor_sdk.py:151,1335`；`test_executor_relations.py:274` |
 | 0014:145 | `InteractionEvent.is_bot` | `domain.py:51`；`adapters/interactions.py:70,85` |
+| 0014:283-285 | 遥测分型有真实入口与消费 | `adapters/onebot12.py` `ambient_telemetry`；`entry_reactive._telemetry_tick`、`service.telemetry_tick` |
 | 0015:173-181 | 日期临近触发 | `commit.py:81`、`trigger.py:21,46` |
 | 0016:85-90 | 多指代列表化 | `EventEntry.resolved_subjects`、`_subjects`、`test_event_merges_multiple_resolved_subjects` |
 | 0016:126 | relations 同类代词兜底 | `executor_sdk.py:891-893`、`commit_parse.py:104` |

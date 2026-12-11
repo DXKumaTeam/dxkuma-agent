@@ -17,9 +17,13 @@ from nonebot.adapters.onebot.v11 import Bot
 from dxkuma_agent.adapters.interactions import REGISTRY as INTERACTIONS
 from dxkuma_agent.adapters.interactions import to_interaction
 from dxkuma_agent.adapters.onebot11 import CAPABILITIES, TAGS, OneBot11Sender
-from dxkuma_agent.adapters.onebot12 import environment_signal, normalize
+from dxkuma_agent.adapters.onebot12 import (
+    ambient_telemetry,
+    environment_signal,
+    normalize,
+)
 from dxkuma_agent.config import SETTINGS
-from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+from dxkuma_agent.domain import AmbientTelemetrySignal, ChatKey, InboundEvent, Scope
 from dxkuma_agent.gating.minimal import MinimalGate
 from dxkuma_agent.gating.pipeline import TriggerPath
 from dxkuma_agent.memory.media import sticker_refs
@@ -816,6 +820,16 @@ async def _ambient_beat(chat_id: str) -> None:
                 await _affect.apply_ambient(chat_id, delta=delta)
 
 
+async def _telemetry_tick(signal: AmbientTelemetrySignal) -> None:
+    """per-user 遥测：恒喂 tier-1 速率，显著者再作 drive 事件候选。"""
+    if _service is None or signal.is_bot:
+        return
+    chat = ChatKey(signal.platform, Scope.PRIVATE, signal.user_id)
+    await _ambient_beat(str(chat))
+    if signal.significant:
+        await _service.telemetry_tick(signal)
+
+
 def _note_source(chat_id: str, is_bot: bool) -> bool:
     """连续智能体源计数；返回 True 表示已熔断、本事件应丢弃。
 
@@ -891,6 +905,9 @@ async def _on_notice(bot: Bot, event: Event) -> None:
             )
         return
     if SETTINGS.read_status and chat.scope is Scope.PRIVATE:
+        telemetry = ambient_telemetry(raw)
+        if telemetry is not None:
+            await _telemetry_tick(telemetry)
         if notice in {"typing", "input_status"} and CAPABILITIES.read_typing_status:
             await _service.typing_notice(actor)
             return

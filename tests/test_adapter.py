@@ -71,6 +71,34 @@ def test_environment_signal_carries_is_bot() -> None:
     assert signal is not None and not signal.is_bot
 
 
+def test_ambient_telemetry_maps_private_status_notices() -> None:
+    from dxkuma_agent.adapters.onebot12 import ambient_telemetry
+
+    sig = ambient_telemetry({"notice_type": "typing", "user_id": "u1"})
+    assert sig is not None
+    assert (sig.platform, sig.user_id, sig.kind, sig.text) == (
+        "onebot12",
+        "u1",
+        "typing",
+        "[正在输入]",
+    )
+    assert not sig.significant
+    alias = ambient_telemetry({"notice_type": "input_status", "user_id": "u1"})
+    assert alias is not None and alias.kind == "typing"
+    online = ambient_telemetry(
+        {"notice_type": "friend_online", "user_id": "u1", "sender": {"is_bot": True}}
+    )
+    assert online is not None
+    assert online.kind == "online" and online.significant and online.is_bot
+    presence = ambient_telemetry({"notice_type": "presence", "user_id": "u1"})
+    assert presence is not None and presence.kind == "online"
+    assert (
+        ambient_telemetry({"notice_type": "typing", "group_id": "g1", "user_id": "u1"})
+        is None
+    )
+    assert ambient_telemetry({"notice_type": "group_upload", "user_id": "u1"}) is None
+
+
 def test_bad_event_dropped() -> None:
     assert normalize({"detail_type": "channel"}) is None
     assert normalize({"detail_type": "group", "group_id": "g1"}) is None

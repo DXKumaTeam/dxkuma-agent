@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from dxkuma_agent.domain import ChatKey, InboundEvent, Scope
+from dxkuma_agent.domain import AmbientTelemetrySignal, ChatKey, InboundEvent, Scope
 from dxkuma_agent.gating.pipeline import (
     GateInput,
     TriggerPath,
@@ -518,15 +518,17 @@ class RoundService:
             ratio=self._cfg.online_ratio,
         )
 
-    async def telemetry_tick(self, user_id: str, text: str) -> None:
-        """per-user 常驻遥测：作为 drive 的事件候选。"""
-        chat = ChatKey("onebot11", Scope.PRIVATE, user_id)
+    async def telemetry_tick(self, signal: AmbientTelemetrySignal) -> None:
+        """per-user 常驻遥测：目标私聊由平台+user_id 推导，作 drive 候选。"""
+        chat = ChatKey(signal.platform, Scope.PRIVATE, signal.user_id)
         intents = (
             await self._drive.due_intents(str(chat), datetime.now(UTC))
             if self._drive
             else []
         )
-        await self.drive_tick(chat, user_id, TriggerPath.ENVIRONMENT_SIGNAL, intents)
+        await self.drive_tick(
+            chat, signal.user_id, TriggerPath.ENVIRONMENT_SIGNAL, intents
+        )
 
     async def _handle(self, batch: Batch) -> None:
         chat = batch.events[0].chat

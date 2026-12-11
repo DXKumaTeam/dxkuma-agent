@@ -44,10 +44,15 @@ class EnvironmentSignal:
 
 @dataclass(frozen=True, slots=True)
 class AmbientTelemetrySignal:
-    """per-user 常驻遥测（如视觉/设备活动），显著者同样进 tier-2。"""
+    """per-user 常驻遥测（如视觉/设备活动），显著者同样进 tier-2。
 
+    目标会话由消费方按 ``platform`` + ``user_id`` 机械推导成私聊，不接受来源传入。
+    """
+
+    platform: str
     user_id: str
     kind: str
+    significant: bool = True
     is_bot: bool = False
     text: str = ""
 

@@ -286,6 +286,9 @@ async def test_unregistered_notices_are_dropped(monkeypatch) -> None:
         async def online_notice(self, chat) -> None:
             calls.append(("online", str(chat)))
 
+        async def telemetry_tick(self, signal) -> None:
+            calls.append(("telemetry", signal.kind))
+
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
     monkeypatch.setattr("dxkuma_agent.entry_reactive._ambient", None)
     await _on_notice(
@@ -319,11 +322,73 @@ async def test_status_notices_are_private_only(monkeypatch) -> None:
         async def online_notice(self, chat) -> None:
             calls.append(("online", str(chat)))
 
+        async def telemetry_tick(self, signal) -> None:
+            calls.append(("telemetry", signal.kind))
+
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
     for notice in ("typing", "online"):
         raw = {"notice_type": notice, "user_id": "u1"}
         await _on_notice(FakeBot(), FakeEvent(raw))
-    assert calls == [("typing", "u1"), ("online", "onebot12:private:u1")]
+    assert calls == [
+        ("typing", "u1"),
+        ("telemetry", "online"),
+        ("online", "onebot12:private:u1"),
+    ]
+
+
+async def test_telemetry_feeds_tier1_rate(monkeypatch) -> None:
+    from dxkuma_agent.adapters.onebot11 import CAPABILITIES
+
+    beats = []
+    nudges = []
+    ticks = []
+
+    class Ambient:
+        async def beat(self, chat_id, **kwargs) -> float:
+            beats.append(chat_id)
+            return 0.01
+
+    class Affect:
+        async def apply_ambient(self, chat_id, *, delta) -> None:
+            nudges.append((chat_id, delta))
+
+    class Service:
+        sent_log = None
+        presence = None
+
+        async def telemetry_tick(self, signal) -> None:
+            ticks.append(signal.kind)
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._ambient", Ambient())
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._affect", Affect())
+    monkeypatch.setattr(
+        "dxkuma_agent.entry_reactive.CAPABILITIES",
+        replace(CAPABILITIES, read_typing_status=False),
+    )
+    await _on_notice(FakeBot(), FakeEvent({"notice_type": "typing", "user_id": "u1"}))
+    assert beats == ["onebot12:private:u1"]
+    assert nudges == [("onebot12:private:u1", 0.01)]
+    assert ticks == []
+
+
+async def test_telemetry_bot_source_skipped(monkeypatch) -> None:
+    calls = []
+
+    class Service:
+        sent_log = None
+        presence = None
+
+        async def online_notice(self, chat) -> None:
+            calls.append(("online", str(chat)))
+
+        async def telemetry_tick(self, signal) -> None:
+            calls.append(("telemetry", signal.kind))
+
+    monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
+    raw = {"notice_type": "online", "user_id": "u1", "sender": {"is_bot": True}}
+    await _on_notice(FakeBot(), FakeEvent(raw))
+    assert calls == [("online", "onebot12:private:u1")]
 
 
 async def test_status_notices_honor_capability_bits(monkeypatch) -> None:
@@ -339,6 +404,9 @@ async def test_status_notices_honor_capability_bits(monkeypatch) -> None:
         async def online_notice(self, chat) -> None:
             calls.append(("online", str(chat)))
 
+        async def telemetry_tick(self, signal) -> None:
+            calls.append(("telemetry", signal.kind))
+
     from dxkuma_agent.adapters.onebot11 import CAPABILITIES
 
     monkeypatch.setattr("dxkuma_agent.entry_reactive._service", Service())
@@ -346,12 +414,15 @@ async def test_status_notices_honor_capability_bits(monkeypatch) -> None:
     monkeypatch.setattr(target, replace(CAPABILITIES, read_typing_status=False))
     for notice in ("typing", "online"):
         await _on_notice(FakeBot(), FakeEvent({"notice_type": notice, "user_id": "u1"}))
-    assert calls == [("online", "onebot12:private:u1")]
+    assert calls == [
+        ("telemetry", "online"),
+        ("online", "onebot12:private:u1"),
+    ]
     calls.clear()
     monkeypatch.setattr(target, replace(CAPABILITIES, read_online_status=False))
     for notice in ("typing", "online"):
         await _on_notice(FakeBot(), FakeEvent({"notice_type": notice, "user_id": "u1"}))
-    assert calls == [("typing", "u1")]
+    assert calls == [("typing", "u1"), ("telemetry", "online")]
     assert CAPABILITIES.read_typing_status and CAPABILITIES.read_online_status
 
 

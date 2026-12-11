@@ -840,11 +840,14 @@ async def test_telemetry_runs_environment_path() -> None:
 
     db = Database("sqlite+aiosqlite://")
     await db.create_all()
+    from dxkuma_agent.domain import AmbientTelemetrySignal
     from dxkuma_agent.storage.drive import SqlDrive
 
     try:
         svc, _ = service(C(), db=db, drive=SqlDrive(db))
-        await svc.telemetry_tick("u1", "[设备] 刚打开电脑")
+        await svc.telemetry_tick(
+            AmbientTelemetrySignal("onebot12", "u1", "online", text="[上线]")
+        )
     finally:
         await db.dispose()
     assert seen == ["environment"]

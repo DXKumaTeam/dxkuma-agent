@@ -53,8 +53,10 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
 - 实时状态（ADR-0026，私聊）：`typing`/`input_status` notice 记 10s TTL 的输入事实，注入快照
   “对方正在输入…”；`online`/`presence` notice 只把冷场计时缩短为基准的 0.2，仍走既有门。
   `DXKUMA_READ_STATUS=0` 整体关闭。
-- 环境遥测（`AmbientTelemetrySignal`）：`service.telemetry_tick(user, text)` 以私聊事件候选进
-  drive 扫描，`trigger_path=environment_signal`、`round.trigger=environment`。
+- 环境遥测（`AmbientTelemetrySignal`，ADR-0014 2026-12-11 节）：私聊 `typing`/`input_status`
+  只喂 tier-1 速率，`online`/`presence`/`friend_online` 显著候选经 `service.telemetry_tick`
+  进 drive 扫描（`trigger_path=environment_signal`、`round.trigger=environment`）；目标私聊由
+  `platform`+`user_id` 推导，`is_bot` 源跳过。
 
 ## 未完成
 
@@ -65,7 +67,7 @@ light context（人格+情感态+未决意图+近期摘要+距上次交互/时�
   戳人（默认当前发言人）。三者刹车第二层均放行，成功写 `reaction_sent`/`poke_sent` 审计；
   sender 无对应方法时不注册工具，模型可见集自然降级。
 - 在线/输入状态实际依赖适配器是否推送对应 notice（OneBot 11 无标准 push），本仓按归一化通知名
-  支持，未做平台能力探测；遥测入口只有 service API，适配器侧尚无真实采集源。
+  支持，未做平台能力探测；遥测入口已接私聊状态 notice，外部 VLM/设备常驻源仍未接。
 - tier-1 速率 EMA 寄在既有 `chat_activity.ambient_rate` 列上，不再单独建表（对齐 ADR-0014
   “无新存储”）；迁移 0013 把旧 `ambient_rate` 表并回后删除。
 - 群内插句嘴已接；突发已按每窗口上限（`DXKUMA_SLOW_INTERRUPT_MAX_PER_WINDOW`，默认 3）节流；

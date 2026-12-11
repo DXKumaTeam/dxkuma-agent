@@ -9,8 +9,8 @@
 
 目标 DSN 写 postgresql:// 即可，脚本会自动换成 asyncpg 驱动。
 默认 dry-run。幂等：archive/sent 用旧消息 id 派生 uuid5，冲突跳过；alias upsert。
-目标库须先 `alembic upgrade head`。occurred_at 保留原始时间，created_at 取迁移时刻，
-让 30 天保留期从迁移起算而不是让旧行一上线就被清掉。
+目标库须先 `alembic upgrade head`。occurred_at 保留原始时间，created_at 取迁移时刻；
+迁入行带 hold_version 钉住回收，会话活跃后才按保留期过期（ADR-0036）。
 """
 
 from __future__ import annotations
@@ -30,13 +30,14 @@ from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 import asyncpg
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from dxkuma_agent.config import SETTINGS
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import alias as alias_t
 from dxkuma_agent.storage.tables import archive as archive_t
+from dxkuma_agent.storage.tables import archive_hold as hold_t
 from dxkuma_agent.storage.tables import sent as sent_t
 
 OLD_DSN = "postgresql://postgres:postgres@localhost/dxkuma_oldctx"
@@ -512,6 +513,7 @@ async def main() -> int:
     rows: list[dict[str, Any]] = []
     sent_rows: list[dict[str, Any]] = []
     aliases: dict[tuple[str, str, str], str] = {}
+    holds: dict[str, str] = {}
     stats = defaultdict(int)
     seen: set[str] = set()
     inserted_at = datetime.now(UTC)
@@ -591,6 +593,9 @@ async def main() -> int:
                             "seq": 0,
                             "embedded": False,
                             "embed_model": "",
+                            "hold_version": holds.setdefault(
+                                chat_id, _uid("oldctx-hold", chat_id)
+                            ),
                             "created_at": inserted_at,
                         }
                     )
@@ -613,7 +618,7 @@ async def main() -> int:
     finally:
         await conn.close()
 
-    print(dict(stats), "aliases", len(aliases))
+    print(dict(stats), "aliases", len(aliases), "holds", len(holds))
 
     if not args.apply:
         return 0
@@ -623,9 +628,41 @@ async def main() -> int:
         try:
             async with db.session() as s:
                 if not (
-                    await s.execute(text("select to_regclass('archive') is not null"))
+                    await s.execute(
+                        text(
+                            "select to_regclass('archive') is not null"
+                            " and to_regclass('archive_hold') is not null"
+                        )
+                    )
                 ).scalar():
-                    raise SystemExit("目标库未迁移（缺 archive 表）")
+                    raise SystemExit("目标库未迁移（缺 archive/archive_hold 表）")
+                versions: dict[str, str] = {}
+                for chat_id, token in holds.items():
+                    fresh = (
+                        await s.execute(
+                            pg_insert(hold_t)
+                            .values(
+                                chat_id=chat_id,
+                                version=token,
+                                updated_at=inserted_at,
+                            )
+                            .on_conflict_do_nothing(index_elements=["chat_id"])
+                            .returning(hold_t.c.version)
+                        )
+                    ).first()
+                    versions[chat_id] = (
+                        fresh[0]
+                        if fresh
+                        else (
+                            await s.execute(
+                                select(hold_t.c.version).where(
+                                    hold_t.c.chat_id == chat_id
+                                )
+                            )
+                        ).scalar_one()
+                    )
+                for row in rows:
+                    row["hold_version"] = versions[row["chat_id"]]
                 for start in range(0, len(rows), BATCH):
                     batch = rows[start : start + BATCH]
                     await s.execute(

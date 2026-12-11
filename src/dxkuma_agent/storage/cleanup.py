@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, delete, select
+from sqlalchemy import CursorResult, and_, delete, exists, or_, select
 
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import (
@@ -13,6 +13,9 @@ from dxkuma_agent.storage.tables import (
 )
 from dxkuma_agent.storage.tables import (
     archive as archive_t,
+)
+from dxkuma_agent.storage.tables import (
+    archive_hold as hold_t,
 )
 from dxkuma_agent.storage.tables import (
     audit as audit_t,
@@ -80,7 +83,7 @@ CLEAN_TABLES = (
     unanswered_t,
 )
 # per-chat 状态没有 created_at，只在 /forget 时按 chat 清。
-FORGET_STATE_TABLES = (offset_t, learning_t)
+FORGET_STATE_TABLES = (offset_t, learning_t, hold_t)
 
 
 async def forget_chat(db: Database, vectors, chat_id: str) -> dict[str, int]:
@@ -107,14 +110,20 @@ async def forget_chat(db: Database, vectors, chat_id: str) -> dict[str, int]:
 
 async def cleanup(db: Database, vectors, days: int = 30) -> int:
     cutoff = datetime.now(UTC) - timedelta(days=days)
+    held = exists(
+        select(1).where(
+            hold_t.c.chat_id == archive_t.c.chat_id,
+            hold_t.c.version == archive_t.c.hold_version,
+        )
+    )
+    # 只清普通行与已解锁的迁入行；hold_version 仍等于会话当前版本的迁入行保留。
+    dead = and_(
+        archive_t.c.created_at < cutoff,
+        or_(archive_t.c.hold_version.is_(None), ~held),
+    )
     async with db.session() as s:
         archive_ids = [
-            r[0]
-            for r in (
-                await s.execute(
-                    select(archive_t.c.id).where(archive_t.c.created_at < cutoff)
-                )
-            ).all()
+            r[0] for r in (await s.execute(select(archive_t.c.id).where(dead))).all()
         ]
         removed = 0
         for table in CLEAN_TABLES:
@@ -130,7 +139,7 @@ async def cleanup(db: Database, vectors, days: int = 30) -> int:
         removed += result.rowcount or 0
         result = cast(
             "CursorResult[Any]",
-            await s.execute(delete(archive_t).where(archive_t.c.created_at < cutoff)),
+            await s.execute(delete(archive_t).where(dead)),
         )
         removed += result.rowcount or 0
     for point in archive_ids:

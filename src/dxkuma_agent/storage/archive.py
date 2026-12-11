@@ -13,6 +13,7 @@ from dxkuma_agent.memory.vectors import VectorStore
 from dxkuma_agent.storage.engine import Database
 from dxkuma_agent.storage.tables import archive as archive_t
 from dxkuma_agent.storage.tables import archive_failure as fail_t
+from dxkuma_agent.storage.tables import archive_hold as hold_t
 from dxkuma_agent.storage.upsert import upsert
 
 
@@ -32,6 +33,16 @@ def visible(entry, current_chat_id: str, private_owner: str | None) -> bool:
     if entry.chat_id == current_chat_id:
         return True
     return private_owner is not None and entry.sender_id == private_owner
+
+
+async def bump_hold(s, chat_id: str) -> None:
+    """会话恢复活跃：换一个保护版本，旧迁入行从此按 created_at 正常过期。"""
+    await upsert(
+        s,
+        hold_t,
+        {"chat_id": chat_id},
+        {"version": uuid.uuid4().hex, "updated_at": datetime.now(UTC)},
+    )
 
 
 async def _failure(s, chat_id: str, *, ok: bool, threshold: int) -> bool:
@@ -86,6 +97,7 @@ async def write_archive(
                         embed_model=model,
                     )
                 )
+            await bump_hold(s, chat_id)
         if vectors and embedder:
             vectors_batch = await embedder.embed([e.content for e in entries])
         else:

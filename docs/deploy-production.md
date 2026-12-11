@@ -124,7 +124,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
 - 外部 PG/Qdrant 走已有的备份策略，先确认备份覆盖 `dxkuma` 库与所用 collection。
 - bundled 模式每日 `pg_dump -U dxkuma dxkuma` 到异地，Qdrant 卷 `qdrant-data` 与
   `bot-data`/`dxkuma-data` 同步快照。恢复顺序：先 PG，再 Qdrant/数据卷，最后起 bot。
-- 审计 30 天自动清理；需要长期留存就先导出 JSONL 再清理。
+- 审计 30 天自动清理；需要长期留存就先导出 JSONL 再清理。迁入的旧历史按会话版本
+  钉住（ADR-0036），会话复活后才进入正常过期。
 
 ## 8. 更新与回滚
 

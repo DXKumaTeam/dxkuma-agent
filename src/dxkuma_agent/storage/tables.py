@@ -242,9 +242,19 @@ archive = Table(
     Column("seq", Integer, nullable=False, default=0),
     Column("embedded", Boolean, nullable=False, default=False),
     Column("embed_model", String(128), nullable=False, default=""),
+    Column("hold_version", String(32)),
     _created(),
     Index("ix_archive_embedded", "embedded"),
     Index("ix_archive_embed_model", "embed_model"),
+    Index("ix_archive_hold", "chat_id", "hold_version"),
+)
+
+archive_hold = Table(
+    "archive_hold",
+    metadata,
+    Column("chat_id", String(128), primary_key=True),
+    Column("version", String(32), nullable=False),
+    _updated(),
 )
 
 archive_failure = Table(

@@ -18,6 +18,9 @@ from dxkuma_agent.storage.tables import (
     archive as archive_t,
 )
 from dxkuma_agent.storage.tables import (
+    archive_hold as hold_t,
+)
+from dxkuma_agent.storage.tables import (
     audit as audit_t,
 )
 from dxkuma_agent.storage.tables import (
@@ -121,12 +124,14 @@ async def test_forget_removes_short_keeps_long(db: Database) -> None:
                 user_id="u1",
             )
         )
+        await s.execute(hold_t.update().values(version="v1"))
     vecs = Vecs()
     counts = await forget_chat(db, vecs, "p:1")
     assert counts["sent"] == 1 and counts["archive"] == 1
     async with db.session() as s:
         assert (await s.execute(select(sent_t))).all() == []
         assert (await s.execute(select(archive_t))).all() == []
+        assert (await s.execute(select(hold_t))).all() == []
         assert len((await s.execute(select(alias_t))).all()) == 1
     assert vecs.deleted and vecs.deleted[0][0] == "checkpoint"
 
@@ -155,6 +160,52 @@ async def test_cleanup_old_only(db: Database) -> None:
         callbacks = (await s.execute(select(callback_t.c.id))).all()
     assert [r[0] for r in rows] == ["new"]
     assert callbacks == []
+
+
+async def test_cleanup_keeps_held_rows(db: Database) -> None:
+    old = datetime.now(UTC) - timedelta(days=40)
+    async with db.session() as s:
+        await s.execute(hold_t.insert().values(chat_id="p:1", version="v1"))
+        for aid, version in (("held", "v1"), ("released", "v0")):
+            await s.execute(
+                archive_t.insert().values(
+                    id=aid,
+                    chat_id="p:1",
+                    role="user",
+                    content=aid,
+                    occurred_at=old,
+                    created_at=old,
+                    hold_version=version,
+                )
+            )
+    removed = await cleanup(db, Vecs(), days=30)
+    assert removed == 1
+    async with db.session() as s:
+        left = (await s.execute(select(archive_t.c.id))).all()
+    assert [r[0] for r in left] == ["held"]
+
+
+async def test_activity_unlocks_held_rows(db: Database) -> None:
+    old = datetime.now(UTC) - timedelta(days=40)
+    async with db.session() as s:
+        await s.execute(hold_t.insert().values(chat_id="p:1", version="v1"))
+        await s.execute(
+            archive_t.insert().values(
+                id="held",
+                chat_id="p:1",
+                role="user",
+                content="x",
+                occurred_at=old,
+                created_at=old,
+                hold_version="v1",
+            )
+        )
+    await write_archive(db, [entry("new")])
+    removed = await cleanup(db, Vecs(), days=30)
+    assert removed == 1
+    async with db.session() as s:
+        left = (await s.execute(select(archive_t.c.content))).all()
+    assert [r[0] for r in left] == ["new"]
 
 
 class BadEmb:

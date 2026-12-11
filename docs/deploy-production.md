@@ -1,0 +1,112 @@
+# 远程生产部署（Linux + Docker Compose）
+
+本机只承担构建与验收；生产在另一台 Linux 主机上拉 GHCR 镜像运行。首次上线按本文件的
+试运行闸门走，跑通 [冒烟清单](smoke-real-platform.md) 后再放开。
+
+## 0. 前提
+
+- 生产主机：Linux amd64，Docker Engine + Compose v2，能出网到 GHCR 与模型网关。
+- OneBot 11 实现（NapCat／Lagrange 等）与 bot QQ 已就绪；**优先放同一台机/同一 compose 网络**，
+  端口不必对公网开放。
+- 一个管理员 QQ 写 `DXKUMA_ADMIN_IDS`；一个测试群用于白名单。
+- 仓库包为私有：生产主机需要能读 `packages` 的 GitHub PAT，先 `docker login ghcr.io`。
+
+## 1. 取代码与镜像
+
+```bash
+git clone https://github.com/DXkumaTeam/dxkuma-agent.git
+cd dxkuma-agent
+echo "$GHCR_PAT" | docker login ghcr.io -u <github-user> --password-stdin
+export DXKUMA_IMAGE_TAG=sha-<7位>   # 固定到某个 main 构建，不要用 latest 漂移
+docker compose pull bot
+```
+
+镜像 `linux/amd64`、非 root `dxkuma`、启动前自动 `alembic upgrade head`；多副本时除一个外
+设 `DXKUMA_SKIP_MIGRATE=1`。
+
+## 2. 配置 `.env`（600 权限，不入库）
+
+```bash
+umask 077 && cp .env.example .env
+```
+
+必填/收紧项：
+
+```dotenv
+DRIVER=~fastapi
+HOST=0.0.0.0
+PORT=8080
+ONEBOT_V11_ACCESS_TOKEN=<随机长串>
+POSTGRES_PASSWORD=<随机长串>
+DXKUMA_ADMIN_IDS=<管理员QQ>
+DXKUMA_TRIAL_MODE=1
+ANTHROPIC_BASE_URL=<网关或官方>
+ANTHROPIC_AUTH_TOKEN=<token>
+DXKUMA_SIDE_MODEL=<旁路模型>
+DXKUMA_EMBEDDING_URL=<embedding api_base>
+DXKUMA_EMBEDDING_API_KEY=<key>
+# 试运行期的有限上限（1 次=1 点，1k tokens=1 点；0 为无限）
+DXKUMA_COST_CAP_REPLY=200
+DXKUMA_COST_CAP_PROACTIVE=50
+DXKUMA_COST_CAP_REFLECTION=40
+DXKUMA_COST_CAP_DELEGATE=40
+DXKUMA_COST_CAP_EMBEDDING=500
+```
+
+- 自定义人格：把文件放主机，compose 里挂载并设 `DXKUMA_PERSONA_PATH`；不设用镜像内默认。
+- 网关不是 `api.anthropic.com` 时，沙盒默认严格白名单会挡住 Bash 出网，需用 `DXKUMA_SANDBOX`
+  覆盖 `network.allow`，追加网关主机名。
+- `DXKUMA_READ_STATUS` 取决于 OneBot 实现是否推 `typing`/`online` notice；不推就设 0。
+
+## 3. 网络暴露
+
+compose 会把 `PORT` 发布到主机。OneBot 在不同主机时，只对该来源放行端口，并保留 Bearer token；
+同一主机同网络时可不发布，直接连 `bot:8080`。OneBot 反向 WS 地址：
+`ws://<host>:<PORT>/onebot/v11/ws`，`Authorization: Bearer <token>`，并带 `X-Self-ID`。
+
+## 4. 首次启动
+
+```bash
+docker compose up -d --no-build bot
+docker compose logs -f bot     # 等 "Application startup complete"
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
+```
+
+启动失败常见：403（token 不符）、1008（缺 `X-Self-ID`）、启动即退（迁移/PG 连接失败）。
+
+## 5. 试运行（白名单）
+
+1. 管理员私聊 `/trial add group <测试群>`。
+2. 按 [冒烟清单](smoke-real-platform.md) 第 1–16 项执行；结果回填门 6 验收。
+3. 观察 48 小时无异常后，再 `/trial add` 更多会话或临时关 `DXKUMA_TRIAL_MODE`。
+
+## 6. 观察与取证
+
+- `/diagnose`、`/diagnose digest`、`/cost`、`/why`、`/audit` 均只读；首条回复后抓一份
+  `/why` 与 `/audit export` 存档。
+- 日志：`docker compose logs`；重点 `round_ack`/`commit`/`gate_silent`/`cost_rejected`/
+  `callback_dead`。
+- 每日健康摘要在 `DXKUMA_HEALTH_DIGEST_HOUR`（默认 9）后写一条审计，无触发不写。
+
+## 7. 备份与恢复
+
+- 每日 `pg_dump -U dxkuma dxkuma` 到异地；Qdrant 卷 `qdrant-data` 与 `bot-data`
+  同步快照。恢复顺序：先 PG，再 Qdrant/数据卷，最后起 bot。
+- 审计 30 天自动清理；需要长期留存就先导出 JSONL 再清理。
+
+## 8. 更新与回滚
+
+```bash
+export DXKUMA_IMAGE_TAG=sha-<新>
+docker compose pull bot && docker compose up -d --no-build bot
+```
+
+迁移失败或行为异常时，把 `DXKUMA_IMAGE_TAG` 指回旧 sha 重启；涉及降级迁移的版本先跑
+`docker compose run --rm bot /app/.venv/bin/python -m alembic downgrade <rev>`。
+
+## 9. 已知限制
+
+- Linux 沙盒为唯一真实目标；沙盒配置 fail-closed，缺网络白名单会拒绝启动。
+- 在线/输入 notice 依赖 OneBot 实现推送；不推时对应状态无数据。
+- 首次真实平台链路即生产浸泡，协议细节问题按冒烟清单记录，不预先假定通过。
+- 单机 compose 是当前推荐形状；多副本需 `DXKUMA_SKIP_MIGRATE=1` 与共享 PG/Qdrant。

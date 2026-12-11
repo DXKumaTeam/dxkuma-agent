@@ -5,7 +5,7 @@ services:
     image: postgres:19
     environment:
       POSTGRES_USER: dxkuma
-      POSTGRES_PASSWORD: dxkuma
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dxkuma}
       POSTGRES_DB: dxkuma
     volumes:
       - pg-data:/var/lib/postgresql/data
@@ -26,16 +26,17 @@ services:
       retries: 10
 
   bot:
+    image: ghcr.io/dxkumateam/dxkuma-agent:${DXKUMA_IMAGE_TAG:-main}
     build: .
     restart: unless-stopped
     env_file: .env
     environment:
       DXKUMA_ENV: prod
       HOST: 0.0.0.0
-      DXKUMA_PG_DSN: postgresql+asyncpg://dxkuma:dxkuma@postgres:5432/dxkuma
+      DXKUMA_PG_DSN: postgresql+asyncpg://dxkuma:${POSTGRES_PASSWORD:-dxkuma}@postgres:5432/dxkuma
       DXKUMA_QDRANT_URL: http://qdrant:6333
     ports:
-      - "8080:8080"
+      - "${PORT:-8080}:${PORT:-8080}"
     volumes:
       - bot-data:/app/data
       - claude-config:/home/dxkuma/.claude

@@ -395,6 +395,44 @@ async def test_commit_audits_inferred_subjects(
     assert not result.get("is_error")
     row = next(x for x in audit.rows if x["kind"] == "anaphora_inferred")
     assert row["count"] == 1 and row["samples"] == ["fact:u2"]
+    assert row["unverified"] == 1 and row["confidences"] == [None]
+    # 解析到本批发送人 → 结构性校验通过；自评置信度原样记
+    await captured["tools"]["commit_memory"].handler(
+        {
+            "facts": [
+                {
+                    "key": "k",
+                    "value": "v",
+                    "resolved_subject": "u1",
+                    "resolved_subject_confidence": 0.7,
+                }
+            ]
+        }
+    )
+    rows = [x for x in audit.rows if x["kind"] == "anaphora_inferred"]
+    assert rows[-1]["unverified"] == 0 and rows[-1]["confidences"] == [0.7]
+    # 近期事件参与者里出现过 → 同样校验通过
+    from datetime import UTC, datetime
+
+    from dxkuma_agent.memory.commit import CommitPayload, EventEntry
+    from dxkuma_agent.memory.write import write_commit
+
+    await write_commit(
+        db,
+        CommitPayload(
+            events=[
+                EventEntry(
+                    participants=["u6"], description="d", occurred_at=datetime.now(UTC)
+                )
+            ]
+        ),
+        str(CHAT),
+    )
+    await captured["tools"]["commit_memory"].handler(
+        {"facts": [{"key": "k", "value": "v", "resolved_subject": "u6"}]}
+    )
+    rows = [x for x in audit.rows if x["kind"] == "anaphora_inferred"]
+    assert rows[-1]["unverified"] == 0
 
 
 async def test_anaphora_audit_skips_known_and_rejected(

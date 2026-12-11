@@ -22,6 +22,9 @@ commit 事务落库（事件/画像/关系/知识/别名/intent/action、回指 
 
 - `resolved_subject` 二元 fail-closed：fact/relation 任一侧未解析整条丢弃；event 部分填仍写。
   代词黑名单直接视为未解析；结构化 id 优先。
+- 回指推断可带模型自评置信度 0-1；commit 时记 `anaphora_inferred` 审计，含 `unverified`
+  （解析 id 不在本批发送人/mention 或近 1 天可见事件参与者里）与 `min_confidence`，
+  只观测不拦写。覆盖：`tests/test_executor_relations.py::test_commit_audits_inferred_subjects`。
 - 敏感 fail-closed：缺失 category 视为敏感、类目键硬覆盖、upsert 粘性；查询侧敏感事件只在本
   source chat 或该用户私聊可见。
 - 四因子纯函数、默认权重 0.3/0.3/0.4/0.0、1 天半衰期、负 valence 时 mood 项 ×0.3；

@@ -202,6 +202,50 @@ def test_parse_event_multiple_subjects() -> None:
     assert empty.events[0].resolved_subjects == ["u4"]
 
 
+def test_parse_subject_confidences() -> None:
+    p = parse_payload(
+        {
+            "resolved_subject": "top",
+            "resolved_subject_confidence": 0.4,
+            "events": [
+                {
+                    "description": "d",
+                    "resolved_subjects": [
+                        {"user_id": "u1", "confidence": 0.8},
+                        "u2",
+                        {"user_id": "u3", "confidence": 1.7},
+                    ],
+                }
+            ],
+            "facts": [
+                {"key": "k", "value": "v"},
+                {
+                    "key": "k2",
+                    "value": "v",
+                    "resolved_subject": "own",
+                    "resolved_subject_confidence": -0.2,
+                },
+            ],
+            "relations": [
+                {
+                    "label": "x",
+                    "user_a_id": "u1",
+                    "resolved_subject_b": "u2",
+                    "resolved_subject_b_confidence": 0.6,
+                }
+            ],
+        },
+        chat_id="c",
+        sent_ids={},
+    )
+    assert p.resolved_subject_confidence == 0.4
+    assert p.events[0].subject_confidences == [0.8, None, 1.0]
+    assert p.facts[0].subject_confidence == 0.4
+    assert p.facts[1].subject_confidence == 0.0
+    assert p.relations[0].resolved_subject_b_confidence == 0.6
+    assert p.relations[0].resolved_subject_a_confidence is None
+
+
 def test_parse_entry_subject_overrides_fallback() -> None:
     p = parse_payload(
         {

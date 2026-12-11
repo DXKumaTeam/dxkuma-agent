@@ -248,48 +248,82 @@ class SdkRoundExecutor:
             cost=cost,
         )
 
-    @staticmethod
     async def _audit_anaphora(
-        tx: RoundTransaction, round: Round, payload: CommitPayload
+        self,
+        tx: RoundTransaction,
+        round: Round,
+        payload: CommitPayload,
+        events: list[InboundEvent],
     ) -> None:
-        """记录本轮靠代词推断落库的主体，供 /audit 观测（ADR-0016 #187）。
+        """记录靠代词推断落库的主体与自评置信度，并做结构性独立校验。
 
-        判定与 write 的落库口径一致：结构化位解析得出（或事件已在
-        participants 里）就不算推断，规范化后不成立的不记。
+        校验只证明该 id 在本批发送人/提及或近期事件参与者里出现过，不拦写入
+        （ADR-0016 #187）；判定与 write 的落库口径一致。
         """
-        inferred: list[str] = []
+        inferred: list[tuple[str, float | None]] = []
         for f in payload.facts:
             resolved = normalize_subject(f.resolved_subject)
             if resolved and normalize_subject(f.user_id) is None:
-                inferred.append(f"fact:{resolved}")
+                inferred.append((f"fact:{resolved}", f.subject_confidence))
         for e in payload.events:
             participants = {normalize_subject(p) for p in e.participants}
-            for raw in e.resolved_subjects:
+            confs = e.subject_confidences
+            for index, raw in enumerate(e.resolved_subjects):
                 resolved = normalize_subject(raw)
                 if resolved and resolved not in participants:
-                    inferred.append(f"event:{resolved}")
+                    conf = confs[index] if index < len(confs) else None
+                    inferred.append((f"event:{resolved}", conf))
         for r in payload.relations:
             sides = (
-                (r.user_a_id, r.resolved_subject_a),
-                (r.user_b_id, r.resolved_subject_b),
+                (r.user_a_id, r.resolved_subject_a, r.resolved_subject_a_confidence),
+                (r.user_b_id, r.resolved_subject_b, r.resolved_subject_b_confidence),
             )
             landed = [
                 normalize_subject(structural) or normalize_subject(resolved)
-                for structural, resolved in sides
+                for structural, resolved, _conf in sides
             ]
             if not landed[0] or not landed[1] or landed[0] == landed[1]:
                 continue
-            for (structural, _resolved), norm in zip(sides, landed, strict=True):
+            for (structural, _resolved, conf), norm in zip(sides, landed, strict=True):
                 if normalize_subject(structural) is None and norm:
-                    inferred.append(f"relation:{norm}")
-        if inferred:
-            await tx.audit.write(
-                "anaphora_inferred",
-                round_id=round.id,
-                chat_id=round.chat_id,
-                count=len(inferred),
-                samples=inferred[:5],
-            )
+                    inferred.append((f"relation:{norm}", conf))
+        if not inferred:
+            return
+        known: set[str] = set()
+        for event in events:
+            known.add(normalize_subject(event.sender_id) or "")
+            for seg in event.segments:
+                if seg.get("type") == "mention":
+                    raw_id = str((seg.get("data") or {}).get("id") or "")
+                    known.add(normalize_subject(raw_id) or "")
+        if self._memory is not None:
+            actor = events[-1].sender_id if events else ""
+            try:
+                rows = await self._memory.recent_events(
+                    ChatKey.parse(round.chat_id), actor, days=1, limit=5
+                )
+            except Exception:
+                rows = []
+            for row in rows:
+                known.update(
+                    filter(None, (normalize_subject(p) for p in row.participants))
+                )
+        known.discard("")
+        refs = [ref for ref, _conf in inferred]
+        await tx.audit.write(
+            "anaphora_inferred",
+            round_id=round.id,
+            chat_id=round.chat_id,
+            count=len(inferred),
+            unverified=sum(
+                1 for ref, _conf in inferred if ref.rsplit(":", 1)[-1] not in known
+            ),
+            min_confidence=min(
+                (conf for _ref, conf in inferred if conf is not None), default=None
+            ),
+            samples=refs[:5],
+            confidences=[conf for _ref, conf in inferred[:5]],
+        )
 
     def _display_text(self, text: str) -> str:
         if self._cfg.speech_display == "strip":
@@ -858,7 +892,22 @@ class SdkRoundExecutor:
                                 },
                                 "resolved_subjects": {
                                     "type": "array",
-                                    "items": {"type": "string"},
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "user_id": {"type": "string"},
+                                            "confidence": {
+                                                "type": ["number", "null"],
+                                                "minimum": 0,
+                                                "maximum": 1,
+                                                "description": (
+                                                    "对这条指代判断的自评分 0-1，"
+                                                    "越不确定越低"
+                                                ),
+                                            },
+                                        },
+                                        "required": ["user_id"],
+                                    },
                                     "description": (
                                         "代词可确定的 user_id 列表，按出现顺序；无则空"
                                     ),
@@ -913,6 +962,12 @@ class SdkRoundExecutor:
                                     "type": ["string", "null"],
                                     "description": "user_id 只为 null 时才用",
                                 },
+                                "resolved_subject_confidence": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1,
+                                    "description": "指代自评 0-1，越不确定越低",
+                                },
                                 "speaker_id": {
                                     "type": ["string", "null"],
                                     "description": (
@@ -951,8 +1006,18 @@ class SdkRoundExecutor:
                                 },
                                 "user_a_id": {"type": ["string", "null"]},
                                 "resolved_subject_a": {"type": ["string", "null"]},
+                                "resolved_subject_a_confidence": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1,
+                                },
                                 "user_b_id": {"type": ["string", "null"]},
                                 "resolved_subject_b": {"type": ["string", "null"]},
+                                "resolved_subject_b_confidence": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1,
+                                },
                                 "familiarity": {"type": "number"},
                                 "trust": {"type": "number"},
                                 "affinity": {"type": "number"},
@@ -1084,6 +1149,12 @@ class SdkRoundExecutor:
                         "type": ["string", "null"],
                         "description": "可选的整批兜底；逐条字段优先",
                     },
+                    "resolved_subject_confidence": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "兜底指代的自评分 0-1",
+                    },
                 },
             },
         )
@@ -1100,7 +1171,7 @@ class SdkRoundExecutor:
                 await tx.commit(payload, allow_empty=may_be_empty)
             except ValueError as exc:
                 return fail(str(exc))
-            await self._audit_anaphora(tx, round, payload)
+            await self._audit_anaphora(tx, round, payload, events)
             dirty = False
             return ok("commit 成功")
 

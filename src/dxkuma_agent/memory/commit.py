@@ -22,6 +22,7 @@ class EventEntry:
     occurred_at: datetime
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     resolved_subjects: list[str] = field(default_factory=list)
+    subject_confidences: list[float | None] = field(default_factory=list)
     event_id: str | None = None
     quotes: list[str] = field(default_factory=list)
     importance: int = 5
@@ -38,6 +39,7 @@ class FactEntry:
     value: str
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     resolved_subject: str | None = None
+    subject_confidence: float | None = None
     speaker_id: str | None = None
     confidence: float = 1.0
     sensitivity: Sensitivity = Sensitivity.NORMAL
@@ -53,6 +55,8 @@ class RelationEntry:
     user_b_id: str | None = None
     resolved_subject_a: str | None = None
     resolved_subject_b: str | None = None
+    resolved_subject_a_confidence: float | None = None
+    resolved_subject_b_confidence: float | None = None
     familiarity: float | None = None
     trust: float | None = None
     affinity: float | None = None
@@ -127,6 +131,7 @@ class CommitPayload:
     speaker_polarity: list[SpeakerPolarity] = field(default_factory=list)
     speaker_conflict: list[SpeakerPolarity] = field(default_factory=list)
     resolved_subject: str | None = None
+    resolved_subject_confidence: float | None = None
 
     def is_empty(self) -> bool:
         return not any(

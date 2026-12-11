@@ -56,15 +56,35 @@ def _mood(value: Any) -> tuple[float, float] | None:
     return None
 
 
-def _subjects(value: Any, fallback: str | None) -> list[str]:
-    if isinstance(value, list):
-        raw = value
-    elif value:
-        raw = [value]
-    else:
-        raw = []
-    cleaned = [str(x) for x in raw if x]
-    return cleaned or ([fallback] if fallback else [])
+def _conf(value: Any) -> float | None:
+    try:
+        if value is None:
+            return None
+        return min(1.0, max(0.0, float(value)))
+    except TypeError, ValueError:
+        return None
+
+
+def _subjects(
+    value: Any, fallback: str | None, fallback_conf: float | None
+) -> tuple[list[str], list[float | None]]:
+    raw = value if isinstance(value, list) else [value] if value else []
+    subjects: list[str] = []
+    confs: list[float | None] = []
+    for item in raw:
+        if isinstance(item, dict):
+            subject = item.get("user_id")
+            if subject:
+                subjects.append(str(subject))
+                confs.append(_conf(item.get("confidence")))
+        elif item:
+            subjects.append(str(item))
+            confs.append(None)
+    if subjects:
+        return subjects, confs
+    if fallback:
+        return [fallback], [fallback_conf]
+    return [], []
 
 
 def parse_payload(
@@ -76,16 +96,22 @@ def parse_payload(
 ) -> CommitPayload:
     """sent_ids: 本回合 message_id → content，模型只需回 id。"""
     p = CommitPayload(resolved_subject=data.get("resolved_subject"))
+    p.resolved_subject_confidence = _conf(data.get("resolved_subject_confidence"))
     fallback = p.resolved_subject
+    fallback_conf = p.resolved_subject_confidence
     for e in data.get("events", []):
+        subjects, confs = _subjects(
+            e.get("resolved_subjects") or e.get("resolved_subject"),
+            fallback,
+            fallback_conf,
+        )
         p.events.append(
             EventEntry(
                 participants=[str(x) for x in e.get("participants", [])],
                 description=str(e.get("description", "")),
                 occurred_at=_time(e.get("occurred_at"), now),
-                resolved_subjects=_subjects(
-                    e.get("resolved_subjects") or e.get("resolved_subject"), fallback
-                ),
+                resolved_subjects=subjects,
+                subject_confidences=confs,
                 event_id=str(e["event_id"]) if e.get("event_id") else None,
                 quotes=[str(q) for q in e.get("quotes", [])],
                 importance=int(e.get("importance", 5)),
@@ -96,12 +122,18 @@ def parse_payload(
             )
         )
     for f in data.get("facts", []):
+        fact_resolved = f.get("resolved_subject")
         p.facts.append(
             FactEntry(
                 user_id=f.get("user_id"),
                 key=str(f.get("key", "")),
                 value=str(f.get("value", "")),
-                resolved_subject=f.get("resolved_subject") or fallback,
+                resolved_subject=fact_resolved or fallback,
+                subject_confidence=(
+                    _conf(f.get("resolved_subject_confidence"))
+                    if fact_resolved
+                    else fallback_conf
+                ),
                 speaker_id=f.get("speaker_id"),
                 confidence=float(f.get("confidence", 1.0)),
                 importance=int(f.get("importance", 5)),
@@ -117,6 +149,12 @@ def parse_payload(
                 user_b_id=r.get("user_b_id"),
                 resolved_subject_a=r.get("resolved_subject_a"),
                 resolved_subject_b=r.get("resolved_subject_b"),
+                resolved_subject_a_confidence=_conf(
+                    r.get("resolved_subject_a_confidence")
+                ),
+                resolved_subject_b_confidence=_conf(
+                    r.get("resolved_subject_b_confidence")
+                ),
                 familiarity=r.get("familiarity"),
                 trust=r.get("trust"),
                 affinity=r.get("affinity"),

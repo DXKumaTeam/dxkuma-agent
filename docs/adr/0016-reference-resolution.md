@@ -206,6 +206,21 @@ relations 套用 tentative→confirmed——结论是**只加状态标记不足�
 归属案例；或出现独立于同次推断的再观察信号（如双方再次被结构化点名）。届时需先回答两个
 设计问题：events 用什么键匹配"同一事件"，以及 tentative 是否对读取侧隐藏。
 
+## 更新（2026-12-11，#187 第二小步）：自评置信度 + 结构性浅校验（仍只观测）
+
+在上一节可观测的基础上补两样东西，**仍不拦写入、不设阈值**：
+
+- **模型自评置信度**：facts 的 `resolved_subject_confidence`、events `resolved_subjects`
+  逐项 `{user_id, confidence}`、relations 两侧各自 `_confidence`、整批兜底
+  `resolved_subject_confidence`；解析侧 clamp 到 0-1，缺省 null。`anaphora_inferred`
+  审计随之带 `confidences`（与 samples 对齐）与 `min_confidence`。
+- **结构性独立校验**：解析出的 id 必须在"本批发送人/mention id"或"近 1 天可见事件参与者"
+  里出现过，否则计入 `unverified`。校验独立于模型自报，但只证明"对象在可见上下文里"，
+  不证明"在可见对象里选对了"——这是它的天花板，如实记在审计字段名上。
+
+不采用阈值/缓冲的理由仍是上一节三条：同源自我确认、没有独立再观察信号、状态标记不改变
+行为。这批字段是给将来标定阈值攒材料；重新评估触发条件不变。
+
 ## 底物差异（本仓）
 
 - 回指解析并入 commit 负载；`resolved_subject` 二元、`null` fail-closed；按目标区别处理照旧。

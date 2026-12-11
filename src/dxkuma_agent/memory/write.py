@@ -302,9 +302,10 @@ async def write_commit(
             participants = list(
                 dict.fromkeys(x for x in (_resolve(p) for p in e.participants) if x)
             )
-            resolved = _resolve(e.resolved_subject)
-            if resolved and resolved not in participants:
-                participants.append(resolved)
+            resolved = [x for x in (_resolve(s) for s in e.resolved_subjects) if x]
+            for subject in resolved:
+                if subject not in participants:
+                    participants.append(subject)
             sens = _sensitive(e.sensitivity, e.category)
             occurs = e.occurred_at
             if occurs.tzinfo is None:

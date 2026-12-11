@@ -21,7 +21,7 @@ class EventEntry:
     description: str
     occurred_at: datetime
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
-    resolved_subject: str | None = None
+    resolved_subjects: list[str] = field(default_factory=list)
     event_id: str | None = None
     quotes: list[str] = field(default_factory=list)
     importance: int = 5
@@ -153,7 +153,7 @@ class CommitPayload:
         for e in self.events:
             if not e.description:
                 raise ValueError("event 缺 description")
-            if not e.participants and not e.resolved_subject:
+            if not e.participants and not e.resolved_subjects:
                 raise ValueError("event 无参与者且回指未解析")
             if not 1 <= e.importance <= 10:
                 raise ValueError("event importance 越界")

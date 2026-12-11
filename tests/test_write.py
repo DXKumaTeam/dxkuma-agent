@@ -43,7 +43,7 @@ async def test_event_appends_resolved_participant(db: Database) -> None:
                     participants=["u1"],
                     description="d",
                     occurred_at=datetime.now(UTC),
-                    resolved_subject="u2",
+                    resolved_subjects=["u2"],
                 )
             ]
         ),
@@ -53,6 +53,26 @@ async def test_event_appends_resolved_participant(db: Database) -> None:
     async with db.session() as s:
         row = (await s.execute(select(event_t))).mappings().one()
     assert row["participants"] == ["u1", "u2"]
+
+
+async def test_event_merges_multiple_resolved_subjects(db: Database) -> None:
+    await write_commit(
+        db,
+        CommitPayload(
+            events=[
+                EventEntry(
+                    participants=["u1"],
+                    description="d",
+                    occurred_at=datetime.now(UTC),
+                    resolved_subjects=["u2", "u3"],
+                )
+            ]
+        ),
+        "c",
+    )
+    async with db.session() as s:
+        row = (await s.execute(select(event_t))).mappings().one()
+    assert row["participants"] == ["u1", "u2", "u3"]
 
 
 async def test_event_stores_reference(db: Database) -> None:
@@ -85,7 +105,7 @@ async def test_event_resolved_only_and_dropped(db: Database) -> None:
                     participants=[],
                     description="d",
                     occurred_at=datetime.now(UTC),
-                    resolved_subject="u1",
+                    resolved_subjects=["u1"],
                 ),
                 EventEntry(
                     participants=[],

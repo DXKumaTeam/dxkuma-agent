@@ -245,10 +245,11 @@ class SdkRoundExecutor:
             if resolved and normalize_subject(f.user_id) is None:
                 inferred.append(f"fact:{resolved}")
         for e in payload.events:
-            resolved = normalize_subject(e.resolved_subject)
             participants = {normalize_subject(p) for p in e.participants}
-            if resolved and resolved not in participants:
-                inferred.append(f"event:{resolved}")
+            for raw in e.resolved_subjects:
+                resolved = normalize_subject(raw)
+                if resolved and resolved not in participants:
+                    inferred.append(f"event:{resolved}")
         for r in payload.relations:
             sides = (
                 (r.user_a_id, r.resolved_subject_a),
@@ -837,9 +838,12 @@ class SdkRoundExecutor:
                                     "items": {"type": "string"},
                                     "description": "消息里明确点名者的 user_id",
                                 },
-                                "resolved_subject": {
-                                    "type": ["string", "null"],
-                                    "description": "代词可确定时填 user_id，否则 null",
+                                "resolved_subjects": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": (
+                                        "代词可确定的 user_id 列表，按出现顺序；无则空"
+                                    ),
                                 },
                                 "event_id": {
                                     "type": ["string", "null"],

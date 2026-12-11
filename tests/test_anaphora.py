@@ -44,7 +44,7 @@ async def test_pronoun_participant_filtered_event_kept(db: Database) -> None:
                     participants=["他", "u1"],
                     description="d",
                     occurred_at=datetime.now(UTC),
-                    resolved_subject="她",
+                    resolved_subjects=["她"],
                 )
             ]
         ),

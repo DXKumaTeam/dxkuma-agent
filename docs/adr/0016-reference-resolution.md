@@ -89,7 +89,8 @@ subject` 语义上是这批解析里"通过代词/模糊指代上下文推断出
 `participants` 改造成 `list[object]`，两者都是比本片更大的 schema 改动，留待真实数据显示这是高频
 场景再考虑。
 
-> **2026-12-10 二轮复核**：仍为标量，见 [gaps.md](../gaps.md) 第 6 项。
+> **2026-12-11 落地**：事件主体改 `resolved_subjects` 列表，按出现顺序逐个并入
+> participants；commit schema/解析/写入/回指审计同步，旧标量字段仍兼容读入。
 
 **`events.py::EventRecord` docstring 不需要改写**：这句话原本描述了一个不存在的机制（"回指消解成功、
 或结构化已知的参与者"），本片落地后它变成了准确描述——`participant_ids` 现在确实是"`participants` 里

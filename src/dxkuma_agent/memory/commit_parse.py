@@ -56,6 +56,13 @@ def _mood(value: Any) -> tuple[float, float] | None:
     return None
 
 
+def _subjects(value: Any, fallback: str | None) -> list[str]:
+    raw = value if isinstance(value, list) else [value] if value else []
+    if not raw and fallback:
+        raw = [fallback]
+    return [str(x) for x in raw if x]
+
+
 def parse_payload(
     data: dict[str, Any],
     *,
@@ -72,7 +79,9 @@ def parse_payload(
                 participants=[str(x) for x in e.get("participants", [])],
                 description=str(e.get("description", "")),
                 occurred_at=_time(e.get("occurred_at"), now),
-                resolved_subject=e.get("resolved_subject") or fallback,
+                resolved_subjects=_subjects(
+                    e.get("resolved_subjects") or e.get("resolved_subject"), fallback
+                ),
                 event_id=e.get("event_id"),
                 quotes=[str(q) for q in e.get("quotes", [])],
                 importance=int(e.get("importance", 5)),

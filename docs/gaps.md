@@ -16,10 +16,8 @@
    是否补门槛还是改缩放覆盖范围待 grill。
 5. **`AmbientTelemetrySignal` 零消费方**（ADR-0014:285-286）——poke/reaction 已由 onebot12
    notice 接入 `environment_tick`；遥测分型本身还没有真实事件源。
-6. **同一事件多个模糊指代**（ADR-0016:85-90）——`resolved_subject` 是标量，第二个及以上
-   消解命中被漏掉。
-7. **回指消解自报置信度无独立校验**（ADR-0016:151）——追踪 issue #187，待评估。
-8. **Callback 写入与撤销的已知竞态**（ADR-0020:123-125）——记录在案、暂不修。
+6. **回指消解自报置信度无独立校验**（ADR-0016:153）——追踪 issue #187，待评估。
+7. **Callback 写入与撤销的已知竞态**（ADR-0020:123-125）——记录在案、暂不修。
 
 ## 刻意未覆盖（非缺口，等待触发）
 
@@ -51,7 +49,8 @@
 | 0013:56 | `economic_hook` | `executor_sdk.py:151,1335`；`test_executor_relations.py:274` |
 | 0014:145 | `InteractionEvent.is_bot` | `domain.py:51`；`adapters/interactions.py:70,85` |
 | 0015:173-181 | 日期临近触发 | `commit.py:81`、`trigger.py:21,46` |
-| 0016:124 | relations 同类代词兜底 | `executor_sdk.py:891-893`、`commit_parse.py:104` |
+| 0016:85-90 | 多指代列表化 | `EventEntry.resolved_subjects`、`_subjects`、`test_event_merges_multiple_resolved_subjects` |
+| 0016:126 | relations 同类代词兜底 | `executor_sdk.py:891-893`、`commit_parse.py:104` |
 | 0016:107-115 | event_id 旁挂引用 | 迁移 0023、`commit_memory` schema、快照 `（id=…）`；`test_event_stores_reference` |
 | 0018:10,55 | 成长感（技能自改进复用查重合并） | `docs/adr/0006:108`、`reflection/skills.py` |
 | 0019:66-71 | 工具调用超时上界 | `executor_sdk.py:119`、`wrap_tool(timeout_seconds=...)` |

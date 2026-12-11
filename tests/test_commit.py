@@ -59,7 +59,7 @@ def test_event_resolved_subject_suffices() -> None:
                 participants=[],
                 description="d",
                 occurred_at=datetime.now(),
-                resolved_subject="u1",
+                resolved_subjects=["u1"],
             )
         ]
     )

@@ -171,11 +171,26 @@ def test_parse_subjects_and_aliases() -> None:
         chat_id="c",
         sent_ids={},
     )
-    assert p.events[0].resolved_subject == "fallback"
+    assert p.events[0].resolved_subjects == ["fallback"]
     assert p.facts[0].user_id is None
     assert p.facts[0].resolved_subject == "fallback"
     assert p.relations[0].resolved_subject_b == "u2"
     assert p.aliases[0].user_id == "u1"
+
+
+def test_parse_event_multiple_subjects() -> None:
+    p = parse_payload(
+        {"events": [{"description": "d", "resolved_subjects": ["u1", "u2"]}]},
+        chat_id="c",
+        sent_ids={},
+    )
+    assert p.events[0].resolved_subjects == ["u1", "u2"]
+    legacy = parse_payload(
+        {"events": [{"description": "d", "resolved_subject": "u3"}]},
+        chat_id="c",
+        sent_ids={},
+    )
+    assert legacy.events[0].resolved_subjects == ["u3"]
 
 
 def test_parse_entry_subject_overrides_fallback() -> None:

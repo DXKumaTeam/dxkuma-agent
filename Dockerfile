@@ -1,21 +1,26 @@
 # syntax=docker/dockerfile:1
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
-FROM python:3.15-slim
+FROM registry.access.redhat.com/ubi10/ubi:latest
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
+    UV_PYTHON=3.15 \
+    UV_PYTHON_INSTALL_DIR=/opt/python \
     DXKUMA_ENV=prod \
     DXKUMA_CC_BIN=/home/dxkuma/.local/bin/claude
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep tini gcc libc6-dev \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --uid 1000 dxkuma
+COPY --from=uv /uv /uvx /bin/
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+        ca-certificates curl git ripgrep tini gcc glibc-devel \
+    && uv python install 3.15 \
+    && dnf clean all
+
+RUN useradd --create-home --uid 1000 dxkuma
 
 WORKDIR /app
-COPY --from=uv /uv /uvx /bin/
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
@@ -26,8 +31,9 @@ COPY src ./src
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN uv sync --frozen --no-dev \
     && chmod +x /usr/local/bin/docker-entrypoint.sh \
-    && apt-get purge -y gcc libc6-dev && apt-get autoremove -y \
-    && rm -rf /var/lib/apt/lists/* \
+    && dnf remove -y gcc glibc-devel \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf \
     && mkdir -p data \
     && chown -R dxkuma:dxkuma /app
 

@@ -17,7 +17,6 @@
 5. **`AmbientTelemetrySignal` 零消费方**（ADR-0014:285-286）——poke/reaction 已由 onebot12
    notice 接入 `environment_tick`；遥测分型本身还没有真实事件源。
 6. **回指消解自报置信度无独立校验**（ADR-0016:153）——追踪 issue #187，待评估。
-7. **Callback 写入与撤销的已知竞态**（ADR-0020:123-125）——记录在案、暂不修。
 
 ## 刻意未覆盖（非缺口，等待触发）
 
@@ -57,6 +56,7 @@
 | 0019:73-75 | 副作用工具 cancel 保护 | `executor_sdk.shielded` + `tests/test_side_effect_shield.py` |
 | 0020:88-90 | 六成本池 | `storage/cost.py:13-21`（含 `delegate`） |
 | 0020:113-114 | 委托任务落库 | `delegator.py:98`；`recovery.py:32` |
+| 0020:123-125 | Callback 完成/取消竞态 | `Delegator` per-chat 锁；`test_cancel_during_completion_keeps_done` |
 | 0025:67 | 即刻追问无 sleep 可测入口 | `_tick_path` + `test_entry.py::test_tick_path_selects_followup_and_skips_group_drive` |
 | 0027:98 | 撤销同意不清理 `last_pulled_at` 的回归测试 | `test_pull.py::test_revoking_keeps_the_last_pull_time` |
 | 0022:100-102 | facts 来源角色限定 | `executor_sdk.py:793` commit 指令 |

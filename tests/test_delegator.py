@@ -64,6 +64,38 @@ async def test_one_per_chat_and_cancel(env) -> None:
     assert await d.cancel("c") is False
 
 
+async def test_cancel_during_completion_keeps_done(env) -> None:
+    db, store, _calls = env
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    class SlowCalls(SqlCallbacks):
+        async def add(self, chat_id: str, **kwargs) -> str:
+            entered.set()
+            await release.wait()
+            return await super().add(chat_id, **kwargs)
+
+    calls = SlowCalls(db)
+
+    async def run(prompt: str, chat_id: str) -> str:
+        return "ok"
+
+    d = Delegator(store, calls, run)
+    task_id = await d.start("c", "a")
+    assert task_id is not None
+    await entered.wait()
+    cancelling = asyncio.create_task(d.cancel("c"))
+    await asyncio.sleep(0)
+    release.set()
+    assert await cancelling is True
+    row = await store.by_id(task_id)
+    assert row is not None and row["state"] == "done"
+    from datetime import UTC, datetime, timedelta
+
+    due = await calls.due(datetime.now(UTC) + timedelta(seconds=1))
+    assert due and due[0]["payload"]["content"] == "ok"
+
+
 async def test_failure_notifies(env) -> None:
     _, store, calls = env
 

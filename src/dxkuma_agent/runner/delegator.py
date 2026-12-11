@@ -81,6 +81,10 @@ class Delegator:
         self._cost = cost
         self._cap = cap
         self._audit = audit
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    def _lock(self, chat_id: str) -> asyncio.Lock:
+        return self._locks.setdefault(chat_id, asyncio.Lock())
 
     def busy(self, chat_id: str) -> bool:
         task = self._tasks.get(chat_id)
@@ -115,23 +119,25 @@ class Delegator:
         return await self.cancel(chat_id)
 
     async def cancel(self, chat_id: str) -> bool:
-        task = self._tasks.pop(chat_id, None)
-        task_id = self._ids.pop(chat_id, None)
-        self._preemptible.pop(chat_id, None)
-        if task is None:
-            row = await self._db.latest_running(chat_id)
-            if row is None:
-                return False
-            await self._db.finish(row["id"], state="cancelled", result=None)
+        async with self._lock(chat_id):
+            task = self._tasks.pop(chat_id, None)
+            task_id = self._ids.pop(chat_id, None)
+            self._preemptible.pop(chat_id, None)
+            if task is None:
+                row = await self._db.latest_running(chat_id)
+                if row is None:
+                    return False
+                await self._db.finish(row["id"], state="cancelled", result=None)
+                return True
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            # 完成临界段先拿到锁时，回调已写入，不再改写成 cancelled。
+            if task.cancelled() and task_id:
+                await self._db.finish(task_id, state="cancelled", result=None)
             return True
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        if task_id:
-            await self._db.finish(task_id, state="cancelled", result=None)
-        return True
 
     async def _work(self, chat_id: str, task_id: str, prompt: str) -> None:
         async with self._sem:
@@ -141,10 +147,11 @@ class Delegator:
                 await self._db.finish(task_id, state="cancelled", result=None)
                 raise
             except Exception as exc:
-                await self._db.finish(task_id, state="failed", result=None)
-                await self._callbacks.add(
-                    chat_id, content=f"（深挖失败：{type(exc).__name__}）"
-                )
+                async with self._lock(chat_id):
+                    await self._db.finish(task_id, state="failed", result=None)
+                    await self._callbacks.add(
+                        chat_id, content=f"（深挖失败：{type(exc).__name__}）"
+                    )
                 return
             text = result.strip()[: self._result_chars] or "（没有产出结果）"
             if self._cost is not None and getattr(result, "tokens", 0):
@@ -154,5 +161,6 @@ class Delegator:
                     tokens=getattr(result, "tokens", 0),
                     chat_id=chat_id,
                 )
-            await self._db.finish(task_id, state="done", result=text)
-            await self._callbacks.add(chat_id, content=text)
+            async with self._lock(chat_id):
+                await self._db.finish(task_id, state="done", result=text)
+                await self._callbacks.add(chat_id, content=text)

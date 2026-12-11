@@ -123,6 +123,10 @@ ADR-0006 有一段"后台受控深工具链/真子智能体"（前台 run_limit 
 - **已知残余竞态（记录、暂不修）**：任务完成写入 Callback 与 `cancel_delegate_task` 撤销待送回
   记录之间没有加锁，理论上可能与 `_callback_scan` 的送回 tick 交织——后果是措辞尴尬（模型报告
   "已取消"但消息其实已经送达），不是数据错误（不会重复送达、不会崩溃）。
+
+> **2026-12-11 修复**：`Delegator` 增 per-chat 锁，完成/失败与取消共用临界段；取消到达时
+> 若完成已拿到锁，保留 `done` 与已写 Callback，不再改写为 `cancelled`。回归测试
+> `test_cancel_during_completion_keeps_done`。
 - **已补齐：design.md 路线图承诺的"灰度、可一键关"**（issue #61/PR #64）。此前实现期（#53-#56）
   落下了这个缺口——`delegate_task`/`cancel_delegate_task` 曾经恒可见，没有任何专属配置开关。
   现已新增静态部署级开关 `DXKUMA_DELEGATE_ENABLED`（默认 `true`，保持原有恒开启行为不变）：为

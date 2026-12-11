@@ -35,6 +35,7 @@ from dxkuma_agent.presence.typing import segment_delay_ms
 from dxkuma_agent.reflection.drift import DriftCandidate, DriftGuard
 from dxkuma_agent.runner.context import build_system_prompt, load_persona, render_batch
 from dxkuma_agent.runner.interactions import target_ok
+from dxkuma_agent.runner.sdk_opts import BASE_EXTRA_ARGS
 from dxkuma_agent.runner.sdk_text import RunText, collect_text, usage_split
 from dxkuma_agent.runner.self_control import RateBudget
 from dxkuma_agent.runner.speech import DISPLAY_MODES, SpeechFormatter
@@ -1659,7 +1660,7 @@ class SdkRoundExecutor:
             permission_mode="auto",
             model=model,
             max_turns=self._cfg.max_turns,
-            extra_args={"permission-prompts": "none"},
+            extra_args=BASE_EXTRA_ARGS,
             hooks={
                 "PreToolUse": [HookMatcher(hooks=[pre_hook])],
                 "Stop": [HookMatcher(hooks=[stop_hook])],
@@ -1818,7 +1819,7 @@ class SdkRoundExecutor:
             permission_mode="auto",
             model=model,
             max_turns=1,
-            extra_args={"permission-prompts": "none"},
+            extra_args=BASE_EXTRA_ARGS,
             sandbox=self._sandbox,
         )
         async with ClaudeSDKClient(options=options) as client:

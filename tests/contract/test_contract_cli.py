@@ -33,7 +33,11 @@ pytestmark = [
 ]
 
 
-def options(**kwargs: Any) -> ClaudeAgentOptions:
+def options(*, persist: bool = False, **kwargs: Any) -> ClaudeAgentOptions:
+    extra: dict[str, str | None] = {"permission-prompts": "none"}
+    if not persist:
+        extra["no-session-persistence"] = None
+    extra.update(kwargs.pop("extra_args", {}) or {})
     base: dict[str, Any] = dict(
         cli_path=BIN,
         setting_sources=[],
@@ -42,6 +46,7 @@ def options(**kwargs: Any) -> ClaudeAgentOptions:
         max_turns=1,
         permission_mode="auto",
         model=os.environ.get("DXKUMA_MODEL") or None,
+        extra_args=extra,
     )
     base.update(kwargs)
     return ClaudeAgentOptions(**base)
@@ -205,7 +210,7 @@ async def test_5_interrupt() -> None:
 async def test_6_resume_and_fork() -> None:
     first = await collect(
         "记住数字 42，只回 OK。",
-        options(max_turns=1),
+        options(max_turns=1, persist=True),
     )
     sid = result_of(first).session_id
 

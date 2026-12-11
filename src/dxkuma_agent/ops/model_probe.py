@@ -8,6 +8,8 @@ from typing import Any, cast
 
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, SandboxSettings
 
+from dxkuma_agent.runner.sdk_opts import BASE_EXTRA_ARGS
+
 
 async def probe(
     *,
@@ -26,7 +28,7 @@ async def probe(
         permission_mode="auto",
         model=model,
         max_turns=1,
-        extra_args={"permission-prompts": "none"},
+        extra_args=BASE_EXTRA_ARGS,
         sandbox=cast("SandboxSettings | None", sandbox),
     )
     started = time.monotonic()

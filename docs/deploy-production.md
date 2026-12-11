@@ -115,6 +115,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
   `/why` 与 `/audit export` 存档。
 - 日志：`docker compose logs`；重点 `round_ack`/`commit`/`gate_silent`/`cost_rejected`/
   `callback_dead`。
+- SDK 子进程带 `--no-session-persistence`，不落 `~/.claude/projects/*.jsonl`；
+  复盘靠 PG 里的 audit/decision 与上述只读命令，不是 CLI 会话文件。
 - 每日健康摘要在 `DXKUMA_HEALTH_DIGEST_HOUR`（默认 9）后写一条审计，无触发不写。
 
 ## 7. 备份与恢复

@@ -10,6 +10,7 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, SandboxSetting
 
 from dxkuma_agent.domain import ChatKey
 from dxkuma_agent.ops.audit import AuditSink
+from dxkuma_agent.runner.sdk_opts import BASE_EXTRA_ARGS
 from dxkuma_agent.runner.sdk_text import collect_text
 from dxkuma_agent.runner.workspace import ensure as ensure_workspace
 from dxkuma_agent.storage.callbacks import SqlCallbacks
@@ -45,7 +46,7 @@ def sdk_runner(
             permission_mode="auto",
             model=model,
             max_turns=max_turns,
-            extra_args={"permission-prompts": "none"},
+            extra_args=BASE_EXTRA_ARGS,
             sandbox=cast("SandboxSettings | None", sandbox),
             cwd=cwd,
         )

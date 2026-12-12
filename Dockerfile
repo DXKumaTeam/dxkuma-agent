@@ -1,5 +1,11 @@
 # syntax=docker/dockerfile:1
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
+# UBI 10 仓库没有 bubblewrap；取其发行版二进制，运行时用 baseos 的 libcap/libselinux。
+FROM debian:bookworm-slim AS bwrap
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bubblewrap \
+    && rm -rf /var/lib/apt/lists/*
+
 FROM registry.access.redhat.com/ubi10/ubi:latest
 
 ENV PYTHONUNBUFFERED=1 \
@@ -14,7 +20,7 @@ ENV PYTHONUNBUFFERED=1 \
 COPY --from=uv /uv /uvx /bin/
 
 RUN dnf install -y --setopt=install_weak_deps=False \
-        ca-certificates curl git gcc glibc-devel \
+        ca-certificates curl git gcc glibc-devel libcap libselinux socat \
     && curl -fsSL -o /usr/bin/tini \
         https://github.com/krallin/tini/releases/download/v0.19.0/tini-static-amd64 \
     && chmod +x /usr/bin/tini \
@@ -24,6 +30,9 @@ RUN dnf install -y --setopt=install_weak_deps=False \
             ripgrep-14.1.1-x86_64-unknown-linux-musl/rg \
     && uv python install 3.15 \
     && dnf clean all
+
+COPY --from=bwrap /usr/bin/bwrap /usr/local/bin/bwrap
+RUN bwrap --version
 
 RUN useradd --create-home --uid 1000 dxkuma
 

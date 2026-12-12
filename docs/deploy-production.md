@@ -80,6 +80,10 @@ DXKUMA_COST_CAP_EMBEDDING=500
   Docker Desktop 用 `host.docker.internal`，Linux 可加 `--add-host=host.docker.internal:host-gateway`。
 
 - 自定义人格：把文件放主机，compose 里挂载并设 `DXKUMA_PERSONA_PATH`；不设用镜像内默认。
+- 要抓内网或被 Anthropic 预检挡住/摸不到的站点，在 `.env` 设
+  `CLAUDE_CODE_SKIP_WEBFETCH_PREFLIGHT=1`（`1/true/yes/on`）。这个变量必须出现在启动
+  环境里，settings 文件的 `env` 块不生效；又因 `setting_sources=[]`，用户
+  `~/.claude/settings.json` 里的同名设置也不进 bot。
 - 网关不是 `api.anthropic.com` 时，沙盒默认严格白名单会挡住 Bash 出网，需用 `DXKUMA_SANDBOX`
   覆盖 `network.allow`，追加网关主机名。
 - `DXKUMA_READ_STATUS` 取决于 OneBot 实现是否推 `typing`/`online` notice；不推就设 0。

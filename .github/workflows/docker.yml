@@ -53,3 +53,4 @@ jobs:
           image="${image%%$'\n'*}"
           docker run --rm --entrypoint /home/dxkuma/.local/bin/claude "$image" --version
           docker run --rm --entrypoint /app/.venv/bin/python "$image" -c "import dxkuma_agent, sys; print(sys.version)"
+          docker run --rm --entrypoint sh "$image" -c 'command -v bwrap socat && bwrap --unshare-user --ro-bind / / true'

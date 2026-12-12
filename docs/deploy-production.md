@@ -130,8 +130,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
 
 启动失败常见：403（token 不符）、1008（缺 `X-Self-ID`）、启动即退（迁移/PG 连接失败）。
 
-镜像已带 `bubblewrap`（UBI 无此包，构建阶段取自 Debian 并校验可执行）/`socat`，
-沙盒默认 `enableWeakerNestedSandbox` 适配非特权容器。
+镜像已带 `bubblewrap`（UBI 无此包，构建时取 AlmaLinux 10 同 ABI 官方包并校验
+sha256）/`socat`，沙盒默认 `enableWeakerNestedSandbox` 适配非特权容器。
 若仍报 `sandbox required but unavailable`，确认新版镜像；再不行按序加
 `security_opt: ["seccomp=unconfined"]`、`cap_add: ["SYS_ADMIN"]` 排查（主机禁用了
 非特权 user namespace 时后者必需）。

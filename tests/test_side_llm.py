@@ -4,6 +4,12 @@ from typing import Any
 from dxkuma_agent.runner import side_llm
 
 
+def test_only_anthropic_requires_key() -> None:
+    assert side_llm.provider_needs_key("anthropic")
+    assert not side_llm.provider_needs_key("ollama")
+    assert not side_llm.provider_needs_key("openai")
+
+
 def completion(content: str, tokens: int = 7) -> Any:
     class Fake:
         kwargs: dict[str, Any]

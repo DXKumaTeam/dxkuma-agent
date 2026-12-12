@@ -47,7 +47,11 @@ from dxkuma_agent.runner.reflector_sdk import SdkReflector
 from dxkuma_agent.runner.round_config import RoundConfig
 from dxkuma_agent.runner.sandbox import enforce as enforce_sandbox
 from dxkuma_agent.runner.service import RoundService
-from dxkuma_agent.runner.side_llm import AnyLlmEmbedder, AnyLlmSide
+from dxkuma_agent.runner.side_llm import (
+    AnyLlmEmbedder,
+    AnyLlmSide,
+    provider_needs_key,
+)
 from dxkuma_agent.runner.speech import SpeechFormatter
 from dxkuma_agent.runner.sticker_learner import StickerLearner
 from dxkuma_agent.runner.tts import AnyLlmTts
@@ -184,7 +188,10 @@ async def _start() -> None:
             api_key=SETTINGS.embedding_api_key,
         )
     side_model = SETTINGS.side_model or SETTINGS.model
-    if side_model and SETTINGS.side_api_key:
+    # 非 Anthropic provider（ollama/vllm 等）经常无鉴权，不能因缺 key 就不建。
+    if side_model and (
+        SETTINGS.side_api_key or not provider_needs_key(SETTINGS.side_provider)
+    ):
         _side = AnyLlmSide(
             provider=SETTINGS.side_provider,
             model=side_model,

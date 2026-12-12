@@ -13,6 +13,11 @@ from dxkuma_agent.runner.sdk_text import RunText
 SIDE_SYSTEM = "你是离线批处理器，只按用户要求输出。"
 
 
+def provider_needs_key(provider: str) -> bool:
+    """Anthropic 必须显式给 key；本地/自带环境凭据的 provider 可为空。"""
+    return provider == "anthropic"
+
+
 class AnyLlmSide:
     """一次调用、无工具、无记忆；主回合仍由 Claude Agent SDK 驱动。"""
 

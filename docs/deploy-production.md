@@ -48,8 +48,16 @@ DXKUMA_TRIAL_MODE=1
 ANTHROPIC_BASE_URL=<网关或官方>
 ANTHROPIC_AUTH_TOKEN=<token>
 DXKUMA_SIDE_MODEL=<旁路模型>
+# 旁路可独立走别的 provider/base/key；本地模型（ollama/vllm）可不要 key
+# DXKUMA_SIDE_PROVIDER=openai
+# DXKUMA_SIDE_API_BASE=http://127.0.0.1:11434/v1
+# DXKUMA_SIDE_API_KEY=<独立 key 或 local>
 DXKUMA_EMBEDDING_URL=<embedding api_base>
 DXKUMA_EMBEDDING_API_KEY=<key>
+# 本地 embedding：provider 用 ollama/vllm/openai 兼容服务，注意 dim 与模型一致
+# DXKUMA_EMBEDDING_PROVIDER=ollama
+# DXKUMA_EMBEDDING_MODEL=bge-m3
+# DXKUMA_EMBEDDING_DIM=1024
 # 已有 PG/Qdrant：填实际地址；不填则用 bundled 自带
 DXKUMA_PG_DSN=postgresql+asyncpg://<user>:<pass>@<host>:5432/<db>
 DXKUMA_QDRANT_URL=http://<host>:6333
@@ -68,11 +76,26 @@ DXKUMA_COST_CAP_EMBEDDING=500
 - 外部 PG 需提前建库并授予该账号建表权限；容器入口会按 `DXKUMA_PG_DSN` 自动迁移。
 - 外部 Qdrant 在另一台机时，bot 容器要能路由到它（Linux 用主机 IP/内网，Docker Desktop 用
   `host.docker.internal`）；Qdrant 开了鉴权时填 `DXKUMA_QDRANT_KEY`。
+- 旁路/embedding 跑在宿主时同理：容器里的 `127.0.0.1` 是容器自己，要用宿主 IP；
+  Docker Desktop 用 `host.docker.internal`，Linux 可加 `--add-host=host.docker.internal:host-gateway`。
 
 - 自定义人格：把文件放主机，compose 里挂载并设 `DXKUMA_PERSONA_PATH`；不设用镜像内默认。
 - 网关不是 `api.anthropic.com` 时，沙盒默认严格白名单会挡住 Bash 出网，需用 `DXKUMA_SANDBOX`
   覆盖 `network.allow`，追加网关主机名。
 - `DXKUMA_READ_STATUS` 取决于 OneBot 实现是否推 `typing`/`online` notice；不推就设 0。
+
+### 密钥边界
+
+- `ANTHROPIC_AUTH_TOKEN` 必须进 env 供 CLI 认证；SDK 子进程继承全量 env，Bash 工具
+  `printenv` 能读到——按"该会话模型可见"对待，不是只给部署者的秘密。
+- 已经做到的：`.env` 600 且 gitignore；镜像不烘 env；`setting_sources=[]` 不读
+  `~/.claude`；会话转录已关闭，不落 JSONL。
+- 会显示它的地方只有 root 的 `docker inspect <容器>` 与 `docker compose config`；
+  应用命令与 audit 都不带 key。
+- 缩小暴露面：旁路/嵌入/TTS 各用 `DXKUMA_SIDE_API_KEY`/`DXKUMA_EMBEDDING_API_KEY`/
+  `DXKUMA_TTS_API_KEY`，不要回退到主 token。更彻底的做法是主 token 只放自建网关，
+  容器 env 只放网关 key；本地模型可无 key。
+- 轮换：改 `.env` 重启即生效；怀疑外泄先吊销旧 token 再重启。
 
 ## 3. 网络暴露
 

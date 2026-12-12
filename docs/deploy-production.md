@@ -132,9 +132,14 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
 
 镜像已带 `bubblewrap`（UBI 无此包，构建时取 AlmaLinux 10 同 ABI 官方包并校验
 sha256）/`socat`，沙盒默认 `enableWeakerNestedSandbox` 适配非特权容器。
-若仍报 `sandbox required but unavailable`，确认新版镜像；再不行按序加
-`security_opt: ["seccomp=unconfined"]`、`cap_add: ["SYS_ADMIN"]` 排查（主机禁用了
-非特权 user namespace 时后者必需）。
+
+沙盒还要求主机允许非特权 user namespace。若报 `sandbox required but unavailable`
+或 `setting up uid map: Permission denied`，多半是主机（如 Ubuntu 24.04+ 的 AppArmor
+限制）挡了 userns，按序处理：compose 加
+`security_opt: ["seccomp=unconfined", "apparmor=unconfined"]`；仍不行就在主机为
+`/usr/bin/bwrap` 加 AppArmor profile（Claude Code 故障排查页有模板），或临时
+`sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`。最后再试
+`cap_add: ["SYS_ADMIN"]` / `privileged: true`。GH runner 本身禁 userns，CI 只验包存在。
 
 ## 5. 试运行（白名单）
 

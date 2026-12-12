@@ -53,7 +53,5 @@ jobs:
           image="${image%%$'\n'*}"
           docker run --rm --entrypoint /home/dxkuma/.local/bin/claude "$image" --version
           docker run --rm --entrypoint /app/.venv/bin/python "$image" -c "import dxkuma_agent, sys; print(sys.version)"
+          # 仅查存在性：GH runner 禁用非特权 userns，bwrap 无法真正执行
           docker run --rm --entrypoint sh "$image" -c 'command -v bwrap socat'
-          # GH runner 的 AppArmor 限制非特权 userns，执行检查用 privileged
-          docker run --rm --privileged \
-            --entrypoint bwrap "$image" --unshare-user --ro-bind / / true
